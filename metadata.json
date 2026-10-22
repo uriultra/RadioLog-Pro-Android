@@ -1,0 +1,8 @@
+{
+  "name": "אתר למיקה",
+  "description": "פורטל פנימי לחברות וחברי מועצת התלמידים והנוער של עיריית תל אביב-יפו - ניהול ישיבות, אישורי הגעה, לוח שנה וסיכומי מליאה",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
