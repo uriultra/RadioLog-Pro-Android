@@ -1,0 +1,534 @@
+package com.example.ui.components
+
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.compose.ui.platform.LocalContext
+import com.example.billing.BillingManager
+
+@Composable
+fun PremiumUpgradeDialog(
+    onDismissRequest: () -> Unit,
+    onUpgradeSuccess: () -> Unit,
+    featureTitle: String? = null
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val billingManager = remember {
+        BillingManager(context, coroutineScope, onPurchaseSuccess = onUpgradeSuccess)
+    }
+
+    val hasQueriedPurchases by billingManager.hasQueriedPurchases.collectAsState()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            billingManager.endConnection()
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        if (!hasQueriedPurchases) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Box(modifier = Modifier.padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            return@Dialog
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val screenHeight = maxHeight
+            val isCompact = screenHeight < 840.dp
+
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = (screenHeight - 16.dp).coerceAtLeast(200.dp)),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PremiumUpgradeContent(
+                        featureTitle = featureTitle,
+                        onDismissRequest = onDismissRequest,
+                        onUpgradeSuccess = onUpgradeSuccess,
+                        billingManager = billingManager,
+                        showDismissButtons = true,
+                        isCompact = isCompact
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PremiumUpgradeContent(
+    featureTitle: String?,
+    onDismissRequest: (() -> Unit)? = null,
+    onUpgradeSuccess: () -> Unit,
+    billingManager: BillingManager,
+    showDismissButtons: Boolean = true,
+    isCompact: Boolean = false,
+    bottomContent: (@Composable () -> Unit)? = null
+) {
+    var selectedPlanIsYearly by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (showDismissButtons) 18.dp else 0.dp,
+                vertical = if (showDismissButtons) (if (isCompact) 10.dp else 18.dp) else 0.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Top close button row / Badge row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (showDismissButtons && onDismissRequest != null) Arrangement.SpaceBetween else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = CircleShape
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 3.dp else 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
+                    )
+                    Text(
+                        text = "PREMIUM",
+                        style = if (isCompact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            if (showDismissButtons && onDismissRequest != null) {
+                IconButton(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.size(if (isCompact) 32.dp else 36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close",
+                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
+
+        // Title
+        Text(
+            text = "Upgrade to Premium",
+            style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        if (!featureTitle.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = if (isCompact) 2.dp else 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
+                    )
+                    Text(
+                        text = "$featureTitle is a Premium feature",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
+
+        Text(
+            text = "Unlock full functionality for your amateur radio operations:",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
+
+        // Feature List (concise and dynamically sized)
+        if (isCompact) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                CompactFeatureItem("Built-In DX Cluster with real-time spots")
+                CompactFeatureItem("Display & style customization (themes, colors)")
+                CompactFeatureItem("QRZ.com integration & log synchronization")
+                CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
+                CompactFeatureItem("Export & import ADIF / CSV log files")
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                PremiumFeatureItem(
+                    title = "Built-In DX Cluster",
+                    description = "Real-time cluster spots & filter by band"
+                )
+                PremiumFeatureItem(
+                    title = "Display and Style Settings",
+                    description = "App themes, primary colors & animation toggles"
+                )
+                PremiumFeatureItem(
+                    title = "QRZ.com integration:",
+                    description = "Callsign lookups and logbook synchronization"
+                )
+                PremiumFeatureItem(
+                    title = "Unlimited Log Profiles",
+                    description = "Create and manage more than 2 logs"
+                )
+                PremiumFeatureItem(
+                    title = "Export Logs",
+                    description = "Export your QSOs to ADIF (.adi) or CSV formats"
+                )
+                PremiumFeatureItem(
+                    title = "Import Logs",
+                    description = "Upload and import external ADIF log files"
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
+
+        Text(
+            text = "Choose Your Subscription Plan:",
+            style = if (isCompact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.Start)
+        )
+
+        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
+
+        // Plan Cards
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isCompact) 98.dp else 112.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Monthly Card
+            PlanCard(
+                title = "Monthly",
+                price = "$3.00",
+                subtitle = "Billed monthly",
+                badgeText = null,
+                isSelected = !selectedPlanIsYearly,
+                onClick = { selectedPlanIsYearly = false },
+                isCompact = isCompact,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+
+            // Yearly Card
+            PlanCard(
+                title = "Yearly",
+                price = "$24.90",
+                subtitle = "Billed annually",
+                badgeText = "SAVE ~30%",
+                isSelected = selectedPlanIsYearly,
+                onClick = { selectedPlanIsYearly = true },
+                isCompact = isCompact,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
+
+        var isChecking by remember { mutableStateOf(false) }
+
+        // Subscribe Button
+        Button(
+            onClick = {
+                if (isChecking) return@Button
+                isChecking = true
+                coroutineScope.launch {
+                    try {
+                        val hasSub = billingManager.checkPurchasesAsync()
+                        if (hasSub == true) {
+                            PremiumToastHelper.showPreviousPurchasesFound(context)
+                            onUpgradeSuccess()
+                        } else {
+                            val activity = context.getActivity()
+                            if (activity != null) {
+                                val planId = if (selectedPlanIsYearly) BillingManager.PLAN_YEARLY else BillingManager.PLAN_MONTHLY
+                                billingManager.launchBillingFlow(activity, planId)
+                            } else {
+                                onUpgradeSuccess()
+                            }
+                        }
+                    } finally {
+                        isChecking = false
+                    }
+                }
+            },
+            enabled = !isChecking,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isCompact) 44.dp else 50.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) {
+            val buttonText = if (selectedPlanIsYearly) "Subscribe for $24.90/yr" else "Subscribe for $3.00/mo"
+            Text(
+                text = buttonText,
+                style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (showDismissButtons && onDismissRequest != null) {
+            Spacer(modifier = Modifier.height(if (isCompact) 10.dp else 14.dp))
+
+            TextButton(
+                onClick = onDismissRequest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isCompact) 32.dp else 38.dp)
+            ) {
+                Text(
+                    text = "Maybe Later",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (bottomContent != null) {
+            bottomContent()
+        }
+    }
+}
+
+@Composable
+fun CompactFeatureItem(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+    ) {
+        Icon(
+            Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+fun PremiumFeatureItem(
+    title: String,
+    description: String
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp).padding(top = 2.dp)
+        )
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlanCard(
+    title: String,
+    price: String,
+    subtitle: String,
+    badgeText: String?,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    isCompact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
+
+    Card(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .border(2.dp, borderColor, RoundedCornerShape(12.dp)),
+        colors = CardDefaults.cardColors(containerColor = containerColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = if (isCompact) 4.dp else 6.dp)
+        ) {
+            if (badgeText != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
+                    .padding(top = if (badgeText != null) 16.dp else 0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = title,
+                    style = if (isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = price,
+                    style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+fun android.content.Context.getActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.getActivity()
+    else -> null
+}
+
+object PremiumToastHelper {
+    private var lastToastTime = 0L
+
+    fun showPreviousPurchasesFound(context: android.content.Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastToastTime > 4000) {
+            lastToastTime = now
+            android.widget.Toast.makeText(
+                context,
+                "Previous purchases were found, all premium features are unlocked",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+}

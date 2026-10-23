@@ -1,0 +1,1029 @@
+@file:Suppress("DEPRECATION")
+package com.example.ui.screens
+
+
+import androidx.compose.foundation.lazy.LazyColumn
+
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.lazy.LazyColumn
+
+
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material3.*
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import java.util.Calendar
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.Qso
+import com.example.ui.QsoViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import java.text.SimpleDateFormat
+import java.util.*
+
+fun getFlagEmoji(countryName: String): String {
+    val locales = java.util.Locale.getAvailableLocales()
+    for (locale in locales) {
+        if (locale.displayCountry.equals(countryName, ignoreCase = true)) {
+            val countryCode = locale.country
+            if (countryCode.length == 2) {
+                val firstLetter = Character.codePointAt(countryCode, 0) - 0x41 + 0x1F1E6
+                val secondLetter = Character.codePointAt(countryCode, 1) - 0x41 + 0x1F1E6
+                return String(Character.toChars(firstLetter)) + String(Character.toChars(secondLetter))
+            }
+        }
+    }
+    return when (countryName.lowercase()) {
+        "united states", "usa" -> "\uD83C\uDDFA\uD83C\uDDF8"
+        "england", "wales", "scotland", "great britain", "uk" -> "\uD83C\uDDEC\uD83C\uDDE7"
+        "russia", "asiatic russia", "european russia" -> "\uD83C\uDDF7\uD83C\uDDFA"
+        "israel" -> "\uD83C\uDDEE\uD83C\uDDF1"
+        else -> "\uD83C\uDFF3\uFE0F"
+    }
+}
+
+fun getBandFromFreq(freqStr: String): String {
+    val freq = freqStr.toDoubleOrNull() ?: return ""
+    return when (freq) {
+        in 135.0..138.0 -> "2200m"
+        in 472.0..479.0 -> "630m"
+        in 1800.0..2000.0 -> "160m"
+        in 3500.0..4000.0 -> "80m"
+        in 5330.0..5406.0 -> "60m"
+        in 7000.0..7300.0 -> "40m"
+        in 10100.0..10150.0 -> "30m"
+        in 14000.0..14350.0 -> "20m"
+        in 18068.0..18168.0 -> "17m"
+        in 21000.0..21450.0 -> "15m"
+        in 24890.0..24990.0 -> "12m"
+        in 28000.0..29700.0 -> "10m"
+        in 50000.0..54000.0 -> "6m"
+        in 70000.0..70500.0 -> "4m"
+        in 144000.0..148000.0 -> "2m"
+        in 222000.0..225000.0 -> "1.25m"
+        in 420000.0..450000.0 -> "70cm"
+        in 902000.0..928000.0 -> "33cm"
+        in 1240000.0..1300000.0 -> "23cm"
+        in 2300000.0..2450000.0 -> "13cm"
+        in 3300000.0..3500000.0 -> "9cm"
+        in 5650000.0..5925000.0 -> "5cm"
+        in 10000000.0..10500000.0 -> "3cm"
+        in 24000000.0..24250000.0 -> "1.2cm"
+        in 47000000.0..47200000.0 -> "6mm"
+        in 76000000.0..81000000.0 -> "4mm"
+        in 122250000.0..123000000.0 -> "2.5mm"
+        in 134000000.0..141000000.0 -> "2mm"
+        in 241000000.0..250000000.0 -> "1mm"
+        else -> ""
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun QsoEditForm(
+    viewModel: QsoViewModel,
+    currentQso: Qso,
+    isLookupLoading: Boolean,
+    isQrzConnected: Boolean,
+    forceShowMore: Boolean = false,
+    bottomSpacerHeight: androidx.compose.ui.unit.Dp = 0.dp,
+    onSave: () -> Unit
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val hasQrzPage by viewModel.hasQrzPage.collectAsStateWithLifecycle()
+    var showMore by remember { mutableStateOf(false) }
+    var showQrzDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentQso.callsign) {
+        if (currentQso.callsign.isNotBlank()) {
+            delay(500)
+            viewModel.lookupCallsign(currentQso.callsign)
+        } else {
+            viewModel.updateCurrentQso(
+                operatorName = "",
+                country = "",
+                dxcc = "",
+                ituZone = "",
+                cqZone = "",
+                gridSquare = ""
+            )
+        }
+    }
+
+    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
+
+    var isCallsignFocused by remember { mutableStateOf(false) }
+    var callsignTouched by remember { mutableStateOf(false) }
+
+
+    val isModeValid = com.example.util.ModeUtils.isValidMode(currentQso.mode)
+    val isValidRstSent = com.example.util.ModeUtils.isValidRstForMode(currentQso.rstSent, currentQso.mode)
+    val isValidRstRecv = com.example.util.ModeUtils.isValidRstForMode(currentQso.rstReceived, currentQso.mode)
+
+    val isValidCallsignState = remember(currentQso.callsign) {
+        isValidCallsign(currentQso.callsign)
+    }
+
+    val isValid = isValidCallsignState && currentQso.frequency.isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare))
+
+    val rstOptions = remember(currentQso.mode) {
+        com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { focusManager.clearFocus() }) {
+        val isTablet = maxWidth >= 600.dp
+        val isLandscape = maxWidth > maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Callsign, Flag and Frequency
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = currentQso.callsign,
+                            onValueChange = { 
+                                val f = com.example.util.CallsignHelper.filterCallsign(it, maxLength = 15)
+                                if (f != currentQso.callsign) {
+                                    viewModel.updateCurrentQso(callsign = f, country = "", dxcc = "", ituZone = "", cqZone = "", operatorName = "", gridSquare = "")
+                                }
+                            },
+                            label = { Text("Callsign") },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            isError = callsignTouched && !isCallsignFocused && currentQso.callsign.isNotBlank() && !isValidCallsignState,
+                            trailingIcon = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(end = 4.dp)
+                                ) {
+                                    if (isLookupLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else if (currentQso.country.isNotBlank()) {
+                                        Text(
+                                            text = getFlagEmoji(currentQso.country),
+                                            style = MaterialTheme.typography.titleLarge
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    callsignTouched = true
+                                }
+                                isCallsignFocused = state.isFocused
+                            }
+                        )
+                        if (callsignTouched && !isCallsignFocused && currentQso.callsign.isNotBlank() && !isValidCallsign(currentQso.callsign)) {
+                            Text("Invalid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                        }
+                        if (hasQrzPage && currentQso.callsign.isNotBlank()) {
+                            AssistChip(
+                                onClick = { showQrzDialog = true },
+                                label = { Text("QRZ.com") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                    
+                    val isInvalidFreq = currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isBlank()
+                    Column(modifier = Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = currentQso.frequency,
+                            onValueChange = { newValue ->
+                                val filtered = newValue.filter { it.isDigit() || it == '.' }
+                                if (filtered.count { it == '.' } <= 1) {
+                                    if (filtered.matches(Regex("^\\d{0,6}(\\.\\d{0,3})?$"))) {
+                                        val detectedBand = getBandFromFreq(filtered)
+                                        viewModel.updateCurrentQso(frequency = filtered, band = detectedBand)
+                                    }
+                                }
+                            },
+                            label = { Text("Frequency") },
+                            trailingIcon = { Text("KHz", modifier = Modifier.padding(end = 12.dp)) },
+                            isError = isInvalidFreq,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (isInvalidFreq) {
+                            Text(
+                                text = "Please enter a valid Amateur Radio frequency",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+        HorizontalDivider()
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = currentQso.band,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Band") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            
+            var modeDropdownExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded = modeDropdownExpanded,
+                onExpandedChange = { modeDropdownExpanded = it },
+                modifier = Modifier.weight(1f)
+            ) {
+                OutlinedTextField(
+                    value = currentQso.mode,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Mode") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeDropdownExpanded) },
+                    singleLine = true,
+                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                    modifier = Modifier
+                        .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, true)
+                        .fillMaxWidth()
+                )
+
+                ExposedDropdownMenu(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                    expanded = modeDropdownExpanded,
+                    onDismissRequest = { modeDropdownExpanded = false },
+                    modifier = Modifier
+                        .exposedDropdownSize(matchTextFieldWidth = true)
+                        .heightIn(max = (48 * 6).dp)
+                ) {
+                    com.example.util.ModeUtils.SUPPORTED_MODES.forEach { modeOption ->
+                        DropdownMenuItem(
+                            text = { Text(modeOption) },
+                            onClick = {
+                                val oldMode = currentQso.mode
+                                val newRstSent = com.example.util.ModeUtils.convertRstForMode(currentQso.rstSent, modeOption, oldMode)
+                                val newRstRecv = com.example.util.ModeUtils.convertRstForMode(currentQso.rstReceived, modeOption, oldMode)
+                                viewModel.updateCurrentQso(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
+                                modeDropdownExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        val isAnimated = settings?.animationsEnabled != false
+
+        // RST
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RstInput(
+                label = "RST Sent",
+                rstValue = currentQso.rstSent,
+                onValueChange = { viewModel.updateCurrentQso(rstSent = it) },
+                mode = currentQso.mode,
+                isError = currentQso.rstSent.isNotEmpty() && !isValidRstSent,
+                animationsEnabled = isAnimated,
+                modifier = Modifier.weight(1f)
+            )
+            RstInput(
+                label = "RST Recv",
+                rstValue = currentQso.rstReceived,
+                onValueChange = { viewModel.updateCurrentQso(rstReceived = it) },
+                mode = currentQso.mode,
+                isError = currentQso.rstReceived.isNotEmpty() && !isValidRstRecv,
+                animationsEnabled = isAnimated,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = currentQso.operatorName,
+            onValueChange = { viewModel.updateCurrentQso(operatorName = it) },
+            label = { Text("Operator Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = currentQso.country,
+                onValueChange = { viewModel.updateCurrentQso(country = it) },
+                label = { Text("Country") },
+                readOnly = isQrzConnected,
+                singleLine = true,
+                modifier = Modifier.weight(1.5f)
+            )
+            OutlinedTextField(
+                value = currentQso.dxcc,
+                onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) viewModel.updateCurrentQso(dxcc = f) },
+                label = { Text("DXCC") },
+                readOnly = isQrzConnected,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                isError = currentQso.dxcc.isNotBlank() && !isValidZone(currentQso.dxcc, 999)
+            )
+        }
+                    
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showMore || forceShowMore,
+            enter = if (isAnimated) androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None,
+            exit = if (isAnimated) androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(8.dp))
+                
+                // Dates & Times
+                Text("Date & Time", style = MaterialTheme.typography.labelLarge)
+                Text("Start", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    OutlinedButton(
+                        onClick = { showStartDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(dateFormat.format(Date(currentQso.startDate)))
+                    }
+                    
+                    OutlinedButton(
+                        onClick = { showStartTimePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(timeFormat.format(Date(currentQso.startDate)))
+                    }
+                }
+                
+                Text("End", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    OutlinedButton(
+                        onClick = { showEndDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(dateFormat.format(Date(currentQso.endDate)))
+                    }
+                    
+                    OutlinedButton(
+                        onClick = { showEndTimePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(timeFormat.format(Date(currentQso.endDate)))
+                    }
+                }
+                
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentQso.ituZone,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) viewModel.updateCurrentQso(ituZone = f) },
+                        label = { Text("ITU Zone") },
+                        readOnly = isQrzConnected,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        isError = currentQso.ituZone.isNotBlank() && !isValidZone(currentQso.ituZone, 90)
+                    )
+                    OutlinedTextField(
+                        value = currentQso.cqZone,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) viewModel.updateCurrentQso(cqZone = f) },
+                        label = { Text("CQ Zone") },
+                        readOnly = isQrzConnected,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        isError = currentQso.cqZone.isNotBlank() && !isValidZone(currentQso.cqZone, 40)
+                    )
+                }
+                OutlinedTextField(
+                    value = currentQso.gridSquare,
+                    onValueChange = { viewModel.updateCurrentQso(gridSquare = com.example.util.LocationHelper.filterGridSquare(it)) },
+                    label = { Text("Grid Square") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = currentQso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare)
+                )
+                
+                OutlinedTextField(
+                    value = currentQso.comment,
+                    onValueChange = { viewModel.updateCurrentQso(comment = it) },
+                    label = { Text("Comment") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 1
+                )
+            }
+        }
+                
+
+        if (!forceShowMore) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 8.dp),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { showMore = !showMore }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Text(
+                        if (showMore) "Show Less" else "Show More",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+                Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    viewModel.saveCurrentQso()
+                    viewModel.resetCurrentQso()
+                    onSave()
+                },
+                enabled = isValid,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Save QSO")
+            }
+
+            if (currentQso.id == 0) {
+                OutlinedButton(
+                    onClick = { viewModel.resetCurrentQso() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Empty Fields")
+                }
+            } else {
+                var showDeleteConfirm by remember { mutableStateOf(false) }
+                
+                OutlinedButton(
+                    onClick = { showDeleteConfirm = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Delete QSO")
+                }
+
+                if (showDeleteConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteConfirm = false },
+                        title = { Text("Delete QSO") }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                        text = { Text("Are you sure you want to delete this QSO? This action cannot be undone.") },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    viewModel.deleteQso(currentQso)
+                                    showDeleteConfirm = false
+                                    onSave()
+                                }
+                            ) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { showDeleteConfirm = false }
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        if (bottomSpacerHeight > 0.dp) {
+            Spacer(modifier = Modifier.height(bottomSpacerHeight))
+        }
+    }
+}
+
+    if (showStartDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = currentQso.startDate)
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false }, tonalElevation = 0.dp, colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = currentQso.startDate
+                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                        val minute = cal.get(java.util.Calendar.MINUTE)
+                        
+                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        newCal.timeInMillis = it
+                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        newCal.set(java.util.Calendar.MINUTE, minute)
+                        
+                        viewModel.stopAutoUpdate()
+                        viewModel.updateCurrentQso(startDate = newCal.timeInMillis)
+                    }
+                    showStartDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showStartTimePicker) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = currentQso.startDate
+        
+        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+
+        AlertDialog(
+            onDismissRequest = { showStartTimePicker = false }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+            confirmButton = {
+                TextButton(onClick = {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    viewModel.stopAutoUpdate()
+                    viewModel.updateCurrentQso(startDate = cal.timeInMillis)
+                    showStartTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartTimePicker = false }) { Text("Cancel") }
+            },
+            title = { Text("Select Time (UTC)") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = hour,
+                        onValueChange = { if (it.length <= 2) hour = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("HH") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = minute,
+                        onValueChange = { if (it.length <= 2) minute = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("MM") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { if (it.length <= 2) second = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("SS") }
+                    )
+                }
+            }
+        )
+    }
+
+    if (showEndDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = currentQso.endDate)
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false }, tonalElevation = 0.dp, colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = currentQso.endDate
+                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                        val minute = cal.get(java.util.Calendar.MINUTE)
+                        
+                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        newCal.timeInMillis = it
+                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        newCal.set(java.util.Calendar.MINUTE, minute)
+                        
+                        viewModel.stopAutoUpdate()
+                        viewModel.updateCurrentQso(endDate = newCal.timeInMillis)
+                    }
+                    showEndDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showEndTimePicker) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = currentQso.endDate
+        
+        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+
+        AlertDialog(
+            onDismissRequest = { showEndTimePicker = false }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+            confirmButton = {
+                TextButton(onClick = {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    viewModel.stopAutoUpdate()
+                    viewModel.updateCurrentQso(endDate = cal.timeInMillis)
+                    showEndTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndTimePicker = false }) { Text("Cancel") }
+            },
+            title = { Text("Select Time (UTC)") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = hour,
+                        onValueChange = { if (it.length <= 2) hour = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("HH") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = minute,
+                        onValueChange = { if (it.length <= 2) minute = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("MM") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { if (it.length <= 2) second = it },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                                label = { Text("SS") }
+                    )
+                }
+            }
+        )
+    }
+
+    if (showQrzDialog && currentQso.callsign.isNotBlank()) {
+        com.example.ui.components.QrzWebViewDialog(
+            callsign = currentQso.callsign,
+            onDismiss = { showQrzDialog = false }
+        )
+    }
+}
+@Composable
+fun EmbeddedQsoEditScreen(
+    viewModel: QsoViewModel,
+    forceShowMore: Boolean = false,
+    bottomSpacerHeight: androidx.compose.ui.unit.Dp = 16.dp,
+    onSave: () -> Unit
+) {
+    val currentQso by viewModel.currentQso.collectAsStateWithLifecycle()
+    val isLookupLoading by viewModel.isLookupLoading.collectAsStateWithLifecycle()
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+    
+    QsoEditForm(
+        viewModel = viewModel,
+        currentQso = currentQso,
+        isLookupLoading = isLookupLoading,
+        isQrzConnected = isQrzConnected,
+        forceShowMore = forceShowMore,
+        bottomSpacerHeight = bottomSpacerHeight,
+        onSave = onSave
+    )
+}
+
+fun isValidCallsign(callsign: String): Boolean {
+    return com.example.util.CallsignHelper.isValidCallsign(callsign)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QsoEditScreen(qsoId: Int, 
+    viewModel: QsoViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val currentQso by viewModel.currentQso.collectAsStateWithLifecycle()
+    val isLookupLoading by viewModel.isLookupLoading.collectAsStateWithLifecycle()
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+
+    val isValid = isValidCallsign(currentQso.callsign) && currentQso.frequency.isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare))
+
+    androidx.activity.compose.BackHandler {
+        viewModel.resetCurrentQso()
+        onNavigateBack()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(text = if (currentQso.id == 0) "New QSO" else "Edit QSO", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = { viewModel.resetCurrentQso(); onNavigateBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                }
+            )
+        }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).imePadding().fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+            Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                QsoEditForm(
+                    viewModel = viewModel,
+                    currentQso = currentQso,
+                    isLookupLoading = isLookupLoading,
+                    isQrzConnected = isQrzConnected,
+                    bottomSpacerHeight = 0.dp,
+                    onSave = onNavigateBack
+                )
+            }
+        }
+    }
+}
+
+
+fun isValidRst(rst: String, isCw: Boolean): Boolean {
+    val regex = if (isCw) Regex("^([1-5][1-8][1-9]|[1-5]9[1-9](\\+\\d{1,2})?)$") else Regex("^([1-5][1-8]|[1-5]9(\\+\\d{1,2})?)$")
+    return regex.matches(rst)
+}
+
+fun filterRstInput(input: String, isCw: Boolean): String {
+    var filtered = input.filter { c -> c.isDigit() || c == '+' }
+    if (filtered.count { c -> c == '+' } > 1) {
+        val firstPlus = filtered.indexOf('+')
+        filtered = filtered.substring(0, firstPlus + 1) + filtered.substring(firstPlus + 1).replace("+", "")
+    }
+    if (filtered.contains('+')) {
+        val beforePlus = filtered.substringBefore('+')
+        val isValidForPlus = if (isCw) {
+            beforePlus.length >= 3 && beforePlus[1] == '9'
+        } else {
+            beforePlus.length >= 2 && beforePlus[1] == '9'
+        }
+        if (!isValidForPlus) {
+            filtered = filtered.replace("+", "")
+        }
+    }
+    val maxLength = if (isCw) 6 else 5
+    return filtered.take(maxLength)
+}
+
+fun convertRst(rst: String, toCw: Boolean, fromCw: Boolean): String {
+    if (toCw == fromCw) return rst
+    if (toCw) {
+        if (rst.length >= 2) {
+            return rst.substring(0, 2) + "9" + rst.substring(2)
+        }
+    } else {
+        if (rst.length >= 3) {
+            return rst.substring(0, 2) + rst.substring(3)
+        }
+    }
+    return rst
+}
+
+fun isValidZone(zone: String, max: Int): Boolean {
+    if (zone.isBlank()) return true
+    val value = zone.toIntOrNull()
+    return value != null && value in 1..max
+}
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun RstInput(
+    label: String,
+    rstValue: String,
+    onValueChange: (String) -> Unit,
+    mode: String,
+    isError: Boolean,
+    modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = true
+) {
+    val modeType = com.example.util.ModeUtils.getModeType(mode)
+
+    if (modeType == com.example.util.ModeType.RST) {
+        var r by remember(rstValue) { mutableStateOf(if (rstValue.isNotEmpty() && rstValue[0].isDigit()) rstValue.substring(0, 1).toIntOrNull() ?: 5 else 5) }
+        var s by remember(rstValue) { mutableStateOf(if (rstValue.length >= 2 && rstValue[1].isDigit()) rstValue.substring(1, 2).toIntOrNull() ?: 9 else 9) }
+        var t by remember(rstValue) { mutableStateOf(if (rstValue.length >= 3 && rstValue[2].isDigit()) rstValue.substring(2, 3).toIntOrNull() ?: 9 else 9) }
+        var plus by remember(rstValue) { 
+            mutableStateOf(if (rstValue.contains("+")) rstValue.substringAfter("+").toIntOrNull() ?: 0 else 0) 
+        }
+
+        Column(modifier = modifier.padding(4.dp)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.height(4.dp))
+            
+            Text("Readability: $r", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = r.toFloat(),
+                onValueChange = { 
+                    r = kotlin.math.round(it).toInt()
+                    val plusStr = if (r == 5 && s == 9 && plus > 0) "+$plus" else ""
+                    onValueChange("$r$s$t$plusStr")
+                },
+                valueRange = 1f..5f,
+                steps = 3,
+                modifier = Modifier.height(24.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            
+            Text("Strength: $s", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = s.toFloat(),
+                onValueChange = { 
+                    s = kotlin.math.round(it).toInt()
+                    val plusStr = if (r == 5 && s == 9 && plus > 0) "+$plus" else ""
+                    onValueChange("$r$s$t$plusStr")
+                },
+                valueRange = 1f..9f,
+                steps = 7,
+                modifier = Modifier.height(24.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            
+            Text("Tone: $t", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = t.toFloat(),
+                onValueChange = { 
+                    t = kotlin.math.round(it).toInt()
+                    val plusStr = if (r == 5 && s == 9 && plus > 0) "+$plus" else ""
+                    onValueChange("$r$s$t$plusStr")
+                },
+                valueRange = 1f..9f,
+                steps = 7,
+                modifier = Modifier.height(24.dp)
+            )
+            
+            androidx.compose.animation.AnimatedVisibility(
+                visible = (r == 5 && s == 9),
+                enter = if (animationsEnabled) androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None,
+                exit = if (animationsEnabled) androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(if (plus > 0) "Extra: +$plus dB" else "Extra: 0 dB", style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = plus.toFloat(),
+                        onValueChange = { 
+                            plus = kotlin.math.round(it).toInt()
+                            val plusStr = if (plus > 0) "+$plus" else ""
+                            onValueChange("$r$s$t$plusStr")
+                        },
+                        valueRange = 0f..50f,
+                        steps = 9,
+                        modifier = Modifier.height(24.dp)
+                    )
+                }
+            }
+        }
+
+    } else {
+        val rstOptions = remember(mode) {
+            com.example.util.ModeUtils.getReportOptionsForMode(mode)
+        }
+        
+        var expanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            modifier = modifier
+        ) {
+            OutlinedTextField(
+                value = rstValue,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(label) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                singleLine = true,
+                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                modifier = Modifier.menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
+                isError = isError
+            )
+            
+            val density = LocalDensity.current
+            val scrollState = rememberScrollState()
+            LaunchedEffect(expanded) {
+                if (expanded) {
+                    val index = rstOptions.indexOf(rstValue)
+                    if (index >= 0) {
+                        withTimeoutOrNull(200) { snapshotFlow { scrollState.maxValue }.first { it > 0 } }
+                        val itemHeightPx = with(density) { 48.dp.roundToPx() }
+                        scrollState.scrollTo((index * itemHeightPx).coerceAtMost(scrollState.maxValue))
+                    }
+                }
+            }
+            
+            ExposedDropdownMenu(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                scrollState = scrollState,
+                modifier = Modifier.heightIn(max = (48 * 6).dp)
+            ) {
+                rstOptions.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option) },
+                        onClick = {
+                            onValueChange(option)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+

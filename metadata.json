@@ -1,6 +1,6 @@
 {
-  "name": "אתר למיקה",
-  "description": "פורטל פנימי לחברות וחברי מועצת התלמידים והנוער של עיריית תל אביב-יפו - ניהול ישיבות, אישורי הגעה, לוח שנה וסיכומי מליאה",
+  "name": "RadioLog Pro",
+  "description": "Logbook for Ham Radio QSOs with QRZ.com integration",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -1,0 +1,733 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppSettings
+import com.example.data.LogProfile
+import com.example.data.Qso
+import com.example.data.QsoRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+import android.net.Uri
+import android.content.Context
+import com.example.util.AdifHelper
+
+
+class QsoViewModel(private val repository: QsoRepository, private val sharedPreferences: android.content.SharedPreferences) : ViewModel() {
+    private val _isImporting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isImporting: kotlinx.coroutines.flow.StateFlow<Boolean> = _isImporting
+
+    var sessionFrequency: String? = null
+    var sessionBand: String? = null
+    var sessionMode: String? = null
+
+    val appSettings = repository.appSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val allLogProfiles = repository.allLogProfiles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val currentLogProfile = appSettings
+        .filterNotNull()
+        .flatMapLatest { settings -> repository.getLogProfile(settings.currentLogProfileId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val qsos: StateFlow<List<Qso>> = appSettings
+        .filterNotNull()
+        .flatMapLatest { settings -> repository.getQsosForProfile(settings.currentLogProfileId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _currentQso = MutableStateFlow(Qso())
+    var autoUpdateTime = true
+        private set
+
+    fun stopAutoUpdate() { autoUpdateTime = false }
+
+    val currentQso: StateFlow<Qso> = _currentQso
+
+    private val _isLookupLoading = MutableStateFlow(false)
+    val isLookupLoading: StateFlow<Boolean> = _isLookupLoading
+
+    private val _hasQrzPage = MutableStateFlow(false)
+    val hasQrzPage: StateFlow<Boolean> = _hasQrzPage
+    
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                if (autoUpdateTime && _currentQso.value.id == 0) {
+                    val now = System.currentTimeMillis()
+                    _currentQso.update { it.copy(startDate = now, endDate = now) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.appSettings.collect { settings ->
+                if (settings == null) {
+                    repository.insertSettings(AppSettings())
+                } else if (_currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty()) {
+                    val currentMode = sessionMode ?: settings.defaultMode
+                    val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
+                        com.example.util.ModeType.DB -> "-15"
+                        com.example.util.ModeType.RST -> "599"
+                        com.example.util.ModeType.RS -> "59"
+                    }
+                    _currentQso.value = _currentQso.value.copy(
+                        mode = currentMode,
+                        rstSent = defaultRst,
+                        rstReceived = defaultRst
+                    )
+                }
+            }
+        }
+    }
+
+    fun setCurrentQso(qso: Qso) {
+        autoUpdateTime = false
+        _currentQso.value = qso
+    }
+    
+    fun updateCurrentQso(
+        callsign: String? = null,
+        startDate: Long? = null,
+        endDate: Long? = null,
+        band: String? = null,
+        mode: String? = null,
+        frequency: String? = null,
+        rstSent: String? = null,
+        rstReceived: String? = null,
+        dxcc: String? = null,
+        country: String? = null,
+        operatorName: String? = null,
+        comment: String? = null,
+        ituZone: String? = null,
+        cqZone: String? = null,
+        myGridSquare: String? = null,
+        gridSquare: String? = null
+    ) {
+        val newModeToSet = mode
+        
+        _currentQso.update { current ->
+            var finalMode = newModeToSet ?: current.mode
+            val finalBand = band ?: current.band
+            
+            if (newModeToSet != null && finalBand.isNotBlank()) {
+                sharedPreferences.edit().putString("mode_for_band_$finalBand", newModeToSet).apply()
+            }
+            
+            if (band != null && band != current.band && newModeToSet == null) {
+                finalMode = sharedPreferences.getString("mode_for_band_$band", "USB") ?: "USB"
+            }
+
+            if (callsign != null && callsign != current.callsign) {
+                _hasQrzPage.value = false
+            }
+
+            current.copy(
+                callsign = callsign ?: current.callsign,
+                startDate = startDate ?: current.startDate,
+                endDate = endDate ?: current.endDate,
+                band = finalBand,
+                mode = finalMode,
+                frequency = frequency ?: current.frequency,
+                rstSent = rstSent ?: current.rstSent,
+                rstReceived = rstReceived ?: current.rstReceived,
+                dxcc = dxcc ?: current.dxcc,
+                country = country ?: current.country,
+                operatorName = operatorName ?: current.operatorName,
+                comment = comment ?: current.comment,
+                ituZone = ituZone ?: current.ituZone,
+                cqZone = cqZone ?: current.cqZone,
+                myGridSquare = myGridSquare ?: current.myGridSquare,
+                gridSquare = gridSquare ?: current.gridSquare
+            )
+        }
+    }
+
+    suspend fun lookupCallsignDirect(callsign: String): com.example.network.QrzResponse? {
+        val settings = appSettings.value ?: return null
+        if (callsign.isBlank()) return null
+        return repository.lookupCallsign(callsign.trim(), settings.qrzUsername, settings.qrzPassword)
+    }
+
+    suspend fun checkQrzPageExists(callsign: String): Boolean {
+        if (callsign.isBlank() || !com.example.util.CallsignHelper.isValidCallsign(callsign.trim())) return false
+        return repository.checkHasQrzPage(callsign.trim())
+    }
+
+    fun lookupCallsign(callsign: String) {
+        val settings = appSettings.value ?: return
+        val clean = callsign.trim().uppercase()
+        val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+        if (clean.isBlank()) {
+            _hasQrzPage.value = false
+            return
+        }
+        viewModelScope.launch {
+            _isLookupLoading.value = true
+            _hasQrzPage.value = false
+
+            var pageExists = false
+            var response: com.example.network.QrzResponse? = null
+
+            if (isQrzConnected) {
+                response = repository.lookupCallsign(clean, settings.qrzUsername, settings.qrzPassword)
+                if (response != null && !response.callsign.isNullOrBlank()) {
+                    pageExists = true
+                    repository.markQrzPageExists(clean, true)
+                } else {
+                    pageExists = repository.checkHasQrzPage(clean)
+                }
+            } else {
+                // When not connected to QRZ.com API, perform local & HamDB lookups
+                response = repository.lookupCallsign(clean, "", "")
+                pageExists = repository.checkHasQrzPage(clean)
+            }
+            
+            // Check if the current callsign still matches what we looked up.
+            // If the user cleared the form or started typing a new callsign, we abort updating.
+            if (_currentQso.value.callsign.trim().uppercase() == clean) {
+                _hasQrzPage.value = pageExists
+                if (response != null) {
+                    val currentCountry = currentQso.value.country
+                    updateCurrentQso(
+                        operatorName = response.name?.takeIf { it.isNotBlank() } ?: "",
+                        country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
+                        dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: "",
+                        ituZone = response.itu?.takeIf { it.isNotBlank() } ?: "",
+                        cqZone = response.cq?.takeIf { it.isNotBlank() } ?: "",
+                        gridSquare = response.grid?.takeIf { it.isNotBlank() }?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: ""
+                    )
+                }
+            }
+            _isLookupLoading.value = false
+        }
+    }
+
+    fun saveCurrentQso() {
+        val profileId = appSettings.value?.currentLogProfileId ?: return
+        if (profileId == -1) return
+        
+        if (_currentQso.value.id == 0 && appSettings.value?.saveCurrentSession == true) {
+            sessionFrequency = _currentQso.value.frequency
+            sessionBand = _currentQso.value.band
+            sessionMode = _currentQso.value.mode
+        } else if (_currentQso.value.id == 0) {
+            sessionFrequency = null
+            sessionBand = null
+            sessionMode = null
+        }
+        
+        val grid = currentLogProfile.value?.gridSquare ?: ""
+        val qsoToSave = _currentQso.value.copy(
+            logProfileId = profileId,
+            myGridSquare = grid
+        )
+        
+        viewModelScope.launch {
+            if (qsoToSave.id == 0) {
+                var finalQso = qsoToSave
+                if (finalQso.country.isBlank() && appSettings.value?.qrzUsername?.isNotBlank() == true) {
+                    val response = repository.lookupCallsign(finalQso.callsign, appSettings.value!!.qrzUsername, appSettings.value!!.qrzPassword)
+                    if (response != null) {
+                        finalQso = finalQso.copy(
+                            operatorName = finalQso.operatorName.ifBlank { response.name ?: "" },
+                            country = finalQso.country.ifBlank { response.country ?: "" },
+                            dxcc = finalQso.dxcc.ifBlank { response.dxcc ?: "" },
+                            ituZone = finalQso.ituZone.ifBlank { response.itu ?: "" },
+                            cqZone = finalQso.cqZone.ifBlank { response.cq ?: "" },
+                            gridSquare = finalQso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                        )
+                    }
+                }
+                repository.insert(finalQso)
+                
+                val settings = appSettings.value
+                val profile = currentLogProfile.value
+                val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+                if (settings?.qrzLogSyncEnabled == true && syncKey.isNotBlank() && profile != null) {
+                    val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+                        com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
+                    }
+                    val adif = com.example.util.AdifHelper.exportToAdif(listOf(finalQso), qrzStationCallsign)
+                    repository.insertQrzLogbook(adif, syncKey)
+                }
+            } else {
+                repository.update(qsoToSave)
+            }
+        }
+    }
+
+    fun deleteQso(qso: Qso) {
+        resetCurrentQso()
+        viewModelScope.launch {
+            repository.delete(qso)
+        }
+    }
+
+    
+
+    fun deleteLogProfile(profile: LogProfile) {
+        viewModelScope.launch {
+            repository.deleteQsosForProfile(profile.id)
+            repository.deleteLogProfile(profile)
+        }
+    }
+
+    fun exportCsv(context: Context, profileId: Int, uri: Uri) {
+        viewModelScope.launch {
+            val qsos = repository.getQsosForProfileSync(profileId)
+            val profile = repository.getLogProfileSync(profileId)
+            val stationCallsign = profile?.callsign ?: ""
+            val csvString = AdifHelper.exportToCsv(qsos, stationCallsign)
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    outputStream.write(csvString.toByteArray())
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    fun exportAdif(context: Context, profileId: Int, uri: Uri) {
+        viewModelScope.launch {
+            val qsos = repository.getQsosForProfileSync(profileId)
+            val profile = repository.getLogProfileSync(profileId)
+            val stationCallsign = profile?.callsign ?: ""
+            val adifString = AdifHelper.exportToAdif(qsos, stationCallsign)
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    outputStream.write(adifString.toByteArray())
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    fun importAdif(context: Context, profileId: Int, uri: Uri) {
+        viewModelScope.launch {
+            _isImporting.value = true
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                        val content = inputStream.bufferedReader().readText()
+                        var qsos = AdifHelper.parseAdif(content, profileId)
+                        val settings = appSettings.value ?: AppSettings()
+                        
+                        qsos = qsos.map { qso ->
+                            if (qso.country.isBlank() || qso.operatorName.isBlank()) {
+                                val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
+                                if (response != null) {
+                                    qso.copy(
+                                        operatorName = qso.operatorName.ifBlank { response.name ?: "" },
+                                        country = qso.country.ifBlank { response.country ?: "" },
+                                        dxcc = qso.dxcc.ifBlank { response.dxcc ?: "" },
+                                        ituZone = qso.ituZone.ifBlank { response.itu ?: "" },
+                                        cqZone = qso.cqZone.ifBlank { response.cq ?: "" },
+                                        gridSquare = qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                                    )
+                                } else {
+                                    qso
+                                }
+                            } else {
+                                qso
+                            }
+                        }
+                        
+                        if (qsos.isNotEmpty()) {
+                            repository.insertQsos(qsos)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    fun getFileName(context: Context, uri: Uri): String {
+        var result: String? = null
+        if (uri.scheme == "content") {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) {
+                        result = cursor.getString(index)
+                    }
+                }
+            }
+        }
+        if (result == null) {
+            result = uri.path
+            val cut = result?.lastIndexOf('/') ?: -1
+            if (cut != -1) {
+                result = result?.substring(cut + 1)
+            }
+        }
+        return result?.removeSuffix(".adi")?.removeSuffix(".adif") ?: "Imported Log"
+    }
+
+    fun importAdifAsNewProfile(context: Context, uri: Uri, profileName: String? = null, apiKey: String = "") {
+        viewModelScope.launch {
+            _isImporting.value = true
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val fileName = profileName ?: getFileName(context, uri).take(20)
+                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                        val content = inputStream.bufferedReader().readText()
+                        
+                        if (AdifHelper.checkConflictingCallsigns(content)) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                android.widget.Toast.makeText(context, "Log is invalid: Conflicting operated callsigns found.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                            return@withContext
+                        }
+
+                        val callsign = AdifHelper.parseStationCallsign(content)
+                        val gridSquare = AdifHelper.parseGridSquare(content)
+                        // Create new profile
+                        val profileId = repository.insertLogProfile(com.example.data.LogProfile(logName = fileName, callsign = callsign, gridSquare = gridSquare, qrzApiKey = apiKey))
+                        
+                        // Parse QSOs
+                        var qsos = AdifHelper.parseAdif(content, profileId.toInt())
+                        val settings = appSettings.value ?: AppSettings()
+                        
+                        qsos = qsos.map { qso ->
+                            if (qso.country.isBlank() || qso.operatorName.isBlank()) {
+                                val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
+                                if (response != null) {
+                                    qso.copy(
+                                        operatorName = qso.operatorName.ifBlank { response.name ?: "" },
+                                        country = qso.country.ifBlank { response.country ?: "" },
+                                        dxcc = qso.dxcc.ifBlank { response.dxcc ?: "" },
+                                        ituZone = qso.ituZone.ifBlank { response.itu ?: "" },
+                                        cqZone = qso.cqZone.ifBlank { response.cq ?: "" },
+                                        gridSquare = qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                                    )
+                                } else {
+                                    qso
+                                }
+                            } else {
+                                qso
+                            }
+                        }
+                        
+                        if (qsos.isNotEmpty()) {
+                            repository.insertQsos(qsos)
+                        }
+                        switchProfile(profileId.toInt())
+                        if (apiKey.isNotBlank()) {
+                            val cur = appSettings.value ?: AppSettings()
+                            repository.insertSettings(cur.copy(
+                                currentLogProfileId = profileId.toInt(),
+                                qrzApiKey = apiKey,
+                                qrzLogSyncEnabled = true
+                            ))
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    fun resetCurrentQso() {
+        autoUpdateTime = true
+        _hasQrzPage.value = false
+        val settings = appSettings.value ?: AppSettings()
+        
+        val initialBand = sessionBand ?: ""
+        val savedMode = if (initialBand.isNotBlank()) sharedPreferences.getString("mode_for_band_$initialBand", "USB") ?: "USB" else "USB"
+        val currentMode = sessionMode ?: savedMode
+        
+        val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
+            com.example.util.ModeType.DB -> "-15"
+            com.example.util.ModeType.RST -> "599"
+            com.example.util.ModeType.RS -> "59"
+        }
+
+        _currentQso.value = com.example.data.Qso(
+            frequency = sessionFrequency ?: "",
+            band = sessionBand ?: "",
+            mode = currentMode,
+            rstSent = defaultRst,
+            rstReceived = defaultRst
+        )
+    }
+
+
+    fun createProfileAndSetCurrent(
+        logName: String, 
+        callsign: String, 
+        name: String, 
+        gridSquare: String,
+        qrzUser: String? = null,
+        qrzPass: String? = null,
+        qrzApiKey: String? = null
+    ) {
+        viewModelScope.launch {
+            var finalName = name
+            var finalGrid = gridSquare
+            val settings = appSettings.value
+            
+            val user = qrzUser ?: settings?.qrzUsername
+            val pass = qrzPass ?: settings?.qrzPassword
+            val apiKey = qrzApiKey ?: settings?.qrzApiKey
+            
+            if (!user.isNullOrBlank() && !pass.isNullOrBlank()) {
+                val response = repository.lookupCallsign(callsign.trim(), user, pass)
+                if (response != null) {
+                    if (finalName.isBlank() && !response.name.isNullOrBlank()) finalName = response.name
+                    if (finalGrid.isBlank() && !response.grid.isNullOrBlank()) finalGrid = com.example.util.LocationHelper.formatGridSquare(response.grid)
+                }
+            }
+            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = callsign, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey ?: "")).toInt()
+            val currentSettings = settings ?: AppSettings()
+            
+            val updatedSettings = currentSettings.copy(
+                currentLogProfileId = id,
+                qrzUsername = qrzUser ?: currentSettings.qrzUsername,
+                qrzPassword = qrzPass ?: currentSettings.qrzPassword,
+                qrzApiKey = apiKey ?: currentSettings.qrzApiKey,
+                qrzLogSyncEnabled = if (!apiKey.isNullOrBlank()) true else currentSettings.qrzLogSyncEnabled
+            )
+            repository.insertSettings(updatedSettings)
+        }
+    }
+
+    fun updateProfile(logProfile: LogProfile) {
+        viewModelScope.launch {
+            repository.updateLogProfile(logProfile)
+        }
+    }
+
+    fun switchProfile(id: Int) {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(currentLogProfileId = id))
+        }
+    }
+
+    suspend fun checkQrzConnection(username: String, password: String): Boolean {
+        return repository.checkQrzConnection(username, password)
+    }
+
+    suspend fun checkQrzApiKey(apiKey: String): Boolean {
+        return repository.checkQrzApiKey(apiKey)
+    }
+
+    fun updateQrzCredentials(username: String, password: String, apiKey: String = "") {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(qrzUsername = username, qrzPassword = password))
+            
+            val profile = currentLogProfile.value
+            if (profile != null && username.isNotBlank() && password.isNotBlank()) {
+                val response = repository.lookupCallsign(profile.callsign.trim(), username, password)
+                if (response != null) {
+                    val finalName = response.name ?: profile.name
+                    val finalGrid = response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: profile.gridSquare
+                    repository.updateLogProfile(profile.copy(name = finalName, gridSquare = finalGrid))
+                }
+            }
+        }
+    }
+
+    fun clearCurrentSession() {
+        sessionFrequency = null
+        sessionBand = null
+        sessionMode = null
+        if (_currentQso.value.id == 0) {
+            resetCurrentQso()
+        }
+    }
+
+    fun logDirectQso(
+        qso: Qso,
+        onComplete: () -> Unit = {}
+    ) {
+        val profileId = appSettings.value?.currentLogProfileId ?: return
+        if (profileId == -1) return
+        val grid = currentLogProfile.value?.gridSquare ?: ""
+        val now = System.currentTimeMillis()
+        val qsoToSave = qso.copy(
+            id = 0,
+            logProfileId = profileId,
+            callsign = qso.callsign.trim().uppercase(),
+            myGridSquare = if (qso.myGridSquare.isBlank()) grid else qso.myGridSquare,
+            startDate = if (qso.startDate == 0L) now else qso.startDate,
+            endDate = if (qso.endDate == 0L) now else qso.endDate
+        )
+        onComplete()
+        viewModelScope.launch {
+            var finalQso = qsoToSave
+            if (finalQso.country.isBlank() && appSettings.value?.qrzUsername?.isNotBlank() == true) {
+                val response = repository.lookupCallsign(finalQso.callsign, appSettings.value!!.qrzUsername, appSettings.value!!.qrzPassword)
+                if (response != null) {
+                    finalQso = finalQso.copy(
+                        operatorName = finalQso.operatorName.ifBlank { response.name ?: "" },
+                        country = finalQso.country.ifBlank { response.country ?: "" },
+                        dxcc = finalQso.dxcc.ifBlank { response.dxcc ?: "" },
+                        ituZone = finalQso.ituZone.ifBlank { response.itu ?: "" },
+                        cqZone = finalQso.cqZone.ifBlank { response.cq ?: "" },
+                        gridSquare = finalQso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                    )
+                }
+            }
+            if (finalQso.country.isBlank() || finalQso.dxcc.isBlank()) {
+                val base = com.example.util.CallsignHelper.extractBaseCallsign(finalQso.callsign)
+                val prefixData = com.example.network.getPrefixData(base)
+                val country = prefixData["country"] ?: ""
+                val dxcc = prefixData["dxcc"] ?: ""
+                val cq = prefixData["cq"] ?: ""
+                val itu = prefixData["itu"] ?: ""
+                if (country.isNotBlank()) {
+                    finalQso = finalQso.copy(
+                        country = finalQso.country.ifBlank { country },
+                        dxcc = finalQso.dxcc.ifBlank { dxcc },
+                        cqZone = finalQso.cqZone.ifBlank { cq },
+                        ituZone = finalQso.ituZone.ifBlank { itu }
+                    )
+                }
+            }
+            repository.insert(finalQso)
+            
+            val settings = appSettings.value
+            val profile = currentLogProfile.value
+            val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+            if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
+                val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+                    com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
+                }
+                val adif = com.example.util.AdifHelper.exportToAdif(listOf(finalQso), qrzStationCallsign)
+                repository.insertQrzLogbook(adif, syncKey)
+            }
+        }
+    }
+
+    fun logDirectQso(
+        callsign: String,
+        frequency: String,
+        band: String,
+        mode: String,
+        rstSent: String = "59",
+        rstReceived: String = "59",
+        country: String = "",
+        operatorName: String = "",
+        comment: String = "",
+        dxcc: String = "",
+        ituZone: String = "",
+        cqZone: String = "",
+        onComplete: () -> Unit = {}
+    ) {
+        val profileId = appSettings.value?.currentLogProfileId ?: return
+        if (profileId == -1) return
+        val grid = currentLogProfile.value?.gridSquare ?: ""
+        val now = System.currentTimeMillis()
+        val qsoToSave = Qso(
+            logProfileId = profileId,
+            callsign = callsign.trim().uppercase(),
+            frequency = frequency.trim(),
+            band = band.trim(),
+            mode = mode.trim(),
+            rstSent = rstSent.trim(),
+            rstReceived = rstReceived.trim(),
+            country = country.trim(),
+            operatorName = operatorName.trim(),
+            comment = comment.trim(),
+            dxcc = dxcc.trim(),
+            ituZone = ituZone.trim(),
+            cqZone = cqZone.trim(),
+            myGridSquare = grid,
+            startDate = now,
+            endDate = now
+        )
+        viewModelScope.launch {
+            repository.insert(qsoToSave)
+            
+            val settings = appSettings.value
+            val profile = currentLogProfile.value
+            val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+            if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
+                val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+                    com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
+                }
+                val adif = com.example.util.AdifHelper.exportToAdif(listOf(qsoToSave), qrzStationCallsign)
+                repository.insertQrzLogbook(adif, syncKey)
+            }
+            
+            onComplete()
+        }
+    }
+
+    fun unlockAllPremiumFeatures() {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(isPremium = true))
+        }
+    }
+
+    fun pauseSubscription() {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(isPremium = false))
+        }
+    }
+
+    fun updateSettings(settings: AppSettings) {
+        if (!settings.saveCurrentSession) {
+            clearCurrentSession()
+        }
+        viewModelScope.launch {
+            repository.insertSettings(settings)
+        }
+    }
+
+    fun updateThemeMode(mode: Int) {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(themeMode = mode))
+        }
+    }
+
+    fun updatePrimaryColor(color: Long) {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettings()
+            repository.insertSettings(currentSettings.copy(primaryColor = color))
+        }
+    }
+    fun clearAllData(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            repository.clearAllData()
+            onComplete()
+        }
+    }
+}
+class QsoViewModelFactory(private val repository: QsoRepository, private val sharedPreferences: android.content.SharedPreferences) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(QsoViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return QsoViewModel(repository, sharedPreferences) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}
