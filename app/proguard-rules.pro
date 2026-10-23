@@ -15,6 +15,12 @@
 -keep class com.example.billing.** { *; }
 -keep class com.example.util.** { *; }
 
+# Firebase & Google Play Services
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+
 # Room
 -keep class androidx.room.** { *; }
 -dontwarn androidx.room.**
@@ -38,4 +44,3 @@
 
 # Coroutines
 -dontwarn kotlinx.coroutines.**
-

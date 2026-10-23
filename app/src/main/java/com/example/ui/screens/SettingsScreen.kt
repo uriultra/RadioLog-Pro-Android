@@ -1780,12 +1780,13 @@ fun SettingsScreen(
                                 scope.launch {
                                     val rawKey = com.example.BuildConfig.RESEND_API_KEY
                                     val apiKey = rawKey.trim().removeSurrounding("\"").removeSurrounding("'")
-                                    val result = com.example.network.SupportService().sendSupportEmail(
+                                    val result = com.example.network.SupportService(context).sendSupportEmail(
                                         email = email,
                                         subject = subject,
                                         message = message,
                                         apiKey = apiKey,
-                                        appVersion = com.example.BuildConfig.VERSION_NAME
+                                        appVersion = com.example.BuildConfig.VERSION_NAME,
+                                        context = context
                                     )
                                     isSending = false
                                     if (result.isSuccess) {

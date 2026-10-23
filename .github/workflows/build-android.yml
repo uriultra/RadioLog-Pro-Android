@@ -2,16 +2,13 @@ name: Build Android Artifacts
 
 on:
   push:
-    paths-ignore:
-      - 'release-apks/**'
-      - 'release-aabs/**'
-      - '**.md'
   pull_request:
   workflow_dispatch:
 
 jobs:
   build-aab:
     name: Build Release AAB
+    if: github.actor != 'github-actions[bot]' && !startsWith(github.event.head_commit.message, 'Auto-generate ')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,16 +96,17 @@ jobs:
           mkdir -p release-aabs
           cp /tmp/app-release.aab release-aabs/app-release.aab
           git add -f release-aabs/app-release.aab
-          git commit -m "Auto-generate AAB [skip ci]" || echo "No changes to commit"
+          git commit -m "Auto-generate Release AAB" || echo "No changes to commit"
           if git push origin HEAD:${{ github.ref_name }}; then
             echo "Successfully pushed AAB"
             break
           fi
-          sleep 5
+          sleep $((i * 3))
         done
 
   build-apk:
     name: Build Release APK
+    if: github.actor != 'github-actions[bot]' && !startsWith(github.event.head_commit.message, 'Auto-generate ')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -196,10 +194,10 @@ jobs:
           mkdir -p release-apks
           cp /tmp/app-release.apk release-apks/app-release.apk
           git add -f release-apks/app-release.apk
-          git commit -m "Auto-generate APK [skip ci]" || echo "No changes to commit"
+          git commit -m "Auto-generate Release APK" || echo "No changes to commit"
           if git push origin HEAD:${{ github.ref_name }}; then
             echo "Successfully pushed APK"
             break
           fi
-          sleep 5
+          sleep $((i * 3))
         done

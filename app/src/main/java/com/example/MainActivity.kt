@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    com.example.util.FirebaseInitializer.ensureInitialized(this)
     com.example.util.NetworkMonitor.init(this)
     com.example.billing.SubscriptionFailsafeManager.init(this)
     

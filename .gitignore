@@ -16,3 +16,7 @@
 local.properties
 .env
 debug.keystore
+*-debug.log
+.build-outputs/
+.aistudio/
+app/build/

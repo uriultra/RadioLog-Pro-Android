@@ -1,5 +1,91 @@
 {
   "entities": {
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User-submitted support inquiry from the Contact Support screen.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Reply-to email address of the user requesting support."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject line of the support inquiry."
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed message body of the support inquiry."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Version name of the RadioLog Pro app."
+        },
+        "osVersion": {
+          "type": "string",
+          "description": "Android OS release version."
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Device manufacturer and model."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "closed"],
+          "description": "Current status of the support ticket."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Optional authenticated user UID if signed in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ticket was submitted via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "email",
+        "subject",
+        "message",
+        "appVersion",
+        "osVersion",
+        "deviceModel",
+        "status",
+        "createdAt"
+      ]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Remote application configuration document for version checks and support settings.",
+      "type": "object",
+      "properties": {
+        "latest_version_code": {
+          "type": "integer",
+          "description": "Latest published versionCode."
+        },
+        "min_required_version_code": {
+          "type": "integer",
+          "description": "Minimum required versionCode."
+        },
+        "latest_version_name": {
+          "type": "string",
+          "description": "Latest published versionName."
+        },
+        "update_message": {
+          "type": "string",
+          "description": "Message displayed in the update dialog."
+        },
+        "resend_api_key": {
+          "type": "string",
+          "description": "Optional remote Resend API key for forwarding support emails."
+        },
+        "support_email": {
+          "type": "string",
+          "description": "Support destination email address."
+        }
+      }
+    },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Trusted administrator registry document keyed by Firebase Auth UID.",
@@ -7,24 +93,11 @@
       "properties": {
         "uid": {
           "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128,
           "description": "Firebase Auth UID of the administrator."
         },
         "grantedBy": {
           "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128,
           "description": "UID of the administrator who granted this role."
-        },
-        "preferred_language": {
-          "type": "string",
-          "enum": ["en", "he", "ar"],
-          "minLength": 2,
-          "maxLength": 10,
-          "description": "User account chosen interface language."
         },
         "createdAt": {
           "type": "string",
@@ -33,463 +106,20 @@
         }
       },
       "required": ["uid", "grantedBy", "createdAt"]
-    },
-    "Profile": {
-      "title": "Profile",
-      "description": "Public council member directory profile (PII isolated into user_pii).",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "uid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "role": {
-          "type": "string",
-          "enum": ["חבר/ת מועצה", "מנהל/ת מערכת"],
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "council_position": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "custom_position": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "faction": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "avatar": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "isAdmin": {
-          "type": "boolean"
-        },
-        "visibility": {
-          "type": "string",
-          "enum": ["council"],
-          "minLength": 1,
-          "maxLength": 20
-        },
-        "preferred_language": {
-          "type": "string",
-          "enum": ["en", "he", "ar"],
-          "minLength": 2,
-          "maxLength": 10
-        },
-        "theme_preference": {
-          "type": "string",
-          "enum": ["light", "dark", "system"],
-          "minLength": 4,
-          "maxLength": 10
-        },
-        "read_notifications": {
-          "type": "array",
-          "description": "IDs of notifications marked as read by the user."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "uid",
-        "name",
-        "role",
-        "council_position",
-        "custom_position",
-        "faction",
-        "avatar",
-        "isAdmin",
-        "visibility",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "UserPii": {
-      "title": "UserPii",
-      "description": "Isolated Personally Identifiable Information (email and phone) for a council member.",
-      "type": "object",
-      "properties": {
-        "userId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "email": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 254
-        },
-        "phone": {
-          "type": "string",
-          "maxLength": 30
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["userId", "email", "phone", "createdAt", "updatedAt"]
-    },
-    "Meeting": {
-      "title": "Meeting",
-      "description": "Scheduled council plenary meeting or committee event.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "category": {
-          "type": "string",
-          "enum": ["מליאה", "ועדת חינוך", "ועדת תכנון ובנייה", "ועדת כספים", "אירוע עירוני"],
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "date": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 30
-        },
-        "time": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 50
-        },
-        "location": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 4000
-        },
-        "agenda": {
-          "type": "array",
-          "description": "Bounded list of agenda topics (max 30)."
-        },
-        "isUrgent": {
-          "type": "boolean"
-        },
-        "requiredResponseBy": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "protocolUrl": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "visibility": {
-          "type": "string",
-          "enum": ["council"],
-          "minLength": 1,
-          "maxLength": 20
-        },
-        "authorId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "category",
-        "date",
-        "time",
-        "location",
-        "description",
-        "agenda",
-        "isUrgent",
-        "requiredResponseBy",
-        "protocolUrl",
-        "visibility",
-        "authorId",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "AttendanceResponse": {
-      "title": "AttendanceResponse",
-      "description": "Council member RSVP response and post-meeting actual attendance record.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "meetingId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "memberId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "memberName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "memberRole": {
-          "type": "string",
-          "maxLength": 60
-        },
-        "status": {
-          "type": "string",
-          "enum": ["attending", "not_attending", "unanswered"],
-          "minLength": 1,
-          "maxLength": 30
-        },
-        "rsvpStatus": {
-          "type": "string",
-          "enum": ["attending", "not_attending", "unanswered"],
-          "minLength": 1,
-          "maxLength": 30
-        },
-        "actualStatus": {
-          "type": "string",
-          "enum": [
-            "none",
-            "attended",
-            "canceled_last_minute",
-            "attended_last_minute",
-            "approved_absence",
-            "unexcused_absence"
-          ],
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "actualNote": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "visibility": {
-          "type": "string",
-          "enum": ["council"],
-          "minLength": 1,
-          "maxLength": 20
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "meetingId",
-        "memberId",
-        "memberName",
-        "memberRole",
-        "status",
-        "rsvpStatus",
-        "actualStatus",
-        "note",
-        "actualNote",
-        "visibility",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "PlenarySummary": {
-      "title": "PlenarySummary",
-      "description": "Published plenary session summary, protocol decisions, attendees, and signatures.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "meetingNumber": {
-          "type": "integer"
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "date": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 30
-        },
-        "time": {
-          "type": "string",
-          "maxLength": 50
-        },
-        "location": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "keyTopics": {
-          "type": "array",
-          "description": "Bounded list of key topics (max 30)."
-        },
-        "summaryText": {
-          "type": "string",
-          "maxLength": 20000
-        },
-        "decisions": {
-          "type": "array",
-          "description": "Bounded list of decision objects (max 50)."
-        },
-        "protocolFile": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "attendeesCount": {
-          "type": "integer"
-        },
-        "councilAttendees": {
-          "type": "array",
-          "description": "Bounded list of council attendees (max 100)."
-        },
-        "secretariatAttendees": {
-          "type": "array",
-          "description": "Bounded list of secretariat attendees (max 50)."
-        },
-        "chairpersonName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "secretaryName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "chairpersonSignature": {
-          "type": "string",
-          "maxLength": 150000
-        },
-        "secretarySignature": {
-          "type": "string",
-          "maxLength": 150000
-        },
-        "published": {
-          "type": "boolean"
-        },
-        "authorId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "meetingNumber",
-        "title",
-        "date",
-        "time",
-        "location",
-        "keyTopics",
-        "summaryText",
-        "decisions",
-        "protocolFile",
-        "attendeesCount",
-        "councilAttendees",
-        "secretariatAttendees",
-        "chairpersonName",
-        "secretaryName",
-        "chairpersonSignature",
-        "secretarySignature",
-        "published",
-        "authorId",
-        "createdAt",
-        "updatedAt"
-      ]
     }
   },
   "firestore": {
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support requests submitted from the Contact Support screen."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Application configuration documents (version and support)."
+    },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Administrator UID registry."
-    },
-    "/profiles/{profileId}": {
-      "schema": { "$ref": "#/entities/Profile" },
-      "description": "Public council member profiles without PII."
-    },
-    "/user_pii/{userId}": {
-      "schema": { "$ref": "#/entities/UserPii" },
-      "description": "Isolated PII (email and phone) accessible only to the owner or an admin."
-    },
-    "/meetings/{meetingId}": {
-      "schema": { "$ref": "#/entities/Meeting" },
-      "description": "Council meetings and committee events."
-    },
-    "/attendance_responses/{responseId}": {
-      "schema": { "$ref": "#/entities/AttendanceResponse" },
-      "description": "Member RSVP responses and admin-verified post-meeting attendance outcomes."
-    },
-    "/plenary_summaries/{summaryId}": {
-      "schema": { "$ref": "#/entities/PlenarySummary" },
-      "description": "Official plenary meeting summaries and signed protocols."
     }
   }
 }

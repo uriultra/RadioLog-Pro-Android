@@ -25,25 +25,18 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn();
-    }
-
     function isBootstrappedAdminEmail() {
-      return isSignedIn() && (
-        request.auth.token.email == "mikamanor@gmail.com" ||
-        request.auth.token.email == "dralon.clinic@gmail.com"
-      );
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == "mikamanor@gmail.com" ||
+          request.auth.token.email == "dralon.clinic@gmail.com"
+        );
     }
 
     function isAdmin() {
-      return isVerified() && (
+      return isSignedIn() && (
         isBootstrappedAdminEmail() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (
-          exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isAdmin == true
-        )
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -53,165 +46,47 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
         isValidId(data.uid) &&
         isValidId(data.grantedBy) &&
-        data.createdAt is timestamp;
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time;
     }
 
-    function isValidProfile(data) {
+    function isValidSupportTicket(data) {
       return data.keys().hasAll([
-          'id', 'uid', 'name', 'role', 'council_position', 'custom_position',
-          'faction', 'avatar', 'isAdmin', 'visibility', 'createdAt', 'updatedAt'
+          'email', 'subject', 'message', 'appVersion',
+          'osVersion', 'deviceModel', 'status', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'uid', 'name', 'role', 'council_position', 'custom_position',
-          'faction', 'avatar', 'isAdmin', 'visibility',
-          'preferred_language', 'theme_preference', 'read_notifications',
-          'createdAt', 'updatedAt'
+          'email', 'subject', 'message', 'appVersion',
+          'osVersion', 'deviceModel', 'status', 'userId', 'createdAt', 'updatedAt'
         ]) &&
-        isValidId(data.id) &&
-        isValidId(data.uid) &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-        data.role is string && data.role.size() >= 1 && data.role.size() <= 60 &&
-        (data.role == 'חבר/ת מועצה' || data.role == 'מנהל/ת מערכת') &&
-        data.council_position is string && data.council_position.size() <= 80 &&
-        data.custom_position is string && data.custom_position.size() <= 100 &&
-        data.faction is string && data.faction.size() <= 100 &&
-        data.avatar is string && data.avatar.size() <= 500 &&
-        data.isAdmin is bool &&
-        data.visibility is string && data.visibility.size() == 7 && data.visibility == 'council' &&
-        (!('preferred_language' in data) || (data.preferred_language is string && data.preferred_language.size() >= 2 && data.preferred_language.size() <= 10 && (data.preferred_language == 'he' || data.preferred_language == 'ar' || data.preferred_language == 'en'))) &&
-        (!('theme_preference' in data) || (data.theme_preference is string && data.theme_preference.size() >= 4 && data.theme_preference.size() <= 10 && (data.theme_preference == 'light' || data.theme_preference == 'dark' || data.theme_preference == 'system'))) &&
-        (!('read_notifications' in data) || (data.read_notifications is list && data.read_notifications.size() <= 100 && (data.read_notifications.size() == 0 || (data.read_notifications[0] is string && data.read_notifications[0].size() <= 128)))) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidUserPii(data) {
-      return data.keys().hasAll(['userId', 'email', 'phone', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'email', 'phone', 'createdAt', 'updatedAt']) &&
-        isValidId(data.userId) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
-        data.phone is string && data.phone.size() <= 30 &&
+        data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 300 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 10000 &&
+        data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 60 &&
+        data.osVersion is string && data.osVersion.size() >= 1 && data.osVersion.size() <= 60 &&
+        data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 120 &&
+        data.status is string && data.status.size() >= 4 && data.status.size() <= 20 &&
+        (data.status == 'open' || data.status == 'resolved' || data.status == 'closed') &&
+        (!('userId' in data) || (isSignedIn() && data.userId is string && isValidId(data.userId) && (data.userId == request.auth.uid || isAdmin()))) &&
+        (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time)) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.createdAt <= request.time;
     }
 
-    function isValidMeeting(data) {
-      return data.keys().hasAll([
-          'id', 'title', 'category', 'date', 'time', 'location', 'description',
-          'agenda', 'isUrgent', 'requiredResponseBy', 'protocolUrl', 'visibility',
-          'authorId', 'createdAt', 'updatedAt'
+    function isValidAppConfig(data) {
+      return data.keys().hasOnly([
+          'latest_version_code', 'min_required_version_code',
+          'latest_version_name', 'update_message',
+          'resend_api_key', 'support_email', 'updatedAt'
         ]) &&
-        data.keys().hasOnly([
-          'id', 'title', 'category', 'date', 'time', 'location', 'description',
-          'agenda', 'isUrgent', 'requiredResponseBy', 'protocolUrl', 'visibility',
-          'authorId', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.id) &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
-        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
-        (
-          data.category == 'מליאה' ||
-          data.category == 'ועדת חינוך' ||
-          data.category == 'ועדת תכנון ובנייה' ||
-          data.category == 'ועדת כספים' ||
-          data.category == 'אירוע עירוני'
-        ) &&
-        data.date is string && data.date.size() >= 8 && data.date.size() <= 30 &&
-        data.time is string && data.time.size() >= 1 && data.time.size() <= 50 &&
-        data.location is string && data.location.size() >= 1 && data.location.size() <= 200 &&
-        data.description is string && data.description.size() <= 4000 &&
-        data.agenda is list && data.agenda.size() <= 30 &&
-        (data.agenda.size() == 0 || (data.agenda[0] is string && data.agenda[0].size() <= 300)) &&
-        data.isUrgent is bool &&
-        data.requiredResponseBy is string && data.requiredResponseBy.size() <= 40 &&
-        data.protocolUrl is string && data.protocolUrl.size() <= 500 &&
-        data.visibility is string && data.visibility.size() == 7 && data.visibility == 'council' &&
-        isValidId(data.authorId) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidAttendanceResponse(data) {
-      return data.keys().hasAll([
-          'id', 'meetingId', 'memberId', 'memberName', 'memberRole',
-          'status', 'rsvpStatus', 'actualStatus', 'note', 'actualNote',
-          'visibility', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'meetingId', 'memberId', 'memberName', 'memberRole',
-          'status', 'rsvpStatus', 'actualStatus', 'note', 'actualNote',
-          'visibility', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.id) &&
-        isValidId(data.meetingId) &&
-        isValidId(data.memberId) &&
-        data.memberName is string && data.memberName.size() <= 120 &&
-        data.memberRole is string && data.memberRole.size() <= 60 &&
-        data.status is string && data.status.size() >= 1 && data.status.size() <= 30 &&
-        (data.status == 'attending' || data.status == 'not_attending' || data.status == 'unanswered') &&
-        data.rsvpStatus is string && data.rsvpStatus.size() >= 1 && data.rsvpStatus.size() <= 30 &&
-        (data.rsvpStatus == 'attending' || data.rsvpStatus == 'not_attending' || data.rsvpStatus == 'unanswered') &&
-        data.actualStatus is string && data.actualStatus.size() >= 1 && data.actualStatus.size() <= 40 &&
-        (
-          data.actualStatus == 'none' ||
-          data.actualStatus == 'attended' ||
-          data.actualStatus == 'canceled_last_minute' ||
-          data.actualStatus == 'attended_last_minute' ||
-          data.actualStatus == 'approved_absence' ||
-          data.actualStatus == 'unapproved_absence'
-        ) &&
-        data.note is string && data.note.size() <= 1000 &&
-        data.actualNote is string && data.actualNote.size() <= 1000 &&
-        data.visibility is string && data.visibility.size() == 7 && data.visibility == 'council' &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidPlenarySummary(data) {
-      return data.keys().hasAll([
-          'id', 'meetingNumber', 'title', 'date', 'time', 'location',
-          'keyTopics', 'summaryText', 'decisions', 'protocolFile',
-          'attendeesCount', 'councilAttendees', 'secretariatAttendees',
-          'chairpersonName', 'secretaryName', 'chairpersonSignature',
-          'secretarySignature', 'published', 'authorId', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'meetingNumber', 'title', 'date', 'time', 'location',
-          'keyTopics', 'summaryText', 'decisions', 'protocolFile',
-          'attendeesCount', 'councilAttendees', 'secretariatAttendees',
-          'chairpersonName', 'secretaryName', 'chairpersonSignature',
-          'secretarySignature', 'published', 'authorId', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.id) &&
-        data.meetingNumber is int && data.meetingNumber >= 0 && data.meetingNumber <= 100000 &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
-        data.date is string && data.date.size() >= 4 && data.date.size() <= 30 &&
-        data.time is string && data.time.size() <= 50 &&
-        data.location is string && data.location.size() <= 200 &&
-        data.keyTopics is list && data.keyTopics.size() <= 30 &&
-        (data.keyTopics.size() == 0 || (data.keyTopics[0] is string && data.keyTopics[0].size() <= 300)) &&
-        data.summaryText is string && data.summaryText.size() <= 20000 &&
-        data.decisions is list && data.decisions.size() <= 50 &&
-        (
-          data.decisions.size() == 0 ||
-          (
-            data.decisions[0] is map &&
-            data.decisions[0].keys().hasAll(['id', 'title', 'description', 'status', 'votesFor', 'votesAgainst', 'votesAbstain']) &&
-            data.decisions[0].keys().hasOnly(['id', 'title', 'description', 'status', 'votesFor', 'votesAgainst', 'votesAbstain'])
-          )
-        ) &&
-        data.protocolFile is string && data.protocolFile.size() <= 500 &&
-        data.attendeesCount is int && data.attendeesCount >= 0 && data.attendeesCount <= 500 &&
-        data.councilAttendees is string && data.councilAttendees.size() <= 5000 &&
-        data.secretariatAttendees is string && data.secretariatAttendees.size() <= 5000 &&
-        data.chairpersonName is string && data.chairpersonName.size() <= 120 &&
-        data.secretaryName is string && data.secretaryName.size() <= 120 &&
-        data.chairpersonSignature is string && data.chairpersonSignature.size() <= 50000 &&
-        data.secretarySignature is string && data.secretarySignature.size() <= 50000 &&
-        data.published is bool &&
-        isValidId(data.authorId) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        (!('latest_version_code' in data) || (data.latest_version_code is int && data.latest_version_code >= 0)) &&
+        (!('min_required_version_code' in data) || (data.min_required_version_code is int && data.min_required_version_code >= 0)) &&
+        (!('latest_version_name' in data) || (data.latest_version_name is string && data.latest_version_name.size() <= 60)) &&
+        (!('update_message' in data) || (data.update_message is string && data.update_message.size() <= 1000)) &&
+        (!('resend_api_key' in data) || (data.resend_api_key is string && data.resend_api_key.size() <= 256)) &&
+        (!('support_email' in data) || (data.support_email is string && data.support_email.size() <= 254)) &&
+        (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
 
     // 4. Collection Access Control
@@ -220,208 +95,45 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
       allow list: if false;
-      allow create: if isVerified() &&
+      allow create: if isSignedIn() &&
         isValidId(adminId) &&
         isValidAdminRecord(incoming()) &&
         incoming().uid == adminId &&
         incoming().grantedBy == request.auth.uid &&
-        incoming().createdAt == request.time &&
         isAdmin();
       allow update: if false;
-      allow delete: if isVerified() && isValidId(adminId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(adminId) && isAdmin();
     }
 
-    // /profiles/{profileId} (Public Council Directory - PII Isolated)
-    match /profiles/{profileId} {
-      allow get: if isSignedIn() &&
-        isValidId(profileId) &&
-        (resource == null || resource.data.visibility == 'council' || resource.data.uid == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() &&
-        (resource.data.visibility == 'council' || resource.data.uid == request.auth.uid);
-      allow create: if isVerified() &&
-        isValidId(profileId) &&
-        isValidProfile(incoming()) &&
-        incoming().id == profileId &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          (
-            incoming().uid == request.auth.uid &&
-            incoming().isAdmin == false &&
-            incoming().role == 'חבר/ת מועצה'
-          ) ||
-          isAdmin()
-        );
-      allow update: if isVerified() &&
-        isValidId(profileId) &&
-        isValidProfile(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().uid == existing().uid &&
+    // /support_tickets/{ticketId}
+    match /support_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || ('userId' in existing() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || ('userId' in existing() && existing().userId == request.auth.uid));
+      allow create: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().status == 'open';
+      allow update: if isSignedIn() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (
-            existing().uid == request.auth.uid &&
-            incoming().isAdmin == existing().isAdmin &&
-            incoming().role == existing().role &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'faction', 'avatar', 'council_position', 'custom_position',
-              'preferred_language', 'theme_preference', 'read_notifications', 'updatedAt'
-            ])
-          ) ||
-          (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'role', 'council_position', 'custom_position',
-              'faction', 'avatar', 'isAdmin', 'visibility',
-              'preferred_language', 'theme_preference', 'read_notifications', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isVerified() && isValidId(profileId) && isAdmin();
-    }
-
-    // /user_pii/{userId} (Strictly Isolated PII: email, phone)
-    match /user_pii/{userId} {
-      allow get: if isSignedIn() &&
-        isValidId(userId) &&
-        (request.auth.uid == userId || isAdmin());
-      allow list: if isSignedIn() &&
-        (resource.data.userId == request.auth.uid || isBootstrappedAdminEmail());
-      allow create: if isVerified() &&
-        isValidId(userId) &&
-        isValidUserPii(incoming()) &&
-        incoming().userId == userId &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (request.auth.uid == userId || isAdmin());
-      allow update: if isVerified() &&
-        isValidId(userId) &&
-        isValidUserPii(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (
-            request.auth.uid == userId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt'])
-          ) ||
-          (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt'])
-          )
-        );
-      allow delete: if isVerified() && isValidId(userId) && isAdmin();
-    }
-
-    // /meetings/{meetingId}
-    match /meetings/{meetingId} {
-      allow get: if isSignedIn() && isValidId(meetingId) && (resource == null || resource.data.visibility == 'council');
-      allow list: if isSignedIn() && resource.data.visibility == 'council';
-      allow create: if isVerified() &&
-        isValidId(meetingId) &&
-        isValidMeeting(incoming()) &&
-        incoming().id == meetingId &&
-        incoming().authorId == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        isAdmin();
-      allow update: if isVerified() &&
-        isValidId(meetingId) &&
-        isValidMeeting(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().authorId == existing().authorId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
+        incoming().email == existing().email &&
         isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'category', 'date', 'time', 'location', 'description',
-          'agenda', 'isUrgent', 'requiredResponseBy', 'protocolUrl', 'updatedAt'
-        ]);
-      allow delete: if isVerified() && isValidId(meetingId) && isAdmin();
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(ticketId) && isAdmin();
     }
 
-    // /attendance_responses/{responseId}
-    match /attendance_responses/{responseId} {
-      allow get: if isSignedIn() &&
-        isValidId(responseId) &&
-        (resource == null || resource.data.memberId == request.auth.uid || resource.data.visibility == 'council' || isAdmin());
-      allow list: if isSignedIn() &&
-        (
-          resource.data.memberId == request.auth.uid ||
-          resource.data.visibility == 'council'
-        );
-      allow create: if isVerified() &&
-        isValidId(responseId) &&
-        isValidAttendanceResponse(incoming()) &&
-        incoming().id == responseId &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/meetings/$(incoming().meetingId)) &&
-        (
-          (
-            incoming().memberId == request.auth.uid &&
-            incoming().actualStatus == 'none' &&
-            incoming().actualNote == ''
-          ) ||
-          isAdmin()
-        );
-      allow update: if isVerified() &&
-        isValidId(responseId) &&
-        isValidAttendanceResponse(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().meetingId == existing().meetingId &&
-        incoming().memberId == existing().memberId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          (
-            existing().memberId == request.auth.uid &&
-            incoming().actualStatus == existing().actualStatus &&
-            incoming().actualNote == existing().actualNote &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'rsvpStatus', 'note', 'memberName', 'memberRole', 'updatedAt'
-            ])
-          ) ||
-          (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'rsvpStatus', 'actualStatus', 'note', 'actualNote',
-              'memberName', 'memberRole', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isVerified() && isValidId(responseId) && isAdmin();
-    }
-
-    // /plenary_summaries/{summaryId}
-    match /plenary_summaries/{summaryId} {
-      allow get: if isSignedIn() && isValidId(summaryId) && (resource == null || resource.data.published == true || isAdmin());
-      allow list: if isSignedIn() && resource.data.published == true;
-      allow create: if isVerified() &&
-        isValidId(summaryId) &&
-        isValidPlenarySummary(incoming()) &&
-        incoming().id == summaryId &&
-        incoming().authorId == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        isAdmin();
-      allow update: if isVerified() &&
-        isValidId(summaryId) &&
-        isValidPlenarySummary(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().authorId == existing().authorId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        isAdmin() &&
+    // /app_config/{configId}
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && (configId == 'version' || configId == 'support');
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(configId) && isValidAppConfig(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(configId) && isValidAppConfig(incoming()) && isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'meetingNumber', 'title', 'date', 'time', 'location',
-          'keyTopics', 'summaryText', 'decisions', 'protocolFile',
-          'attendeesCount', 'councilAttendees', 'secretariatAttendees',
-          'chairpersonName', 'secretaryName', 'chairpersonSignature',
-          'secretarySignature', 'published', 'updatedAt'
+          'latest_version_code', 'min_required_version_code',
+          'latest_version_name', 'update_message',
+          'resend_api_key', 'support_email', 'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(summaryId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(configId) && isAdmin();
     }
   }
 }
