@@ -177,16 +177,21 @@ fun QsoEditForm(
         com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { focusManager.clearFocus() }) {
-        val isTablet = maxWidth >= 600.dp
-        val isLandscape = maxWidth > maxHeight
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { focusManager.clearFocus() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
                 // Callsign, Flag and Frequency
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
