@@ -114,11 +114,11 @@ object ModeUtils {
             ModeType.DB -> {
                 val list = mutableListOf<String>()
                 for (i in 50 downTo 1) {
-                    list.add(String.format("+%02d", i))
+                    list.add(String.format(java.util.Locale.ROOT, "+%02d", i))
                 }
                 list.add("00")
                 for (i in 1..50) {
-                    list.add(String.format("-%02d", i))
+                    list.add(String.format(java.util.Locale.ROOT, "-%02d", i))
                 }
                 list
             }
@@ -295,7 +295,7 @@ object ModeUtils {
                 if (match != null) {
                     val rawNum = match.groupValues[1].toIntOrNull()
                     if (rawNum != null && rawNum in -50..50) {
-                        return if (rawNum >= 0) String.format("+%02d", rawNum) else String.format("-%02d", -rawNum)
+                        return if (rawNum >= 0) String.format(java.util.Locale.ROOT, "+%02d", rawNum) else String.format(java.util.Locale.ROOT, "-%02d", -rawNum)
                     }
                 }
                 return "00"

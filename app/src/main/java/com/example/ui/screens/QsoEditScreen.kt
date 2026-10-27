@@ -151,8 +151,8 @@ fun QsoEditForm(
         }
     }
 
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-    val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showStartTimePicker by remember { mutableStateOf(false) }
@@ -592,11 +592,13 @@ fun QsoEditForm(
                         cal.timeInMillis = currentQso.startDate
                         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
                         val minute = cal.get(java.util.Calendar.MINUTE)
+                        val second = cal.get(java.util.Calendar.SECOND)
                         
                         val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
                         newCal.timeInMillis = it
                         newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
                         newCal.set(java.util.Calendar.MINUTE, minute)
+                        newCal.set(java.util.Calendar.SECOND, second)
                         
                         viewModel.stopAutoUpdate()
                         viewModel.updateCurrentQso(startDate = newCal.timeInMillis)
@@ -644,7 +646,7 @@ fun QsoEditForm(
                 ) {
                     OutlinedTextField(
                         value = hour,
-                        onValueChange = { if (it.length <= 2) hour = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         label = { Text("HH") }
@@ -652,7 +654,7 @@ fun QsoEditForm(
                     Text(":")
                     OutlinedTextField(
                         value = minute,
-                        onValueChange = { if (it.length <= 2) minute = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         label = { Text("MM") }
@@ -660,7 +662,7 @@ fun QsoEditForm(
                     Text(":")
                     OutlinedTextField(
                         value = second,
-                        onValueChange = { if (it.length <= 2) second = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         label = { Text("SS") }
@@ -681,11 +683,13 @@ fun QsoEditForm(
                         cal.timeInMillis = currentQso.endDate
                         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
                         val minute = cal.get(java.util.Calendar.MINUTE)
+                        val second = cal.get(java.util.Calendar.SECOND)
                         
                         val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
                         newCal.timeInMillis = it
                         newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
                         newCal.set(java.util.Calendar.MINUTE, minute)
+                        newCal.set(java.util.Calendar.SECOND, second)
                         
                         viewModel.stopAutoUpdate()
                         viewModel.updateCurrentQso(endDate = newCal.timeInMillis)
@@ -733,7 +737,7 @@ fun QsoEditForm(
                 ) {
                     OutlinedTextField(
                         value = hour,
-                        onValueChange = { if (it.length <= 2) hour = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         label = { Text("HH") }
@@ -741,7 +745,7 @@ fun QsoEditForm(
                     Text(":")
                     OutlinedTextField(
                         value = minute,
-                        onValueChange = { if (it.length <= 2) minute = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         label = { Text("MM") }
@@ -749,10 +753,10 @@ fun QsoEditForm(
                     Text(":")
                     OutlinedTextField(
                         value = second,
-                        onValueChange = { if (it.length <= 2) second = it },
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                                label = { Text("SS") }
+                        label = { Text("SS") }
                     )
                 }
             }

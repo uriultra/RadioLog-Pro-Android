@@ -1471,7 +1471,7 @@ fun SettingsScreen(
                                         var customColorHex by remember(settings?.primaryColor, isDarkTheme) { 
                                             val primary = settings?.primaryColor ?: 0xFF0050D1L
                                             val hexColor = if (primary == 0xFF0050D1L && isDarkTheme) 0xFF3584E4L else primary
-                                            mutableStateOf(String.format("#%06X", (0xFFFFFF and hexColor.toInt())))
+                                            mutableStateOf(String.format(java.util.Locale.ROOT, "#%06X", (0xFFFFFF and hexColor.toInt())))
                                         }
 
                                         OutlinedTextField(
