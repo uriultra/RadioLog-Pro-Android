@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "267354937011",
+    "project_id": "radiolog-pro-38696",
+    "storage_bucket": "radiolog-pro-38696.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:267354937011:android:ff665ade6b635cd8de02c6",
+        "android_client_info": {
+          "package_name": "com.aistudio.qrolog.xbk1mz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwRLl0FYu6NXfOAuVPtZmJ-mnvBXx7cpg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
