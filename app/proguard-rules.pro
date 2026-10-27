@@ -15,10 +15,8 @@
 -keep class com.example.billing.** { *; }
 -keep class com.example.util.** { *; }
 
-# Firebase & Google Play Services
--keep class com.google.firebase.** { *; }
+# Google Play Services
 -keep class com.google.android.gms.** { *; }
--dontwarn com.google.firebase.**
 -dontwarn com.google.android.gms.**
 
 # Room
@@ -41,6 +39,11 @@
 # Google Play Billing Library
 -keep class com.android.billingclient.api.** { *; }
 -dontwarn com.android.billingclient.api.**
+
+# OkHttp optional platform providers
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
 
 # Coroutines
 -dontwarn kotlinx.coroutines.**

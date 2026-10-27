@@ -6,17 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.example.BuildConfig
-import com.example.R
-import com.example.util.FirebaseInitializer
-import com.example.util.OperationType
-import com.example.util.handleFirestoreError
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
@@ -53,36 +47,6 @@ object AppUpdateChecker {
             }
         } catch (e: Exception) {
             Log.d(TAG, "Play Core update check skipped or failed: ${e.message}")
-        }
-
-        // 2. Check remote Firestore config if available
-        val configPath = "app_config/version"
-        try {
-            val app = FirebaseInitializer.ensureInitialized(context)
-            val firestore = FirebaseFirestore.getInstance(
-                app,
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
-            val doc = firestore.collection("app_config").document("version").get().await()
-            if (doc != null && doc.exists()) {
-                val latestCode = (doc.getLong("latest_version_code") ?: 0L).toInt()
-                val minCode = (doc.getLong("min_required_version_code") ?: 0L).toInt()
-                val latestName = doc.getString("latest_version_name")
-                val message = doc.getString("update_message")
-
-                if (latestCode > BuildConfig.VERSION_CODE || minCode > BuildConfig.VERSION_CODE) {
-                    return@withContext UpdateResult(
-                        isUpdateAvailable = true,
-                        availableVersionCode = latestCode,
-                        availableVersionName = latestName ?: "v$latestCode",
-                        updateMessage = message ?: "A new version of RadioLog Pro is available on Google Play. Please update to continue.",
-                        isMandatory = true
-                    )
-                }
-            }
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, configPath)
-            Log.d(TAG, "Firestore update check skipped or failed: ${e.message}")
         }
 
         return@withContext UpdateResult(isUpdateAvailable = false)

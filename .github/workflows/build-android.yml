@@ -34,19 +34,8 @@ jobs:
         cache-read-only: false
         
     - name: Create .env file
-      env:
-        RESEND_KEY: ${{ secrets.RESEND_API_KEY }}
-        WEB3FORMS_KEY: ${{ secrets.WEB3FORMS_ACCESS_KEY }}
       run: |
         cp .env.example .env || touch .env
-        if [ -n "$RESEND_KEY" ]; then
-          sed -i '/^RESEND_API_KEY=/d' .env
-          echo "RESEND_API_KEY=$RESEND_KEY" >> .env
-        fi
-        if [ -n "$WEB3FORMS_KEY" ]; then
-          sed -i '/^WEB3FORMS_ACCESS_KEY=/d' .env
-          echo "WEB3FORMS_ACCESS_KEY=$WEB3FORMS_KEY" >> .env
-        fi
         sed -i 's/=\s*$/=PLACEHOLDER/' .env
         
     - name: Generate Debug Keystore
