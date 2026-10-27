@@ -120,7 +120,8 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onResetApp: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
-    onTermsClick: () -> Unit = {}
+    onTermsClick: () -> Unit = {},
+    onSimulateUpdate: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
@@ -1618,11 +1619,21 @@ fun SettingsScreen(
                             null
                         }
                         val versionName = packageInfo?.versionName ?: "1.0"
+                        var tapCount by remember { mutableStateOf(0) }
                         
                         Text(
                             text = "Version $versionName",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable {
+                                tapCount++
+                                if (tapCount >= 5) {
+                                    tapCount = 0
+                                    com.example.network.AppUpdateChecker.setSimulateUpdate(context, true)
+                                    android.widget.Toast.makeText(context, "Simulating update prompt...", android.widget.Toast.LENGTH_SHORT).show()
+                                    onSimulateUpdate?.invoke()
+                                }
+                            }
                         )
 
                         Spacer(modifier = Modifier.height(32.dp))

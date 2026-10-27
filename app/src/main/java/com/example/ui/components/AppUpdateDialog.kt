@@ -26,13 +26,17 @@ import com.example.network.AppUpdateChecker
 @Composable
 fun AppUpdateDialog(
     updateResult: AppUpdateChecker.UpdateResult,
-    onRedirectToPlayStore: () -> Unit
+    onRedirectToPlayStore: () -> Unit,
+    onDismissSimulation: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val isSimulation = androidx.compose.runtime.remember { AppUpdateChecker.isSimulateUpdate(context) }
 
     // Block the back button from dismissing the dialog
     BackHandler(enabled = true) {
-        // App is locked until updated
+        if (isSimulation && onDismissSimulation != null) {
+            onDismissSimulation()
+        }
     }
 
     Dialog(
@@ -144,6 +148,15 @@ fun AppUpdateDialog(
                             style = MaterialTheme.typography.labelLarge,
                             color = androidx.compose.ui.graphics.Color(0xFF0066FF)
                         )
+                    }
+
+                    if (isSimulation && onDismissSimulation != null) {
+                        OutlinedButton(
+                            onClick = onDismissSimulation,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Dismiss (Test Mode)")
+                        }
                     }
                 }
             }

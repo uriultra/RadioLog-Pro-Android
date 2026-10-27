@@ -30,11 +30,18 @@ object AppUpdateChecker {
     suspend fun checkForUpdate(context: Context): UpdateResult = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_SIMULATE_UPDATE, false)) {
+            val nextVersionCode = BuildConfig.VERSION_CODE + 1
+            val parts = BuildConfig.VERSION_NAME.split(".")
+            val nextVersionName = if (parts.size == 3) {
+                "${parts[0]}.${parts[1]}.${(parts[2].toIntOrNull() ?: 0) + 1}"
+            } else {
+                "1.0.$nextVersionCode"
+            }
             return@withContext UpdateResult(
                 isUpdateAvailable = true,
-                availableVersionCode = BuildConfig.VERSION_CODE + 1,
-                availableVersionName = "1.0.44",
-                updateMessage = "A new version of RadioLog Pro is available. Please update the app to continue using it.",
+                availableVersionCode = nextVersionCode,
+                availableVersionName = nextVersionName,
+                updateMessage = "A new version of RadioLog Pro ($nextVersionName) is available on Google Play. Please update now to continue using the app.",
                 isMandatory = true
             )
         }

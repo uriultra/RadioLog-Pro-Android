@@ -388,6 +388,10 @@ class MainActivity : ComponentActivity() {
                 updateResult = appUpdateResult!!,
                 onRedirectToPlayStore = {
                     AppUpdateChecker.openPlayStore(context)
+                },
+                onDismissSimulation = {
+                    AppUpdateChecker.setSimulateUpdate(context, false)
+                    appUpdateResult = null
                 }
             )
           }
@@ -469,6 +473,14 @@ class MainActivity : ComponentActivity() {
                       url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
                       title = "Terms & Conditions"
                     )
+                  },
+                  onSimulateUpdate = {
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                      val res = AppUpdateChecker.checkForUpdate(context)
+                      if (res.isUpdateAvailable) {
+                        appUpdateResult = res
+                      }
+                    }
                   }
                 )
               }
