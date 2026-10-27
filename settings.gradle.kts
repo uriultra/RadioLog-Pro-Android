@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "QSO Logger"
+rootProject.name = "RadioLog Pro Android"
 
 include(":app")
