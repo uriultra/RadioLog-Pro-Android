@@ -54,13 +54,13 @@ fun handleFirestoreError(exception: Exception, operationType: OperationType, pat
 }
 
 object FirebaseInitializer {
-    const val FALLBACK_PROJECT_ID = "project-a85da15e-ea04-4875-a45"
-    const val FALLBACK_APP_ID = "1:732192214072:android:1ee8a4ef9b1c0466c4aacd"
-    const val FALLBACK_API_KEY = "AIzaSyBwz4WjvyNRnmCsuWUSn71XwtXl9pcUQt0"
-    const val FALLBACK_STORAGE_BUCKET = "project-a85da15e-ea04-4875-a45.firebasestorage.app"
-    const val FALLBACK_GCM_SENDER_ID = "732192214072"
-    const val DEFAULT_DATABASE_ID = "ai-studio-android-hamradio-d5b3a5c2-e1dd-434e-b16c-07ac6d44c3fc"
-    const val SECONDARY_DATABASE_ID = "ai-studio-5ce1e60f-a935-4fad-8448-661d2cae7376"
+    const val FALLBACK_PROJECT_ID = "radiolog-pro-38696"
+    const val FALLBACK_APP_ID = "1:267354937011:android:ff665ade6b635cd8de02c6"
+    const val FALLBACK_API_KEY = "AIzaSyBwRLl0FYu6NXfOAuVPtZmJ-mnvBXx7cpg"
+    const val FALLBACK_STORAGE_BUCKET = "radiolog-pro-38696.firebasestorage.app"
+    const val FALLBACK_GCM_SENDER_ID = "267354937011"
+    const val DEFAULT_DATABASE_ID = "(default)"
+    const val SECONDARY_DATABASE_ID = "(default)"
 
     @Synchronized
     fun ensureInitialized(context: Context): FirebaseApp {
@@ -94,14 +94,11 @@ object FirebaseInitializer {
 
     fun getFirestore(context: Context): FirebaseFirestore {
         val app = ensureInitialized(context)
-        val appContext = context.applicationContext ?: context
-        val dbId = try {
-            appContext.getString(R.string.firestore_database_id).takeIf { it.isNotBlank() }
-                ?: DEFAULT_DATABASE_ID
+        return try {
+            FirebaseFirestore.getInstance(app)
         } catch (_: Exception) {
-            DEFAULT_DATABASE_ID
+            FirebaseFirestore.getInstance()
         }
-        return FirebaseFirestore.getInstance(app, dbId)
     }
 }
 

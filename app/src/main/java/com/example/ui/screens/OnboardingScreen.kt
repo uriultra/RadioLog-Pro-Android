@@ -43,6 +43,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import com.example.network.PolicyUpdateChecker
+import com.example.ui.components.WebPopupData
+import com.example.ui.components.WebViewPopupDialog
 import com.example.ui.components.PremiumUpgradeDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +62,7 @@ fun OnboardingScreen(
     var callsignTouched by remember { mutableStateOf(false) }
     var callsign by remember { mutableStateOf("") }
     var gridSquare by remember { mutableStateOf("") }
+    var activeWebPopup by remember { mutableStateOf<WebPopupData?>(null) }
     val context = LocalContext.current
     
     val scope = rememberCoroutineScope()
@@ -173,7 +176,9 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.weight(1f))
                     Button(
                         onClick = { step = 1 },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
                     ) {
                         Text("Get Started")
                     }
@@ -279,7 +284,9 @@ fun OnboardingScreen(
                             )
                             step = 2
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
                         enabled = logName.isNotBlank() && isValidCallsign(callsign) && LocationHelper.isValidGridSquare(gridSquare)
                     ) {
                         Text("Continue")
@@ -301,10 +308,10 @@ fun OnboardingScreen(
                         // 1. External Privacy Policy Link Card
                         OutlinedCard(
                             onClick = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PolicyUpdateChecker.PRIVACY_POLICY_URL))
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
+                                activeWebPopup = WebPopupData(
+                                    url = PolicyUpdateChecker.PRIVACY_POLICY_URL,
+                                    title = "Privacy Policy"
+                                )
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -337,10 +344,10 @@ fun OnboardingScreen(
                         // 2. External Terms & Conditions Link Card
                         OutlinedCard(
                             onClick = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PolicyUpdateChecker.TERMS_CONDITIONS_URL))
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
+                                activeWebPopup = WebPopupData(
+                                    url = PolicyUpdateChecker.TERMS_CONDITIONS_URL,
+                                    title = "Terms & Conditions"
+                                )
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -404,7 +411,7 @@ fun OnboardingScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp),
+                                .height(44.dp),
                             enabled = agreedToPolicies
                         ) {
                             Text("Continue")
@@ -425,6 +432,15 @@ fun OnboardingScreen(
             }
             }
         }
+    }
+
+    activeWebPopup?.let { popup ->
+        WebViewPopupDialog(
+            url = popup.url,
+            title = popup.title,
+            subtitle = popup.subtitle,
+            onDismiss = { activeWebPopup = null }
+        )
     }
 }
 }

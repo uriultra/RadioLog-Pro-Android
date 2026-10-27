@@ -38,17 +38,16 @@ class SupportService(
             return firestore
         }
         val ctx = context?.applicationContext ?: context ?: appContext
-        if (ctx != null) {
+        return if (ctx != null) {
             val app = FirebaseInitializer.ensureInitialized(ctx)
-            val dbId = try {
-                ctx.getString(R.string.firestore_database_id).takeIf { it.isNotBlank() }
-                    ?: FirebaseInitializer.DEFAULT_DATABASE_ID
+            try {
+                FirebaseFirestore.getInstance(app)
             } catch (_: Exception) {
-                FirebaseInitializer.DEFAULT_DATABASE_ID
+                FirebaseFirestore.getInstance()
             }
-            return FirebaseFirestore.getInstance(app, dbId)
+        } else {
+            FirebaseFirestore.getInstance()
         }
-        return FirebaseFirestore.getInstance(FirebaseInitializer.DEFAULT_DATABASE_ID)
     }
 
     private fun sendSupportTicketViaRest(
@@ -195,13 +194,13 @@ class SupportService(
         }
     }
 
-    suspend fun fetchRemoteResendKey(context: Context? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteKey(field: String = "web3forms_access_key", context: Context? = null): String? = withContext(Dispatchers.IO) {
         val path = "app_config/support"
         val sdkKey = try {
             val db = resolveFirestore(context)
             val doc = db.collection("app_config").document("support").get().await()
             if (doc != null && doc.exists()) {
-                doc.getString("resend_api_key")?.trim()?.takeIf { it.isNotBlank() }
+                doc.getString(field)?.trim()?.takeIf { it.isNotBlank() }
             } else {
                 null
             }
@@ -212,11 +211,14 @@ class SupportService(
         if (!sdkKey.isNullOrBlank()) {
             return@withContext sdkKey
         }
-        if (firestore == null) {
+        if (firestore == null && field == "resend_api_key") {
             return@withContext fetchRemoteResendKeyViaRest()
         }
         null
     }
+
+    suspend fun fetchRemoteResendKey(context: Context? = null): String? =
+        fetchRemoteKey("resend_api_key", context)
 
     suspend fun sendSupportEmail(
         email: String,
@@ -228,83 +230,168 @@ class SupportService(
         deviceModel: String = "${android.os.Build.MANUFACTURER ?: "Generic"} ${android.os.Build.MODEL ?: "Device"}".trim(),
         context: Context? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        // 1. First attempt: Save support ticket directly to provisioned Firebase Firestore database
-        val ticketResult = sendSupportTicket(
-            email = email,
-            subject = subject,
-            message = message,
-            appVersion = appVersion,
-            osVersion = osVersion,
-            deviceModel = deviceModel,
-            context = context
-        )
+        // 1. Always attempt saving to Firestore as a permanent record
+        try {
+            sendSupportTicket(
+                email = email,
+                subject = subject,
+                message = message,
+                appVersion = appVersion,
+                osVersion = osVersion,
+                deviceModel = deviceModel,
+                context = context
+            )
+        } catch (_: Exception) {}
 
-        // 2. Also attempt forwarding via Resend API if a valid key is available (local BuildConfig or remote app_config/support)
-        val localKey = apiKey.trim().removeSurrounding("\"").removeSurrounding("'")
-        val effectiveApiKey = if (
-            localKey.isNotBlank() &&
-            !localKey.equals("PLACEHOLDER", ignoreCase = true) &&
-            !localKey.equals("MY_RESEND_API_KEY", ignoreCase = true)
-        ) {
-            localKey
-        } else {
-            fetchRemoteResendKey(context) ?: ""
+        // 2. Prepare structured email body
+        val emailBody = buildString {
+            appendLine("=== RadioLog Pro Support Request ===")
+            appendLine("Sender: $email")
+            appendLine("App Version: $appVersion")
+            appendLine("Android OS: $osVersion (API ${android.os.Build.VERSION.SDK_INT})")
+            appendLine("Device: $deviceModel")
+            appendLine("===============================")
+            appendLine()
+            appendLine("Message:")
+            appendLine(message)
         }
 
-        var resendSuccess = false
-        if (effectiveApiKey.isNotBlank() &&
-            !effectiveApiKey.equals("PLACEHOLDER", ignoreCase = true) &&
-            !effectiveApiKey.equals("MY_RESEND_API_KEY", ignoreCase = true)
-        ) {
-            try {
-                val emailBody = buildString {
-                    appendLine("=== RadioLog Pro Support Request ===")
-                    appendLine("Sender: $email")
-                    appendLine("App Version: $appVersion")
-                    appendLine("Android OS: $osVersion (API ${android.os.Build.VERSION.SDK_INT})")
-                    appendLine("Device: $deviceModel")
-                    appendLine("===============================")
-                    appendLine()
-                    appendLine("Message:")
-                    appendLine(message)
-                }
+        var directSendSuccess = false
+        var lastDeliveryError: String? = null
 
+        // 3. Attempt Web3Forms if configured (primary choice)
+        val web3Key = try {
+            com.example.BuildConfig.WEB3FORMS_ACCESS_KEY.trim().removeSurrounding("\"").removeSurrounding("'")
+        } catch (_: Exception) { "" }.takeIf {
+            it.isNotBlank() && !it.equals("PLACEHOLDER", ignoreCase = true)
+        } ?: fetchRemoteKey("web3forms_access_key", context)
+
+        if (!web3Key.isNullOrBlank() && !web3Key.equals("PLACEHOLDER", ignoreCase = true)) {
+            try {
                 val json = JSONObject().apply {
-                    put("from", "RadioLog Pro App <onboarding@resend.dev>")
-                    put("to", JSONArray().apply { put("radiologpro.support@gmail.com") })
-                    put("reply_to", email)
+                    put("access_key", web3Key)
+                    put("email", email)
+                    put("from_name", "RadioLog Pro User")
+                    put("name", "RadioLog Pro User")
                     put("subject", "[RadioLog Pro Support] $subject")
-                    put("text", emailBody)
+                    put("message", emailBody)
                 }
 
                 val requestBody = json.toString().toRequestBody("application/json".toMediaType())
-                val authHeader = if (effectiveApiKey.startsWith("Bearer ", ignoreCase = true)) {
-                    effectiveApiKey
-                } else {
-                    "Bearer $effectiveApiKey"
-                }
                 val request = Request.Builder()
-                    .url("https://api.resend.com/emails")
+                    .url("https://api.web3forms.com/submit")
                     .post(requestBody)
-                    .addHeader("Authorization", authHeader)
                     .addHeader("Content-Type", "application/json")
                     .addHeader("Accept", "application/json")
                     .build()
 
                 client.newCall(request).execute().use { response ->
+                    val respBody = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
-                        resendSuccess = true
+                        val jsonResp = try { JSONObject(respBody) } catch (_: Exception) { null }
+                        if (jsonResp?.optBoolean("success", false) == true) {
+                            directSendSuccess = true
+                        } else {
+                            val msg = jsonResp?.optString("message") ?: "Web3Forms submission failed"
+                            android.util.Log.e("SupportService", "Web3Forms error: $msg")
+                            lastDeliveryError = msg
+                        }
+                    } else {
+                        lastDeliveryError = "Web3Forms HTTP ${response.code}"
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.e("SupportService", "Error sending email via Resend", e)
+                android.util.Log.e("SupportService", "Error sending email via Web3Forms", e)
+                lastDeliveryError = e.message
             }
         }
 
-        if (ticketResult.isSuccess || resendSuccess) {
+        // 4. Attempt Resend API if Web3Forms not used/successful
+        if (!directSendSuccess) {
+            val brevoKey = try {
+                com.example.BuildConfig.BREVO_API_KEY.trim().removeSurrounding("\"").removeSurrounding("'")
+            } catch (_: Exception) { "" }
+
+            if (brevoKey.isNotBlank() && !brevoKey.equals("PLACEHOLDER", ignoreCase = true)) {
+                try {
+                    val json = JSONObject().apply {
+                        put("sender", JSONObject().apply {
+                            put("name", "RadioLog Pro Support")
+                            put("email", "radiologpro.support@gmail.com")
+                        })
+                        put("to", JSONArray().apply {
+                            put(JSONObject().apply { put("email", "radiologpro.support@gmail.com") })
+                        })
+                        put("replyTo", JSONObject().apply { put("email", email) })
+                        put("subject", "[RadioLog Pro Support] $subject")
+                        put("textContent", emailBody)
+                    }
+
+                    val requestBody = json.toString().toRequestBody("application/json".toMediaType())
+                    val request = Request.Builder()
+                        .url("https://api.brevo.com/v3/smtp/email")
+                        .post(requestBody)
+                        .addHeader("api-key", brevoKey)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Accept", "application/json")
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            directSendSuccess = true
+                        } else {
+                            val errBody = response.body?.string().orEmpty()
+                            android.util.Log.e("SupportService", "Brevo failed HTTP ${response.code}: $errBody")
+                            lastDeliveryError = "Brevo HTTP ${response.code}"
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("SupportService", "Error sending email via Brevo", e)
+                    lastDeliveryError = e.message
+                }
+            }
+        }
+
+        // 5. Attempt Formspree if configured
+        if (!directSendSuccess) {
+            val formspreeId = try {
+                com.example.BuildConfig.FORMSPREE_ID.trim().removeSurrounding("\"").removeSurrounding("'")
+            } catch (_: Exception) { "" }
+
+            if (formspreeId.isNotBlank() && !formspreeId.equals("PLACEHOLDER", ignoreCase = true)) {
+                try {
+                    val json = JSONObject().apply {
+                        put("email", email)
+                        put("subject", "[RadioLog Pro Support] $subject")
+                        put("message", emailBody)
+                    }
+
+                    val requestBody = json.toString().toRequestBody("application/json".toMediaType())
+                    val request = Request.Builder()
+                        .url("https://formspree.io/f/$formspreeId")
+                        .post(requestBody)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Accept", "application/json")
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            directSendSuccess = true
+                        } else {
+                            lastDeliveryError = "Formspree HTTP ${response.code}"
+                        }
+                    }
+                } catch (e: Exception) {
+                    lastDeliveryError = e.message
+                }
+            }
+        }
+
+        if (directSendSuccess) {
             return@withContext Result.success(Unit)
         }
 
-        Result.failure(ticketResult.exceptionOrNull() ?: Exception("Support delivery failed"))
+        val failureReason = lastDeliveryError ?: "Direct email service not configured"
+        Result.failure(Exception(failureReason))
     }
 }

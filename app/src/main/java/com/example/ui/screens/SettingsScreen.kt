@@ -112,7 +112,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage {
-    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, ABOUT, SUPPORT, PREMIUM
+    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, ABOUT, PREMIUM
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,6 +134,7 @@ fun SettingsScreen(
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
     var showCancelSubscriptionDialog by remember { mutableStateOf(false) }
+    var activeWebPopup by remember { mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
     var currentPage by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver(save = { it.name }, restore = { SettingsPage.valueOf(it) })) { mutableStateOf(SettingsPage.MAIN) }
 
     androidx.compose.runtime.LaunchedEffect(currentPage, settings?.isPremium) {
@@ -204,7 +205,6 @@ fun SettingsScreen(
                             SettingsPage.QRZ -> "QRZ.com Integration"
                             SettingsPage.DISPLAY -> "Display and Style"
                             SettingsPage.ABOUT -> "About"
-                            SettingsPage.SUPPORT -> "Contact Support"
                             SettingsPage.PREMIUM -> "Premium Subscription"
                         },
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
@@ -367,7 +367,40 @@ fun SettingsScreen(
                                     supportingContent = { Text("Get help or report an issue") },
                                     leadingContent = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable { currentPage = SettingsPage.SUPPORT },
+                                    modifier = Modifier.clickable {
+                                        val supportEmailAddress = "radiologpro.support@gmail.com"
+                                        val callsignText = currentProfile?.callsign?.takeIf { it.isNotBlank() } ?: "N/A"
+                                        val subjectText = "[RadioLog Pro Support] Inquiry"
+                                        val bodyText = buildString {
+                                            appendLine("[Please write your message here]")
+                                            appendLine()
+                                            appendLine("----------------------------------------")
+                                            appendLine("Diagnostic Metadata:")
+                                            appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
+                                            appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+                                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                                            appendLine("Callsign: $callsignText")
+                                            append("----------------------------------------")
+                                        }
+                                        val uriString = "mailto:" + Uri.encode(supportEmailAddress) +
+                                            "?subject=" + Uri.encode(subjectText) +
+                                            "&body=" + Uri.encode(bodyText)
+                                        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                            data = Uri.parse(uriString)
+                                            putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmailAddress))
+                                            putExtra(Intent.EXTRA_SUBJECT, subjectText)
+                                            putExtra(Intent.EXTRA_TEXT, bodyText)
+                                        }
+                                        try {
+                                            context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
+                                        } catch (_: Exception) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "No email client found. Please write to $supportEmailAddress",
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    },
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
                                 )
                                 HorizontalDivider()
@@ -1660,7 +1693,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(32.dp))
                         
                         OutlinedButton(
-                            onClick = onTermsClick,
+                            onClick = {
+                                onTermsClick()
+                                activeWebPopup = com.example.ui.components.WebPopupData(
+                                    url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
+                                    title = "Terms & Conditions"
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
                             Text("Terms & Conditions")
@@ -1669,188 +1708,16 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         
                         OutlinedButton(
-                            onClick = onPrivacyPolicyClick,
+                            onClick = {
+                                onPrivacyPolicyClick()
+                                activeWebPopup = com.example.ui.components.WebPopupData(
+                                    url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
+                                    title = "Privacy Policy"
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
                             Text("Privacy Policy")
-                        }
-                    }
-                }
-                
-                SettingsPage.SUPPORT -> {
-                    var email by remember { mutableStateOf("") }
-                    var subject by remember { mutableStateOf("") }
-                    var message by remember { mutableStateOf("") }
-                    var isEmailValid by remember { mutableStateOf(true) }
-                    var isEmailFocused by remember { mutableStateOf(false) }
-                    var emailTouched by remember { mutableStateOf(false) }
-                    var isSending by remember { mutableStateOf(false) }
-                    val context = LocalContext.current
-                    val scope = rememberCoroutineScope()
-                    val supportEmailAddress = "radiologpro.support@gmail.com"
-
-                    val launchEmailApp: () -> Unit = {
-                        try {
-                            val metadataInfo = buildString {
-                                appendLine("----------------------------------------")
-                                appendLine("Diagnostic Metadata:")
-                                appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
-                                appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
-                                appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-                                if (email.isNotBlank()) {
-                                    appendLine("User Email: ${email.trim()}")
-                                }
-                                currentProfile?.let { prof ->
-                                    if (prof.callsign.isNotBlank()) {
-                                        appendLine("Callsign: ${prof.callsign}")
-                                    }
-                                }
-                                append("----------------------------------------")
-                            }
-
-                            val userPrompt = if (message.isNotBlank()) {
-                                message.trim()
-                            } else {
-                                "[Write your support request here]"
-                            }
-
-                            val fullBody = "$userPrompt\n\n$metadataInfo"
-
-                            val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.parse("mailto:$supportEmailAddress")
-                                putExtra(Intent.EXTRA_SUBJECT, if (subject.isNotBlank()) "[RadioLog Pro Support] $subject" else "[RadioLog Pro Support] Inquiry")
-                                putExtra(Intent.EXTRA_TEXT, fullBody)
-                            }
-                            context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
-                        } catch (e: Exception) {
-                            android.widget.Toast.makeText(context, "No email client found. Please write to $supportEmailAddress", android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { 
-                                email = it
-                                isEmailValid = true
-                            },
-                            label = { Text("Your Email Address") },
-                            placeholder = { Text("operator@example.com") },
-                            isError = !isEmailValid || (emailTouched && !isEmailFocused && email.isNotBlank() && !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()),
-                            supportingText = if (!isEmailValid || (emailTouched && !isEmailFocused && email.isNotBlank() && !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches())) { { Text("Please enter a valid email address", color = MaterialTheme.colorScheme.error) } } else null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                                if (state.isFocused) emailTouched = true
-                                isEmailFocused = state.isFocused
-                            },
-                            enabled = !isSending
-                        )
-                        OutlinedTextField(
-                            value = subject,
-                            onValueChange = { subject = it },
-                            label = { Text("Subject") },
-                            placeholder = { Text("Question, bug report, or feature request") },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isSending
-                        )
-
-                        OutlinedTextField(
-                            value = message,
-                            onValueChange = { message = it },
-                            label = { Text("Message") },
-                            placeholder = { Text("Describe your question or issue in detail...") },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 5,
-                            maxLines = 10,
-                            enabled = !isSending
-                        )
-
-                        Button(
-                            onClick = {
-                                if (email.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-                                    isEmailValid = false
-                                    return@Button
-                                }
-                                isSending = true
-                                scope.launch {
-                                    val rawKey = com.example.BuildConfig.RESEND_API_KEY
-                                    val apiKey = rawKey.trim().removeSurrounding("\"").removeSurrounding("'")
-                                    val result = com.example.network.SupportService(context).sendSupportEmail(
-                                        email = email,
-                                        subject = subject,
-                                        message = message,
-                                        apiKey = apiKey,
-                                        appVersion = com.example.BuildConfig.VERSION_NAME,
-                                        context = context
-                                    )
-                                    isSending = false
-                                    if (result.isSuccess) {
-                                        android.widget.Toast.makeText(context, "Support message sent successfully! We will get back to you shortly.", android.widget.Toast.LENGTH_LONG).show()
-                                        subject = ""
-                                        message = ""
-                                    } else {
-                                        val errorMsg = result.exceptionOrNull()?.message ?: "Network error"
-                                        android.widget.Toast.makeText(context, "Direct send failed ($errorMsg). Launching email client...", android.widget.Toast.LENGTH_LONG).show()
-                                        launchEmailApp()
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() && subject.isNotBlank() && message.isNotBlank() && !isSending
-                        ) {
-                            if (isSending) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
-                            } else {
-                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Send Support Message")
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = launchEmailApp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Open in Email App")
-                        }
-
-                        Text(
-                            text = "Diagnostic metadata (App Version: ${com.example.BuildConfig.VERSION_NAME}, Android OS: ${android.os.Build.VERSION.RELEASE}) is sent with requests to assist troubleshooting.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Support tickets are usually answered in up to 48 hours, but usually in less than a day.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 }
@@ -1944,15 +1811,11 @@ fun SettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = {
-                                                val intent = android.content.Intent(
-                                                    android.content.Intent.ACTION_VIEW,
-                                                    android.net.Uri.parse("https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}")
+                                                activeWebPopup = com.example.ui.components.WebPopupData(
+                                                    url = "https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}",
+                                                    title = "Renew Subscription",
+                                                    subtitle = "Google Play Subscriptions"
                                                 )
-                                                try {
-                                                    context.startActivity(intent)
-                                                } catch (e: Exception) {
-                                                    android.widget.Toast.makeText(context, "Could not open Play Store.", android.widget.Toast.LENGTH_SHORT).show()
-                                                }
                                             },
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -2282,15 +2145,11 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             showCancelSubscriptionDialog = false
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}")
+                            activeWebPopup = com.example.ui.components.WebPopupData(
+                                url = "https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}",
+                                title = "Cancel Subscription",
+                                subtitle = "Google Play Subscriptions"
                             )
-                            try {
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(context, "Could not open Play Store.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
                         }
                     ) {
                         Text("Open Play Store", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -2303,6 +2162,15 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+
+    activeWebPopup?.let { popup ->
+        com.example.ui.components.WebViewPopupDialog(
+            url = popup.url,
+            title = popup.title,
+            subtitle = popup.subtitle,
+            onDismiss = { activeWebPopup = null }
+        )
     }
 }
 }

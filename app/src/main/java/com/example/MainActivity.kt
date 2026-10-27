@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
         var policyUpdateMessage by remember { androidx.compose.runtime.mutableStateOf("Our Terms & Conditions and Privacy Policy have been updated. You can view them in Settings > About.") }
         var policyUpdateResult by remember { androidx.compose.runtime.mutableStateOf<com.example.network.PolicyUpdateChecker.CheckResult?>(null) }
         var appUpdateResult by remember { androidx.compose.runtime.mutableStateOf<AppUpdateChecker.UpdateResult?>(null) }
+        var activeWebPopup by remember { androidx.compose.runtime.mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
         val lifecycleOwner = LocalLifecycleOwner.current
 
         var isInitialSetupSession by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -459,21 +460,30 @@ class MainActivity : ComponentActivity() {
                     }
                   },
                   onPrivacyPolicyClick = {
-                    try {
-                      val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL))
-                      context.startActivity(intent)
-                    } catch (_: Exception) {}
+                    activeWebPopup = com.example.ui.components.WebPopupData(
+                      url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
+                      title = "Privacy Policy"
+                    )
                   },
                   onTermsClick = {
-                    try {
-                      val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL))
-                      context.startActivity(intent)
-                    } catch (_: Exception) {}
+                    activeWebPopup = com.example.ui.components.WebPopupData(
+                      url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
+                      title = "Terms & Conditions"
+                    )
                   }
                 )
               }
 
             }
+          }
+
+          activeWebPopup?.let { popup ->
+            com.example.ui.components.WebViewPopupDialog(
+              url = popup.url,
+              title = popup.title,
+              subtitle = popup.subtitle,
+              onDismiss = { activeWebPopup = null }
+            )
           }
         }
       }
