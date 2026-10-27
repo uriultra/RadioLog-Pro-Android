@@ -86,8 +86,7 @@ fun WebViewPopupDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             val isTablet = maxWidth >= 600.dp
@@ -97,8 +96,7 @@ fun WebViewPopupDialog(
                 modifier = Modifier
                     .widthIn(max = 920.dp)
                     .fillMaxWidth(if (isTablet) 0.88f else 1f)
-                    .fillMaxHeight(if (isTablet && isLandscape) 0.86f else if (isTablet) 0.88f else 0.94f)
-                    .padding(bottom = if (isTablet) 16.dp else 4.dp),
+                    .fillMaxHeight(if (isTablet && isLandscape) 0.86f else if (isTablet) 0.86f else 0.84f),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 6.dp
