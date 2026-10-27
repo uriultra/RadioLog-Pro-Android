@@ -106,9 +106,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.example.ui.components.PremiumUpgradeDialog
 import com.example.ui.components.PremiumUpgradeContent
 import com.example.ui.components.PremiumLockedContainer
-import com.example.ui.components.AppUpdateDialog
-import com.example.network.AppUpdateChecker
-import androidx.compose.material.icons.filled.SystemUpdate
+
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage {
@@ -1626,69 +1624,6 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        var isCheckingForUpdate by remember { mutableStateOf(false) }
-                        var updateStatusMessage by remember { mutableStateOf<String?>(null) }
-                        var localUpdateResult by remember { mutableStateOf<AppUpdateChecker.UpdateResult?>(null) }
-                        val coroutineScope = rememberCoroutineScope()
-
-                        if (localUpdateResult != null && localUpdateResult!!.isUpdateAvailable) {
-                            AppUpdateDialog(
-                                updateResult = localUpdateResult!!,
-                                onRedirectToPlayStore = {
-                                    AppUpdateChecker.openPlayStore(context)
-                                }
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                isCheckingForUpdate = true
-                                updateStatusMessage = null
-                                coroutineScope.launch {
-                                    val result = AppUpdateChecker.checkForUpdate(context)
-                                    isCheckingForUpdate = false
-                                    if (result.isUpdateAvailable) {
-                                        localUpdateResult = result
-                                    } else {
-                                        updateStatusMessage = "You're using the latest version of RadioLog Pro (v$versionName)."
-                                    }
-                                }
-                            },
-                            enabled = !isCheckingForUpdate,
-                            modifier = Modifier.fillMaxWidth(0.8f)
-                        ) {
-                            if (isCheckingForUpdate) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Checking for updates...")
-                            } else {
-                                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Check for Updates")
-                            }
-                        }
-
-                        if (updateStatusMessage != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = updateStatusMessage!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 24.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-
 
                         Spacer(modifier = Modifier.height(32.dp))
                         
