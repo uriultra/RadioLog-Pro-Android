@@ -172,7 +172,7 @@ fun QsoEditForm(
     }
 
     val isValid = isValidCallsignState && currentQso.frequency.isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare))
-
+    
     val rstOptions = remember(currentQso.mode) {
         com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
     }
