@@ -123,7 +123,7 @@ object DxClusterService {
      * Connects to a global Telnet cluster node, logs in, queries recent spots via SH/DX,
      * parses the response lines into DxSpot models, and disconnects.
      */
-    suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL"): List<DxSpot> = withContext(Dispatchers.IO) {
+    suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL", timeoutMs: Int = 3000): List<DxSpot> = withContext(Dispatchers.IO) {
         val cleanCall = if (CallsignHelper.isValidCallsign(callsign) && !callsign.equals("N0CALL", ignoreCase = true)) {
             callsign.trim().uppercase()
         } else {
@@ -135,8 +135,8 @@ object DxClusterService {
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.soTimeout = 4000
-                socket.connect(InetSocketAddress(node.host, node.port), 3000)
+                socket.soTimeout = timeoutMs + 1000
+                socket.connect(InetSocketAddress(node.host, node.port), timeoutMs)
 
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
@@ -144,7 +144,7 @@ object DxClusterService {
                 // Read banner until login prompt
                 val promptBuffer = StringBuilder()
                 val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 3000) {
+                while (System.currentTimeMillis() - startTime < timeoutMs) {
                     if (reader.ready()) {
                         val ch = reader.read()
                         if (ch == -1) break

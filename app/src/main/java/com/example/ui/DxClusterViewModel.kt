@@ -26,6 +26,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 class DxClusterViewModel : ViewModel() {
+    companion object {
+        var isAppLaunchConnection = true
+    }
+
     private val _spots = MutableStateFlow<List<DxSpot>>(emptyList())
     val spots: StateFlow<List<DxSpot>> = _spots.asStateFlow()
 
@@ -75,11 +79,26 @@ class DxClusterViewModel : ViewModel() {
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
+                val isLaunch = isAppLaunchConnection
+                val connectTimeout = if (isLaunch) 5000 else 3000
+                val handshakeTimeout = if (isLaunch) 5000 else 3000
+
+                // When user opens the app, wait up to 5 seconds for network connection if not immediately online
+                if (!com.example.util.NetworkMonitor.isOnline.value) {
+                    if (isLaunch) {
+                        val waitStart = System.currentTimeMillis()
+                        while (!com.example.util.NetworkMonitor.isOnline.value && System.currentTimeMillis() - waitStart < 5000) {
+                            delay(200)
+                        }
+                    }
+                }
+
                 if (!com.example.util.NetworkMonitor.isOnline.value) {
                     _isLoading.value = false
                     _isConnected.value = false
                     _connectionStatus.value = "There is a problem with the connection. Please try again later."
                     _error.value = "There is a problem with the connection. Please try again later."
+                    isAppLaunchConnection = false
                     delay(5000)
                     continue
                 }
@@ -96,7 +115,7 @@ class DxClusterViewModel : ViewModel() {
                     var autoRefreshJob: Job? = null
                     try {
                         socket = Socket()
-                        socket.connect(InetSocketAddress(node.host, node.port), 3000)
+                        socket.connect(InetSocketAddress(node.host, node.port), connectTimeout)
                         activeSocket = socket
 
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
@@ -106,7 +125,7 @@ class DxClusterViewModel : ViewModel() {
                         // Handshake - wait for login prompt
                         val promptBuffer = StringBuilder()
                         val startLogin = System.currentTimeMillis()
-                        while (isActive && System.currentTimeMillis() - startLogin < 3000) {
+                        while (isActive && System.currentTimeMillis() - startLogin < handshakeTimeout) {
                             if (reader.ready()) {
                                 val ch = reader.read()
                                 if (ch == -1) break
@@ -135,6 +154,7 @@ class DxClusterViewModel : ViewModel() {
                         _connectionStatus.value = "Telnet: ${node.name} (Live)"
                         _isLoading.value = false
                         _error.value = null
+                        isAppLaunchConnection = false
 
                         // Generous idle timeout; catch SocketTimeoutException so idle doesn't disconnect
                         socket.soTimeout = 30000
@@ -188,6 +208,7 @@ class DxClusterViewModel : ViewModel() {
 
                 _isLoading.value = false
                 _isConnected.value = false
+                isAppLaunchConnection = false
                 if (!connected) {
                     _connectionStatus.value = "There is a problem with the connection. Please try again later."
                     if (_spots.value.isEmpty()) {
@@ -246,10 +267,15 @@ class DxClusterViewModel : ViewModel() {
     }
 
     fun refreshSpots() {
+        val isLaunch = isAppLaunchConnection
+        val timeoutMs = if (isLaunch) 5000 else 3000
+
         if (!com.example.util.NetworkMonitor.isOnline.value) {
-            _error.value = "There is a problem with the connection. Please try again later."
-            _isLoading.value = false
-            return
+            if (!isLaunch) {
+                _error.value = "There is a problem with the connection. Please try again later."
+                _isLoading.value = false
+                return
+            }
         }
         if (!_isConnected.value && streamJob?.isActive != true) {
             startTelnetSession()
@@ -258,7 +284,21 @@ class DxClusterViewModel : ViewModel() {
             _isLoading.value = _spots.value.isEmpty()
             _error.value = null
             try {
-                val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign)
+                if (isLaunch && !com.example.util.NetworkMonitor.isOnline.value) {
+                    val waitStart = System.currentTimeMillis()
+                    while (!com.example.util.NetworkMonitor.isOnline.value && System.currentTimeMillis() - waitStart < 5000) {
+                        delay(200)
+                    }
+                }
+                if (!com.example.util.NetworkMonitor.isOnline.value) {
+                    if (_spots.value.isEmpty()) {
+                        _error.value = "There is a problem with the connection. Please try again later."
+                    }
+                    _isLoading.value = false
+                    isAppLaunchConnection = false
+                    return@launch
+                }
+                val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign, timeoutMs = timeoutMs)
                 if (fetched.isNotEmpty()) {
                     val combined = (fetched + _spots.value).distinctBy {
                         val cleanDx = it.dxCall?.uppercase()?.trim() ?: ""
@@ -276,6 +316,7 @@ class DxClusterViewModel : ViewModel() {
                 }
             } finally {
                 _isLoading.value = false
+                isAppLaunchConnection = false
             }
         }
     }
