@@ -46,6 +46,14 @@ fun PremiumUpgradeDialog(
 
     val hasQueriedPurchases by billingManager.hasQueriedPurchases.collectAsState()
 
+    LaunchedEffect(Unit) {
+        val hasSub = billingManager.checkPurchasesAsync()
+        if (hasSub == true) {
+            PremiumToastHelper.showPreviousPurchasesFound(context)
+            onUpgradeSuccess()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             billingManager.endConnection()
@@ -123,6 +131,14 @@ fun PremiumUpgradeContent(
     var selectedPlanIsYearly by remember { mutableStateOf(true) }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(billingManager) {
+        val hasSub = billingManager.checkPurchasesAsync()
+        if (hasSub == true) {
+            PremiumToastHelper.showPreviousPurchasesFound(context)
+            onUpgradeSuccess()
+        }
+    }
 
     Column(
         modifier = Modifier

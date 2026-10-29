@@ -186,7 +186,7 @@ object SubscriptionFailsafeManager {
             prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true).apply()
         }
 
-        val shouldVerifyPlayBilling = wasPausedByFailsafe || (isPremiumCurrent && (isWeeklyCheckDue || wasOffline))
+        val shouldVerifyPlayBilling = wasPausedByFailsafe || !isPremiumCurrent || isWeeklyCheckDue || wasOffline
         if (!shouldVerifyPlayBilling) return
 
         coroutineScope.launch(Dispatchers.IO) {
@@ -227,6 +227,7 @@ object SubscriptionFailsafeManager {
                                 )
                             }
                         } else if (hasActiveSub == false) {
+                            val hadPremiumBefore = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
                             prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
@@ -236,9 +237,11 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .apply()
                             _isPaused.value = false
-                            onLock()
+                            if (isPremiumCurrent) {
+                                onLock()
+                            }
 
-                            if (wasPausedByFailsafe || isPremiumCurrent) {
+                            if (wasPausedByFailsafe || (isPremiumCurrent && hadPremiumBefore)) {
                                 _popupState.value = FailsafePopup(
                                     title = "Subscription Ended",
                                     message = "Your premium subscription is no longer active. Premium features have been turned off.",
@@ -273,7 +276,7 @@ object SubscriptionFailsafeManager {
             val isWeeklyCheckDue = (lastSubCheck == 0L) || ((now - lastSubCheck) >= SEVEN_DAYS_MS)
             val wasPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
 
-            if (wasPaused || (isPremiumCurrent && isWeeklyCheckDue)) {
+            if (wasPaused || !isPremiumCurrent || (isPremiumCurrent && isWeeklyCheckDue)) {
                 onDeviceOnline(
                     context = context,
                     coroutineScope = coroutineScope,

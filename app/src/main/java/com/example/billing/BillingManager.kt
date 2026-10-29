@@ -54,9 +54,7 @@ class BillingManager(
                     Log.d("BillingManager", "Billing client ready")
                     _isBillingClientReady.value = true
                     queryProductDetails()
-                    // Don't auto-query purchases so we don't automatically unlock without user interaction
-                    // but we set it to true so UI can show
-                    _hasQueriedPurchases.value = true
+                    queryPurchases()
                 } else {
                     Log.e("BillingManager", "Billing setup failed: ${billingResult.debugMessage}")
                     _hasQueriedPurchases.value = true
@@ -96,11 +94,11 @@ class BillingManager(
             Log.w("BillingManager", "queryPurchases: BillingClient is not ready")
             return
         }
-        val params = QueryPurchasesParams.newBuilder()
+        val subParams = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
-            
-        billingClient.queryPurchasesAsync(params) { billingResult, purchasesList ->
+
+        billingClient.queryPurchasesAsync(subParams) { billingResult, purchasesList ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 _purchases.value = purchasesList
                 _hasQueriedPurchases.value = true
@@ -110,47 +108,68 @@ class BillingManager(
                     }
                 }
             } else {
-                Log.e("BillingManager", "Query purchases failed: ${billingResult.debugMessage}")
+                Log.e("BillingManager", "Query SUBS purchases failed: ${billingResult.debugMessage}")
                 _hasQueriedPurchases.value = true
+            }
+
+            // Also query INAPP purchases in case it was purchased as an in-app product
+            val inAppParams = QueryPurchasesParams.newBuilder()
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+            billingClient.queryPurchasesAsync(inAppParams) { inAppResult, inAppList ->
+                if (inAppResult.responseCode == BillingClient.BillingResponseCode.OK && inAppList.isNotEmpty()) {
+                    _purchases.value = (_purchases.value + inAppList).distinctBy { it.purchaseToken }
+                    for (purchase in inAppList) {
+                        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                            handlePurchase(purchase)
+                        }
+                    }
+                }
             }
         }
     }
 
-
     suspend fun checkPurchasesAsync(): Boolean? {
         if (!billingClient.isReady) {
             var waitCount = 0
-            while (!billingClient.isReady && waitCount < 30) {
+            while (!billingClient.isReady && waitCount < 35) {
                 kotlinx.coroutines.delay(100)
                 waitCount++
             }
         }
         if (!billingClient.isReady) return null
 
-        return kotlin.coroutines.suspendCoroutine { continuation ->
-            val params = QueryPurchasesParams.newBuilder()
-                .setProductType(BillingClient.ProductType.SUBS)
-                .build()
+        val subActive = queryPurchasesForType(BillingClient.ProductType.SUBS)
+        if (subActive == true) return true
 
-            billingClient.queryPurchasesAsync(params) { billingResult, purchasesList ->
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    _purchases.value = purchasesList
-                    _hasQueriedPurchases.value = true
-                    val active = purchasesList.any { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                    for (purchase in purchasesList) {
-                        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED && !purchase.isAcknowledged) {
-                            val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
-                                .setPurchaseToken(purchase.purchaseToken)
-                                .build()
-                            billingClient.acknowledgePurchase(acknowledgePurchaseParams) { }
-                        }
+        val inAppActive = queryPurchasesForType(BillingClient.ProductType.INAPP)
+        if (inAppActive == true) return true
+
+        if (subActive == false || inAppActive == false) return false
+        return null
+    }
+
+    private suspend fun queryPurchasesForType(productType: String): Boolean? = suspendCoroutine { continuation ->
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(productType)
+            .build()
+
+        billingClient.queryPurchasesAsync(params) { billingResult, purchasesList ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                _hasQueriedPurchases.value = true
+                val activePurchases = purchasesList.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                if (activePurchases.isNotEmpty()) {
+                    _purchases.value = (_purchases.value + purchasesList).distinctBy { it.purchaseToken }
+                    for (purchase in activePurchases) {
+                        handlePurchase(purchase)
                     }
-                    continuation.resume(active)
+                    continuation.resume(true)
                 } else {
-                    Log.w("BillingManager", "checkPurchasesAsync query error: ${billingResult.debugMessage}")
-                    _hasQueriedPurchases.value = true
-                    continuation.resume(null)
+                    continuation.resume(false)
                 }
+            } else {
+                Log.w("BillingManager", "queryPurchasesForType $productType query error: ${billingResult.debugMessage}")
+                continuation.resume(null)
             }
         }
     }
@@ -182,7 +201,16 @@ class BillingManager(
             .build()
 
         val billingResult = billingClient.launchBillingFlow(activity, billingFlowParams)
-        if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+        if (billingResult.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+            Log.i("BillingManager", "launchBillingFlow returned ITEM_ALREADY_OWNED. Unlocking premium immediately.")
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            queryPurchases()
+            coroutineScope.launch {
+                withContext(Dispatchers.Main) {
+                    onPurchaseSuccess()
+                }
+            }
+        } else if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
             Log.e("BillingManager", "Failed to launch billing flow: ${billingResult.debugMessage}")
         }
     }
@@ -192,6 +220,15 @@ class BillingManager(
             _purchases.value = purchases
             for (purchase in purchases) {
                 handlePurchase(purchase)
+            }
+        } else if (billingResult.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+            Log.i("BillingManager", "onPurchasesUpdated ITEM_ALREADY_OWNED. Unlocking premium immediately.")
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            queryPurchases()
+            coroutineScope.launch {
+                withContext(Dispatchers.Main) {
+                    onPurchaseSuccess()
+                }
             }
         } else if (billingResult.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
             Log.i("BillingManager", "User canceled purchase flow")

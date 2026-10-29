@@ -192,6 +192,16 @@ fun SettingsScreen(
     val isTablet = configuration.smallestScreenWidthDp >= 600 || configuration.screenWidthDp >= 840
     val isSplitView = isTablet && isLandscape
 
+    androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
+        if (currentPage == SettingsPage.PREMIUM || isSplitView) {
+            val hasSub = billingManager.checkPurchasesAsync()
+            if (hasSub == true) {
+                com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                viewModel.unlockAllPremiumFeatures()
+            }
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(isSplitView) {
         if (isSplitView && currentPage == SettingsPage.MAIN) {
             currentPage = SettingsPage.PERSONAL
@@ -1863,8 +1873,26 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(16.dp))
                                     HorizontalDivider()
                                     Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                val hasSub = billingManager.checkPurchasesAsync()
+                                                if (hasSub == true) {
+                                                    com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                                                    viewModel.unlockAllPremiumFeatures()
+                                                } else {
+                                                    android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Restore Purchases")
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "If you already have the subsription on other devices / from previous uses of the app, make sure that the account that you have made the purchase on is set as the account for the Play Store, and then click on \"Subscribe.\"",
+                                        text = "If you already have the subscription on other devices / from previous uses of the app, make sure that the account that you have made the purchase on is set as the account for the Play Store, and click \"Restore Purchases\" or \"Subscribe.\"",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
