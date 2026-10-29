@@ -241,6 +241,7 @@ class QrzService {
     }
 
     suspend fun checkHasQrzPage(callsign: String): Boolean = withContext(Dispatchers.IO) {
+        if (!com.example.util.NetworkMonitor.isOnline.value) return@withContext false
         val clean = callsign.trim().uppercase()
         if (clean.isBlank() || !com.example.util.CallsignHelper.isValidCallsign(clean)) return@withContext false
         val cached = qrzPageExistenceCache[clean]

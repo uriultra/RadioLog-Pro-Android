@@ -25,9 +25,9 @@ object CallsignHelper {
         }
 
         // At least one segment must represent a valid amateur radio callsign
-        // (1-4 prefix alphanumeric characters, at least 1 digit, 1-5 suffix alphanumeric, and containing letters)
+        // (1-4 prefix alphanumeric characters, at least 1 digit, and suffix of any length containing alphanumeric/letters)
         val hasValidBase = parts.any { part ->
-            part.matches(Regex("^[A-Z0-9]{1,4}[0-9][A-Z0-9]{1,5}$")) && part.any { it.isLetter() }
+            part.matches(Regex("^[A-Z0-9]{1,4}[0-9]+[A-Z0-9]+$")) && part.any { it.isLetter() }
         }
 
         return hasValidBase
@@ -35,9 +35,9 @@ object CallsignHelper {
 
     /**
      * Filters input to allow only letters, numbers, and up to 2 slashes,
-     * with a maximum length of 20 characters.
+     * with a maximum length of 30 characters.
      */
-    fun filterCallsign(input: String, maxLength: Int = 20): String {
+    fun filterCallsign(input: String, maxLength: Int = 30): String {
         val filtered = input.filter { c ->
             c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '/'
         }
@@ -83,11 +83,11 @@ object CallsignHelper {
 
         if (filtered.size == 1) return filtered[0]
 
-        // Look for parts that conform to a standard amateur radio callsign structure
-        // (1-3 prefix alphanumeric chars, at least 1 digit, and 1-5 suffix alphanumeric/letters)
+        // Look for parts that conform to an amateur radio callsign structure
+        // (1-4 prefix alphanumeric chars, at least 1 digit, and suffix containing letters/alphanumeric)
         val standardCallsigns = filtered.filter { part ->
             part.any { it.isDigit() } && part.any { it.isLetter() } &&
-                part.matches(Regex("^[A-Z0-9]{1,3}[0-9][A-Z0-9]{1,5}$"))
+                part.matches(Regex("^[A-Z0-9]{1,4}[0-9]+[A-Z0-9]+$"))
         }
 
         if (standardCallsigns.isNotEmpty()) {

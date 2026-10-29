@@ -131,8 +131,8 @@ object DxClusterService {
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.connect(InetSocketAddress(node.host, node.port), 5000)
-                socket.soTimeout = 4000
+                socket.soTimeout = 2500
+                socket.connect(InetSocketAddress(node.host, node.port), 2500)
 
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
@@ -212,8 +212,8 @@ object DxClusterService {
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.connect(InetSocketAddress(node.host, node.port), 5000)
-                socket.soTimeout = 4000
+                socket.soTimeout = 2500
+                socket.connect(InetSocketAddress(node.host, node.port), 2500)
 
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
@@ -240,7 +240,9 @@ object DxClusterService {
                 Thread.sleep(1000)
 
                 // Send spot
-                val cmd = "DX $frequency $cleanDx $info\r\n"
+                val formattedFreq = String.format(java.util.Locale.US, "%.1f", frequency)
+                val comment = if (info.isBlank()) "CQ" else info.trim()
+                val cmd = "DX $formattedFreq $cleanDx $comment\r\n"
                 writer.print(cmd)
                 writer.flush()
                 Thread.sleep(1200)

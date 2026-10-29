@@ -411,6 +411,14 @@ fun getPrefixData(callsign: String): Map<String, String> {
     return emptyMap()
 }
 
+fun getAllDxccEntityNames(): List<String> {
+    return ENTITY_MAP.values.map { it.country }.distinct().sorted()
+}
+
+fun getDxccCodeForEntity(country: String): String? {
+    return ENTITY_MAP.values.firstOrNull { it.country.equals(country, ignoreCase = true) }?.dxcc
+}
+
 fun getDxccDataByCode(code: String): Map<String, String>? {
     val data = ENTITY_MAP[code] ?: return null
     return mapOf(
@@ -437,4 +445,74 @@ fun getDxccDataByCountry(countryName: String): Map<String, String>? {
 
 private fun infoForCode(code: String): Map<String, String> {
     return getDxccDataByCode(code) ?: emptyMap()
+}
+
+fun getContinentForEntity(country: String, cqZone: String = "", ituZone: String = "", dxcc: String = ""): String {
+    val c = country.trim().lowercase(java.util.Locale.ROOT)
+    if (c.isEmpty() && cqZone.isEmpty() && ituZone.isEmpty()) return ""
+
+    // 1. Direct country / territory name matches
+    if (c.contains("antarctica") || c.contains("bouvet") || c.contains("crozet") || c.contains("amsterdam & st. paul") || c.contains("kerguelen") || c.contains("heard island")) return "Antarctica"
+    
+    // Europe
+    if (c in listOf("aland is.", "albania", "austria", "belarus", "belgium", "bosnia-herzegovina", "bulgaria", "corsica", "crete", "croatia", "cyprus", "czech republic", "denmark", "dodecanese", "england", "estonia", "european russia", "faroe is.", "fed. rep. of germany", "finland", "france", "germany", "gibraltar", "greece", "guernsey", "hungary", "iceland", "ireland", "isle of man", "italy", "jersey", "kaliningrad", "latvia", "liechtenstein", "lithuania", "luxembourg", "malta", "moldova", "monaco", "montenegro", "netherlands", "north macedonia", "northern ireland", "norway", "poland", "portugal", "romania", "san marino", "scotland", "serbia", "slovak republic", "slovenia", "spain", "svalbard", "sweden", "switzerland", "ukraine", "vatican", "wales", "balearic is.", "ceuta & melilla") ||
+        (listOf("united kingdom", "great britain", "russia", "european turkey").any { c.contains(it) } && !c.contains("asiatic"))) {
+        return "Europe"
+    }
+
+    // North America
+    if (c in listOf("canada", "united states", "alaska", "hawaii", "mexico", "anguilla", "antigua & barbuda", "aruba", "bahamas", "barbados", "belize", "bermuda", "bonaire", "british virgin is.", "cayman is.", "costa rica", "cuba", "curacao", "dominica", "dominican republic", "el salvador", "greenland", "grenada", "guadeloupe", "guatemala", "haiti", "honduras", "jamaica", "martinique", "montserrat", "nicaragua", "panama", "puerto rico", "saint barthelemy", "saint kitts & nevis", "saint lucia", "saint martin", "saint pierre & miquelon", "saint vincent", "sint maarten", "trinidad & tobago", "turks & caicos is.", "virgin islands")) {
+        return "North America"
+    }
+
+    // South America
+    if (c in listOf("argentina", "bolivia", "brazil", "chile", "colombia", "ecuador", "french guiana", "guyana", "paraguay", "peru", "suriname", "uruguay", "venezuela", "falkland is.", "galapagos is.", "easter i.", "fernando de noronha")) {
+        return "South America"
+    }
+
+    // Oceania
+    if (c in listOf("australia", "new zealand", "american samoa", "cook is.", "fiji", "french polynesia", "guam", "kiribati", "marshall is.", "micronesia", "nauru", "new caledonia", "niue", "northern mariana is.", "palau", "papua new guinea", "pitcairn is.", "samoa", "solomon is.", "tonga", "tuvalu", "vanuatu", "wallis & futuna", "wake i.", "midway i.", "christmas i.", "cocos (keeling) is.", "norfolk i.", "tokelau")) {
+        return "Oceania"
+    }
+
+    // Africa
+    if (c in listOf("algeria", "angola", "benin", "botswana", "burkina faso", "burundi", "cameroon", "cape verde", "central african republic", "chad", "comoros", "congo", "cote d'ivoire", "dem. rep. of congo", "djibouti", "egypt", "equatorial guinea", "eritrea", "eswatini", "ethiopia", "gabon", "gambia", "ghana", "guinea", "guinea-bissau", "kenya", "lesotho", "liberia", "libya", "madagascar", "malawi", "mali", "mauritania", "mauritius", "morocco", "mozambique", "namibia", "niger", "nigeria", "rwanda", "sao tome & principe", "senegal", "seychelles", "sierra leone", "somalia", "south africa", "south sudan", "sudan", "tanzania", "togo", "tunisia", "uganda", "zambia", "zimbabwe", "canary is.", "madeira is.", "reunion", "saint helena")) {
+        return "Africa"
+    }
+
+    // Asia
+    if (c in listOf("afghanistan", "armenia", "azerbaijan", "bahrain", "bangladesh", "bhutan", "brunei", "cambodia", "china", "cyprus", "georgia", "hong kong", "india", "indonesia", "iran", "iraq", "israel", "japan", "jordan", "kazakhstan", "kuwait", "kyrgyzstan", "laos", "lebanon", "macao", "malaysia", "maldives", "mongolia", "myanmar", "nepal", "north korea", "oman", "pakistan", "palestine", "philippines", "qatar", "saudi arabia", "singapore", "south korea", "sri lanka", "syria", "taiwan", "tajikistan", "thailand", "timor-leste", "turkey", "turkmenistan", "united arab emirates", "uzbekistan", "vietnam", "yemen", "asiatic russia")) {
+        return "Asia"
+    }
+
+    // 2. Fallback to CQ zone
+    val cq = cqZone.toIntOrNull()
+    if (cq != null) {
+        when (cq) {
+            in 1..8 -> return "North America"
+            in 9..12 -> return "South America"
+            13 -> return if (ituZone.toIntOrNull() == 67) "Antarctica" else "South America"
+            14, 15, 16 -> return "Europe"
+            17, 18, 19, 21, 22, 23, 24, 25, 26 -> return "Asia"
+            20 -> return if (ituZone.toIntOrNull() in listOf(28, 39)) "Europe" else "Asia"
+            27, 28, 29, 30, 31, 32 -> return "Oceania"
+            in 33..39 -> return "Africa"
+        }
+    }
+
+    // 3. Fallback to ITU zone
+    val itu = ituZone.toIntOrNull()
+    if (itu != null) {
+        when (itu) {
+            67, 68 -> return "Antarctica"
+            in 1..12 -> return "North America"
+            in 13..16 -> return "South America"
+            in 17..20, 27, 28, 29 -> return "Europe"
+            in 21..26, in 30..35, in 40..45, in 49..52 -> return "Asia"
+            in 36..39, in 46..48, in 53..57 -> return "Africa"
+            in 58..66 -> return "Oceania"
+        }
+    }
+
+    return ""
 }

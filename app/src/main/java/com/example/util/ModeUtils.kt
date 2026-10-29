@@ -102,7 +102,7 @@ object ModeUtils {
         if (newType == oldType) return rst
 
         return when (newType) {
-            ModeType.DB -> "-15"
+            ModeType.DB -> "00"
             ModeType.RST -> "599"
             ModeType.RS -> "59"
         }
@@ -124,9 +124,6 @@ object ModeUtils {
             }
             ModeType.RST -> {
                 val list = mutableListOf<String>()
-                for (i in 50 downTo 5 step 5) {
-                    list.add("599+${i}")
-                }
                 for (r in 5 downTo 1) {
                     for (s in 9 downTo 1) {
                         list.add("${r}${s}9")
@@ -136,9 +133,6 @@ object ModeUtils {
             }
             ModeType.RS -> {
                 val list = mutableListOf<String>()
-                for (i in 50 downTo 5 step 5) {
-                    list.add("59+${i}")
-                }
                 for (r in 5 downTo 1) {
                     for (s in 9 downTo 1) {
                         list.add("${r}${s}")
@@ -149,7 +143,7 @@ object ModeUtils {
         }
     }
 
-    fun detectMode(frequencyKHz: Double?, info: String?): String {
+    fun detectMode(frequencyKHz: Double? = null, info: String? = null): String {
         val infoText = info?.lowercase() ?: ""
 
         // 1. Check explicit mode in spot comment/info
@@ -284,7 +278,7 @@ object ModeUtils {
         return "USB"
     }
 
-    fun detectRst(mode: String, info: String?): String {
+    fun detectRst(mode: String, info: String? = null): String {
         val infoText = info ?: ""
         val modeType = getModeType(mode)
 

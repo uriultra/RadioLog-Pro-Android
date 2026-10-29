@@ -5,7 +5,6 @@ import com.example.data.AppSettingsDao
 import com.example.data.LogProfile
 import com.example.data.LogProfileDao
 import com.example.network.QrzService
-import com.example.network.HamDbService
 import com.example.network.QrzResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -14,8 +13,7 @@ class QsoRepository(
     private val qsoDao: QsoDao,
     private val logProfileDao: LogProfileDao,
     private val appSettingsDao: AppSettingsDao,
-    private val qrzService: QrzService = QrzService(),
-    private val hamDbService: HamDbService = HamDbService()
+    private val qrzService: QrzService = QrzService()
 ) {
     fun getQsosForProfile(logProfileId: Int): Flow<List<Qso>> = qsoDao.getQsosForProfile(logProfileId)
 
@@ -63,22 +61,7 @@ class QsoRepository(
             response = qrzService.lookupCallsign(callsign, username, password)
         }
         
-        if (response == null || response.name.isNullOrBlank() || response.grid.isNullOrBlank() || response.dxcc.isNullOrBlank()) {
-            val hamDbResponse = hamDbService.lookupCallsign(callsign)
-            if (hamDbResponse != null) {
-                response = QrzResponse(
-                    callsign = callsign,
-                    name = response?.name?.takeIf { it.isNotBlank() } ?: hamDbResponse.name,
-                    country = response?.country?.takeIf { it.isNotBlank() } ?: hamDbResponse.country,
-                    dxcc = response?.dxcc?.takeIf { it.isNotBlank() } ?: hamDbResponse.dxcc,
-                    grid = response?.grid?.takeIf { it.isNotBlank() } ?: hamDbResponse.grid,
-                    itu = response?.itu?.takeIf { it.isNotBlank() } ?: hamDbResponse.itu,
-                    cq = response?.cq?.takeIf { it.isNotBlank() } ?: hamDbResponse.cq
-                )
-            }
-        }
-        
-        // Ensure DXCC, ITU, and CQ always match authoritative ARRL reference data
+        // Ensure DXCC, ITU, and CQ always match authoritative ARRL reference data from local database
         val prefixData = com.example.network.getPrefixData(callsign)
         if (response != null) {
             val authoritativeDxcc = prefixData["dxcc"]

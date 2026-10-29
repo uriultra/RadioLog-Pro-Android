@@ -211,7 +211,7 @@ fun OnboardingScreen(
                     
                     OutlinedTextField(
                         value = callsign,
-                        onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 15) },
+                        onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
                         label = { Text("Callsign") },
                         singleLine = true,
                         isError = callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign),

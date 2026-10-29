@@ -2,9 +2,19 @@ package com.example
 
 import com.example.util.CallsignHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallsignHelperTest {
+
+    @Test
+    fun testIsValidCallsign_longSuffix() {
+        assertTrue(CallsignHelper.isValidCallsign("AX2020STAYHOME"))
+        assertTrue(CallsignHelper.isValidCallsign("DL/AX2020STAYHOME/P"))
+        assertTrue(CallsignHelper.isValidCallsign("W1AW"))
+        assertTrue(CallsignHelper.isValidCallsign("4X4HQ"))
+        assertEquals("AX2020STAYHOME", CallsignHelper.extractBaseCallsign("DL/AX2020STAYHOME/P"))
+    }
 
     @Test
     fun testExtractBaseCallsign_userExamples() {

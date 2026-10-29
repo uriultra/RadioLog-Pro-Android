@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.material.icons.filled.Lock
@@ -77,7 +78,11 @@ fun QsoListScreen(
             activeSpot = spotToLog
         }
     }
+    var searchCriterion by rememberSaveable { mutableStateOf(QsoSearchCriterion.CALLSIGN) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedDxcc by rememberSaveable { mutableStateOf("All") }
+    var selectedCqZone by rememberSaveable { mutableStateOf("All") }
+    var selectedItuZone by rememberSaveable { mutableStateOf("All") }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
     
     val isAnimated = settings?.animationsEnabled != false
@@ -103,19 +108,56 @@ fun QsoListScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
 
-    val filteredQsos = remember(qsos, searchQuery) {
-        if (searchQuery.isBlank()) {
-            qsos
-        } else {
-            val q = searchQuery.lowercase()
-            qsos.filter {
-                it.callsign.lowercase().contains(q) ||
-                it.frequency.lowercase().contains(q) ||
-                it.band.lowercase().contains(q) ||
-                it.mode.lowercase().contains(q) ||
-                it.operatorName.lowercase().contains(q) ||
-                it.country.lowercase().contains(q) ||
-                it.comment.lowercase().contains(q)
+    val filteredQsos = remember(qsos, searchCriterion, searchQuery, selectedDxcc, selectedCqZone, selectedItuZone) {
+        when (searchCriterion) {
+            QsoSearchCriterion.DXCC -> {
+                if (selectedDxcc.isBlank() || selectedDxcc == "All") {
+                    qsos
+                } else {
+                    val code = com.example.network.getDxccCodeForEntity(selectedDxcc)
+                    qsos.filter { qso ->
+                        qso.country.equals(selectedDxcc, ignoreCase = true) ||
+                        (code != null && qso.dxcc == code)
+                    }
+                }
+            }
+            QsoSearchCriterion.CQ_ZONE -> {
+                if (selectedCqZone.isBlank() || selectedCqZone == "All") {
+                    qsos
+                } else {
+                    val target = selectedCqZone.toIntOrNull()
+                    qsos.filter { it.cqZone.toIntOrNull() == target }
+                }
+            }
+            QsoSearchCriterion.ITU_ZONE -> {
+                if (selectedItuZone.isBlank() || selectedItuZone == "All") {
+                    qsos
+                } else {
+                    val target = selectedItuZone.toIntOrNull()
+                    qsos.filter { it.ituZone.toIntOrNull() == target }
+                }
+            }
+            else -> {
+                if (searchQuery.isBlank()) {
+                    qsos
+                } else {
+                    val q = searchQuery.trim()
+                    qsos.filter { qso ->
+                        when (searchCriterion) {
+                            QsoSearchCriterion.CALLSIGN -> qso.callsign.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.FREQUENCY -> qso.frequency.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.BAND -> qso.band.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.MODE -> qso.mode.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.RST_SENT -> qso.rstSent.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.RST_RECEIVED -> qso.rstReceived.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.RST_SENT_AND_RECEIVED -> qso.rstSent.contains(q, ignoreCase = true) || qso.rstReceived.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.GRID_SQUARE -> qso.gridSquare.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.OPERATOR_NAME -> qso.operatorName.contains(q, ignoreCase = true)
+                            QsoSearchCriterion.COMMENTS -> qso.comment.contains(q, ignoreCase = true)
+                            else -> true
+                        }
+                    }
+                }
             }
         }
     }
@@ -254,17 +296,28 @@ fun QsoListScreen(
                                 if (page == 0) {
                                     // Recent QSOs
                                     Column(modifier = Modifier.fillMaxSize()) {
-                                        OutlinedTextField(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                                            placeholder = { Text("Search QSOs...") },
-                                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                                            singleLine = true,
-                                            shape = androidx.compose.foundation.shape.CircleShape
+                                        QsoSearchBar(
+                                            criterion = searchCriterion,
+                                            onCriterionChange = {
+                                                searchCriterion = it
+                                                searchQuery = ""
+                                                selectedDxcc = "All"
+                                                selectedCqZone = "All"
+                                                selectedItuZone = "All"
+                                            },
+                                            query = searchQuery,
+                                            onQueryChange = { searchQuery = it },
+                                            selectedDxcc = selectedDxcc,
+                                            onDxccChange = { selectedDxcc = it },
+                                            selectedCqZone = selectedCqZone,
+                                            onCqZoneChange = { selectedCqZone = it },
+                                            selectedItuZone = selectedItuZone,
+                                            onItuZoneChange = { selectedItuZone = it }
                                         )
+                                        val hasActiveFilter = searchQuery.isNotBlank() ||
+                                            (searchCriterion == QsoSearchCriterion.DXCC && selectedDxcc.isNotBlank() && selectedDxcc != "All") ||
+                                            (searchCriterion == QsoSearchCriterion.CQ_ZONE && selectedCqZone.isNotBlank() && selectedCqZone != "All") ||
+                                            (searchCriterion == QsoSearchCriterion.ITU_ZONE && selectedItuZone.isNotBlank() && selectedItuZone != "All")
                                         if (isImporting) {
                                             Box(
                                                 modifier = Modifier.fillMaxSize().weight(1f),
@@ -283,7 +336,7 @@ fun QsoListScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = if (searchQuery.isNotEmpty()) "No matching QSOs found." else "No QSOs recorded yet.",
+                                                    text = if (hasActiveFilter) "No matching QSOs found." else "No QSOs recorded yet.",
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -399,17 +452,28 @@ fun QsoListScreen(
                                     )
                                 } else if (page == 0) {
                                     Column(modifier = Modifier.fillMaxSize()) {
-                                        OutlinedTextField(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                                            placeholder = { Text("Search QSOs...") },
-                                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                                            singleLine = true,
-                                            shape = androidx.compose.foundation.shape.CircleShape
+                                        QsoSearchBar(
+                                            criterion = searchCriterion,
+                                            onCriterionChange = {
+                                                searchCriterion = it
+                                                searchQuery = ""
+                                                selectedDxcc = "All"
+                                                selectedCqZone = "All"
+                                                selectedItuZone = "All"
+                                            },
+                                            query = searchQuery,
+                                            onQueryChange = { searchQuery = it },
+                                            selectedDxcc = selectedDxcc,
+                                            onDxccChange = { selectedDxcc = it },
+                                            selectedCqZone = selectedCqZone,
+                                            onCqZoneChange = { selectedCqZone = it },
+                                            selectedItuZone = selectedItuZone,
+                                            onItuZoneChange = { selectedItuZone = it }
                                         )
+                                        val hasActiveFilter = searchQuery.isNotBlank() ||
+                                            (searchCriterion == QsoSearchCriterion.DXCC && selectedDxcc.isNotBlank() && selectedDxcc != "All") ||
+                                            (searchCriterion == QsoSearchCriterion.CQ_ZONE && selectedCqZone.isNotBlank() && selectedCqZone != "All") ||
+                                            (searchCriterion == QsoSearchCriterion.ITU_ZONE && selectedItuZone.isNotBlank() && selectedItuZone != "All")
                                         if (isImporting) {
                                             Box(
                                                 modifier = Modifier.fillMaxSize().weight(1f),
@@ -428,7 +492,7 @@ fun QsoListScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = if (searchQuery.isNotEmpty()) "No matching QSOs found." else "No QSOs recorded yet.",
+                                                    text = if (hasActiveFilter) "No matching QSOs found." else "No QSOs recorded yet.",
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -826,6 +890,269 @@ fun DockItem(
                     contentDescription = "Locked",
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(12.dp).offset(x = 6.dp, y = (-2).dp)
+                )
+            }
+        }
+    }
+}
+
+enum class QsoSearchCriterion(val displayName: String) {
+    CALLSIGN("Callsign"),
+    FREQUENCY("Frequency"),
+    BAND("Band"),
+    MODE("Mode"),
+    RST_SENT("RST Sent"),
+    RST_RECEIVED("RST Received"),
+    RST_SENT_AND_RECEIVED("RST Sent & Received"),
+    GRID_SQUARE("Grid Square"),
+    DXCC("DXCC"),
+    CQ_ZONE("CQ Zone"),
+    ITU_ZONE("ITU Zone"),
+    OPERATOR_NAME("Operator Name"),
+    COMMENTS("Comments")
+}
+
+fun filterRstSearchInput(input: String): String {
+    val sb = StringBuilder()
+    var hasSign = false
+    for (ch in input) {
+        if (ch.isDigit()) {
+            sb.append(ch)
+        } else if ((ch == '+' || ch == '-') && !hasSign) {
+            sb.append(ch)
+            hasSign = true
+        }
+    }
+    return sb.toString()
+}
+
+fun filterGridSquareSearchInput(input: String): String {
+    return input.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }.take(8)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QsoSearchBar(
+    criterion: QsoSearchCriterion,
+    onCriterionChange: (QsoSearchCriterion) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedDxcc: String,
+    onDxccChange: (String) -> Unit,
+    selectedCqZone: String,
+    onCqZoneChange: (String) -> Unit,
+    selectedItuZone: String,
+    onItuZoneChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var criterionExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Dropdown to choose search criterion
+        ExposedDropdownMenuBox(
+            expanded = criterionExpanded,
+            onExpandedChange = { criterionExpanded = it },
+            modifier = Modifier.weight(1f)
+        ) {
+            OutlinedTextField(
+                value = criterion.displayName,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Search by") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = criterionExpanded) },
+                singleLine = true,
+                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                modifier = Modifier
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                expanded = criterionExpanded,
+                onDismissRequest = { criterionExpanded = false },
+                modifier = Modifier
+                    .exposedDropdownSize(matchTextFieldWidth = false)
+                    .widthIn(min = 200.dp)
+                    .heightIn(max = (48 * 6).dp)
+            ) {
+                QsoSearchCriterion.values().forEach { c ->
+                    DropdownMenuItem(
+                        text = { Text(c.displayName) },
+                        onClick = {
+                            onCriterionChange(c)
+                            criterionExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // Secondary input: dropdown for DXCC, CQ Zone, ITU Zone; or text field for others
+        when (criterion) {
+            QsoSearchCriterion.DXCC -> {
+                var dxccExpanded by remember { mutableStateOf(false) }
+                val entities = remember { listOf("All") + com.example.network.getAllDxccEntityNames() }
+                ExposedDropdownMenuBox(
+                    expanded = dxccExpanded,
+                    onExpandedChange = { dxccExpanded = it },
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    OutlinedTextField(
+                        value = if (selectedDxcc.isBlank()) "All" else selectedDxcc,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("DXCC Entity") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dxccExpanded) },
+                        singleLine = true,
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                        expanded = dxccExpanded,
+                        onDismissRequest = { dxccExpanded = false },
+                        modifier = Modifier
+                            .exposedDropdownSize(matchTextFieldWidth = false)
+                            .widthIn(min = 220.dp)
+                            .heightIn(max = (48 * 6).dp)
+                    ) {
+                        entities.forEach { entity ->
+                            DropdownMenuItem(
+                                text = { Text(entity) },
+                                onClick = {
+                                    onDxccChange(entity)
+                                    dxccExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            QsoSearchCriterion.CQ_ZONE -> {
+                var cqExpanded by remember { mutableStateOf(false) }
+                val zones = remember { listOf("All") + (1..40).map { it.toString() } }
+                ExposedDropdownMenuBox(
+                    expanded = cqExpanded,
+                    onExpandedChange = { cqExpanded = it },
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    OutlinedTextField(
+                        value = if (selectedCqZone.isBlank()) "All" else if (selectedCqZone == "All") "All" else "Zone $selectedCqZone",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("CQ Zone") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cqExpanded) },
+                        singleLine = true,
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                        expanded = cqExpanded,
+                        onDismissRequest = { cqExpanded = false },
+                        modifier = Modifier
+                            .exposedDropdownSize(matchTextFieldWidth = true)
+                            .heightIn(max = (48 * 6).dp)
+                    ) {
+                        zones.forEach { zone ->
+                            DropdownMenuItem(
+                                text = { Text(if (zone == "All") "All" else "Zone $zone") },
+                                onClick = {
+                                    onCqZoneChange(zone)
+                                    cqExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            QsoSearchCriterion.ITU_ZONE -> {
+                var ituExpanded by remember { mutableStateOf(false) }
+                val zones = remember { listOf("All") + (1..90).map { it.toString() } }
+                ExposedDropdownMenuBox(
+                    expanded = ituExpanded,
+                    onExpandedChange = { ituExpanded = it },
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    OutlinedTextField(
+                        value = if (selectedItuZone.isBlank()) "All" else if (selectedItuZone == "All") "All" else "Zone $selectedItuZone",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("ITU Zone") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ituExpanded) },
+                        singleLine = true,
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                        expanded = ituExpanded,
+                        onDismissRequest = { ituExpanded = false },
+                        modifier = Modifier
+                            .exposedDropdownSize(matchTextFieldWidth = true)
+                            .heightIn(max = (48 * 6).dp)
+                    ) {
+                        zones.forEach { zone ->
+                            DropdownMenuItem(
+                                text = { Text(if (zone == "All") "All" else "Zone $zone") },
+                                onClick = {
+                                    onItuZoneChange(zone)
+                                    ituExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { input ->
+                        val filtered = when (criterion) {
+                            QsoSearchCriterion.RST_SENT,
+                            QsoSearchCriterion.RST_RECEIVED,
+                            QsoSearchCriterion.RST_SENT_AND_RECEIVED -> filterRstSearchInput(input)
+                            QsoSearchCriterion.GRID_SQUARE -> filterGridSquareSearchInput(input)
+                            else -> input
+                        }
+                        onQueryChange(filtered)
+                    },
+                    modifier = Modifier.weight(1.3f),
+                    label = { Text("Search ${criterion.displayName}") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear")
+                            }
+                        }
+                    },
+                    keyboardOptions = when (criterion) {
+                        QsoSearchCriterion.FREQUENCY -> androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                        QsoSearchCriterion.RST_SENT,
+                        QsoSearchCriterion.RST_RECEIVED,
+                        QsoSearchCriterion.RST_SENT_AND_RECEIVED -> androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+                        QsoSearchCriterion.GRID_SQUARE,
+                        QsoSearchCriterion.CALLSIGN -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                        else -> androidx.compose.foundation.text.KeyboardOptions.Default
+                    },
+                    singleLine = true
                 )
             }
         }

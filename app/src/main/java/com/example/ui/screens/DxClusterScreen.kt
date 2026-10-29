@@ -76,6 +76,8 @@ fun EmbeddedDxClusterScreen(
     animationsEnabled: Boolean = true,
     onSpotClick: (DxSpot) -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     LaunchedEffect(operatorCallsign) {
         if (operatorCallsign.isNotBlank()) {
             viewModel.setOperatorCallsign(operatorCallsign)
@@ -128,9 +130,22 @@ fun EmbeddedDxClusterScreen(
             val baseCall = spot.dxCall?.let { CallsignHelper.extractBaseCallsign(it) } ?: ""
             val prefixInfo = if (baseCall.isNotEmpty()) com.example.network.getPrefixData(baseCall) else emptyMap()
 
-            val matchItu = if (filterItu != "All") prefixInfo["itu"] == filterItu else true
-            val matchCq = if (filterCq != "All") prefixInfo["cq"] == filterCq else true
-            val matchContinent = filterContinent == "All"
+            val spotItu = prefixInfo["itu"] ?: ""
+            val spotCq = prefixInfo["cq"] ?: ""
+            val spotCountry = spot.dxCountry?.takeIf { it.isNotBlank() } ?: prefixInfo["country"] ?: ""
+
+            val matchItu = if (filterItu != "All") {
+                spotItu.toIntOrNull() == filterItu.toIntOrNull()
+            } else true
+
+            val matchCq = if (filterCq != "All") {
+                spotCq.toIntOrNull() == filterCq.toIntOrNull()
+            } else true
+
+            val matchContinent = if (filterContinent != "All") {
+                val spotContinent = com.example.network.getContinentForEntity(spotCountry, spotCq, spotItu)
+                spotContinent.equals(filterContinent, ignoreCase = true)
+            } else true
             
             val matchBand = if (filterBand == "All") true else {
                 val f = spot.frequency ?: 0.0
@@ -139,7 +154,7 @@ fun EmbeddedDxClusterScreen(
                     "630m" -> f in 472.0..479.0
                     "160m" -> f in 1800.0..2000.0
                     "80m" -> f in 3500.0..4000.0
-                    "60m" -> f in 5330.0..5406.0
+                    "60m" -> f in 5250.0..5450.0
                     "40m" -> f in 7000.0..7300.0
                     "30m" -> f in 10100.0..10150.0
                     "20m" -> f in 14000.0..14350.0
@@ -147,6 +162,7 @@ fun EmbeddedDxClusterScreen(
                     "15m" -> f in 21000.0..21450.0
                     "12m" -> f in 24890.0..24990.0
                     "10m" -> f in 28000.0..29700.0
+                    "8m" -> f in 40660.0..40700.0
                     "6m" -> f in 50000.0..54000.0
                     "4m" -> f in 70000.0..70500.0
                     "2m" -> f in 144000.0..148000.0
@@ -164,13 +180,20 @@ fun EmbeddedDxClusterScreen(
                     "2.5mm" -> f in 122250000.0..123000000.0
                     "2mm" -> f in 134000000.0..141000000.0
                     "1mm" -> f in 241000000.0..250000000.0
+                    "submm" -> f in 275000000.0..1000000000.0
                     else -> true
                 }
             }
             
             val matchMode = if (filterMode == "All") true else {
-                val info = spot.info?.lowercase() ?: ""
-                info.contains(filterMode.lowercase())
+                val detected = com.example.util.ModeUtils.detectMode(spot.frequency, spot.info)
+                val infoText = spot.info?.lowercase(Locale.ROOT) ?: ""
+                when (filterMode) {
+                    "SSB" -> detected in listOf("SSB", "USB", "LSB") || infoText.contains("ssb") || infoText.contains("usb") || infoText.contains("lsb") || infoText.contains("phone")
+                    "CW" -> detected == "CW" || infoText.contains("cw")
+                    "DIGI" -> detected !in listOf("SSB", "USB", "LSB", "CW", "AM", "FM") || listOf("ft8", "ft4", "digi", "rtty", "psk", "js8").any { infoText.contains(it) }
+                    else -> infoText.contains(filterMode.lowercase(Locale.ROOT))
+                }
             }
 
             matchCountry && matchItu && matchCq && matchContinent && matchBand && matchMode
@@ -313,8 +336,13 @@ fun EmbeddedDxClusterScreen(
                     dxCall = dxCall,
                     frequency = freq,
                     info = info,
-                    onSuccess = { showAddDialog = false },
-                    onError = { /* show error toast or similar */ }
+                    onSuccess = { 
+                        showAddDialog = false
+                        android.widget.Toast.makeText(context, "Spot posted successfully!", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onError = { err ->
+                        android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_LONG).show()
+                    }
                 )
             },
             isLoading = isLoading
@@ -363,9 +391,9 @@ fun FilterDialog(
 
     val ituOptions = listOf("All") + (1..90).map { it.toString() }
     val cqOptions = listOf("All") + (1..40).map { it.toString() }
-    val continentOptions = listOf("All", "AF", "AN", "AS", "EU", "NA", "OC", "SA")
-    val bandOptions = listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm")
-    val modeOptions = listOf("All", "SSB", "CW", "PSK31", "BEACON", "SSTV", "RTTY", "FT8", "FT4")
+    val continentOptions = listOf("All", "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America")
+    val bandOptions = listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm", "submm")
+    val modeOptions = listOf("All", "SSB", "CW", "DIGI")
     val countryOptions = remember {
         val iso = java.util.Locale.getISOCountries().map { java.util.Locale.Builder().setRegion(it).build().displayCountry }.sorted()
         val extra = listOf("Asiatic Russia", "European Russia", "Canary Islands", "Fed. Rep. of Germany", "Taiwan", "Republic of Korea", "Bosnia-Herzegovina", "England", "Wales", "Scotland", "Northern Ireland", "Alaska", "Hawaii")
@@ -551,7 +579,7 @@ fun AddSpotDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = deCall,
-                    onValueChange = { deCall = CallsignHelper.filterCallsign(it, maxLength = 15) },
+                    onValueChange = { deCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
                     label = { Text("Your Callsign (DE)") },
                     singleLine = true,
                     isError = deCall.isNotEmpty() && !isValidCallsign(deCall),
@@ -559,7 +587,7 @@ fun AddSpotDialog(
                 )
                 OutlinedTextField(
                     value = dxCall,
-                    onValueChange = { dxCall = CallsignHelper.filterCallsign(it, maxLength = 15) },
+                    onValueChange = { dxCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
                     label = { Text("DX Callsign") },
                     singleLine = true,
                     isError = dxCall.isNotEmpty() && !isValidCallsign(dxCall),
@@ -664,11 +692,20 @@ fun DxSpotLogPage(
 
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+    val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") } }
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") } }
+
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
 
     var isLookupLoading by remember { mutableStateOf(false) }
     var hasQrzPage by remember { mutableStateOf(false) }
 
-    LaunchedEffect(qso.callsign, isQrzConnected) {
+    LaunchedEffect(qso.callsign, isQrzConnected, isOnline) {
         val call = qso.callsign.trim()
         hasQrzPage = false
         if (call.isNotBlank()) {
@@ -686,7 +723,7 @@ fun DxSpotLogPage(
                 qso = qso.copy(cqZone = prefix["cq"] ?: "")
             }
 
-            if (CallsignHelper.isValidCallsign(call)) {
+            if (isOnline && CallsignHelper.isValidCallsign(call)) {
                 isLookupLoading = true
                 try {
                     val response = viewModel.lookupCallsignDirect(call)
@@ -759,7 +796,7 @@ fun DxSpotLogPage(
             OutlinedTextField(
                 value = qso.callsign,
                 onValueChange = {
-                    val f = CallsignHelper.filterCallsign(it, maxLength = 15)
+                    val f = CallsignHelper.filterCallsign(it, maxLength = 30)
                     qso = qso.copy(callsign = f)
                 },
                 label = { Text("Callsign") },
@@ -795,7 +832,7 @@ fun DxSpotLogPage(
             if (callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)) {
                 Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
             }
-            if (hasQrzPage && qso.callsign.isNotBlank()) {
+            if (isOnline && hasQrzPage && qso.callsign.isNotBlank()) {
                 AssistChip(
                     onClick = { showQrzDialog = true },
                     label = { Text("QRZ.com") },
@@ -829,7 +866,7 @@ fun DxSpotLogPage(
                     onValueChange = { newValue ->
                         val filtered = newValue.filter { it.isDigit() || it == '.' }
                         if (filtered.count { it == '.' } <= 1) {
-                            if (filtered.matches(Regex("^\\d{0,6}(\\.\\d{0,3})?$"))) {
+                            if (filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
                                 val b = getBandFromFreq(filtered)
                                 val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), qso.comment)
                                 val newRst = com.example.util.ModeUtils.detectRst(detectedMode, qso.comment)
@@ -971,6 +1008,41 @@ fun DxSpotLogPage(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
+                    Text("Date & Time", style = MaterialTheme.typography.labelLarge)
+                    Text("Start", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        OutlinedButton(
+                            onClick = { showStartDatePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(dateFormat.format(java.util.Date(qso.startDate)))
+                        }
+
+                        OutlinedButton(
+                            onClick = { showStartTimePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(timeFormat.format(java.util.Date(qso.startDate)))
+                        }
+                    }
+
+                    Text("End", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        OutlinedButton(
+                            onClick = { showEndDatePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(dateFormat.format(java.util.Date(qso.endDate)))
+                        }
+
+                        OutlinedButton(
+                            onClick = { showEndTimePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(timeFormat.format(java.util.Date(qso.endDate)))
+                        }
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qso.ituZone,
@@ -1053,6 +1125,192 @@ fun DxSpotLogPage(
         com.example.ui.components.QrzWebViewDialog(
             callsign = qso.callsign,
             onDismiss = { showQrzDialog = false }
+        )
+    }
+
+    if (showStartDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.startDate)
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            tonalElevation = 0.dp,
+            colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = qso.startDate
+                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                        val minute = cal.get(java.util.Calendar.MINUTE)
+                        val second = cal.get(java.util.Calendar.SECOND)
+
+                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        newCal.timeInMillis = it
+                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        newCal.set(java.util.Calendar.MINUTE, minute)
+                        newCal.set(java.util.Calendar.SECOND, second)
+
+                        qso = qso.copy(startDate = newCal.timeInMillis)
+                    }
+                    showStartDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showStartTimePicker) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = qso.startDate
+
+        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+
+        AlertDialog(
+            onDismissRequest = { showStartTimePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            confirmButton = {
+                TextButton(onClick = {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    qso = qso.copy(startDate = cal.timeInMillis)
+                    showStartTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartTimePicker = false }) { Text("Cancel") }
+            },
+            title = { Text("Select Time (UTC)") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = hour,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("HH") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = minute,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("MM") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("SS") }
+                    )
+                }
+            }
+        )
+    }
+
+    if (showEndDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.endDate)
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            tonalElevation = 0.dp,
+            colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = qso.endDate
+                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                        val minute = cal.get(java.util.Calendar.MINUTE)
+                        val second = cal.get(java.util.Calendar.SECOND)
+
+                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        newCal.timeInMillis = it
+                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        newCal.set(java.util.Calendar.MINUTE, minute)
+                        newCal.set(java.util.Calendar.SECOND, second)
+
+                        qso = qso.copy(endDate = newCal.timeInMillis)
+                    }
+                    showEndDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showEndTimePicker) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = qso.endDate
+
+        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+
+        AlertDialog(
+            onDismissRequest = { showEndTimePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            confirmButton = {
+                TextButton(onClick = {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                    qso = qso.copy(endDate = cal.timeInMillis)
+                    showEndTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndTimePicker = false }) { Text("Cancel") }
+            },
+            title = { Text("Select Time (UTC)") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = hour,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("HH") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = minute,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("MM") }
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text("SS") }
+                    )
+                }
+            }
         )
     }
 }

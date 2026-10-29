@@ -202,20 +202,25 @@ object AdifHelper {
             
             if (map.isEmpty() || !map.containsKey("CALL") || !map.containsKey("FREQ") || map["CALL"]?.isBlank() == true || map["FREQ"]?.isBlank() == true) continue
             
-            val dateStr = map["QSO_DATE"] ?: ""
-            val timeOnStr = map["TIME_ON"] ?: "000000"
+            val rawDate = map["QSO_DATE"] ?: ""
+            val cleanDate = rawDate.filter { it.isDigit() }
+            val rawTimeOn = map["TIME_ON"] ?: "000000"
+            val cleanTimeOn = rawTimeOn.filter { it.isDigit() }.padEnd(6, '0').take(6)
             var startMillis = System.currentTimeMillis()
-            if (dateStr.isNotEmpty()) {
+            if (cleanDate.length >= 8) {
                 try {
-                    startMillis = dateFormat.parse("$dateStr $timeOnStr")?.time ?: startMillis
+                    startMillis = dateFormat.parse("${cleanDate.take(8)} $cleanTimeOn")?.time ?: startMillis
                 } catch (e: Exception) {}
             }
             
-            val timeOffStr = map["TIME_OFF"] ?: timeOnStr
+            val rawDateOff = map["QSO_DATE_OFF"]?.takeIf { it.isNotBlank() } ?: rawDate
+            val cleanDateOff = rawDateOff.filter { it.isDigit() }
+            val rawTimeOff = map["TIME_OFF"] ?: rawTimeOn
+            val cleanTimeOff = rawTimeOff.filter { it.isDigit() }.padEnd(6, '0').take(6)
             var endMillis = startMillis
-            if (dateStr.isNotEmpty()) {
+            if (cleanDateOff.length >= 8) {
                 try {
-                    endMillis = dateFormat.parse("$dateStr $timeOffStr")?.time ?: endMillis
+                    endMillis = dateFormat.parse("${cleanDateOff.take(8)} $cleanTimeOff")?.time ?: startMillis
                 } catch (e: Exception) {}
             }
             

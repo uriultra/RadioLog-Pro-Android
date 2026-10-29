@@ -79,7 +79,8 @@ class DxClusterViewModel : ViewModel() {
                     var autoRefreshJob: Job? = null
                     try {
                         socket = Socket()
-                        socket.connect(InetSocketAddress(node.host, node.port), 5000)
+                        socket.soTimeout = 2500
+                        socket.connect(InetSocketAddress(node.host, node.port), 2500)
                         activeSocket = socket
 
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
@@ -261,10 +262,12 @@ class DxClusterViewModel : ViewModel() {
             _isLoading.value = true
             try {
                 var success = false
+                val formattedFreq = String.format(Locale.US, "%.1f", frequency)
+                val comment = if (info.isBlank()) "CQ" else info.trim()
                 val writer = activeWriter
                 if (_isConnected.value && writer != null) {
                     try {
-                        val cmd = "DX $frequency ${dxCall.trim().uppercase()} $info\r\n"
+                        val cmd = "DX $formattedFreq ${dxCall.trim().uppercase()} $comment\r\n"
                         synchronized(writer) {
                             writer.print(cmd)
                             writer.flush()
@@ -280,7 +283,7 @@ class DxClusterViewModel : ViewModel() {
                         deCall = deCall,
                         dxCall = dxCall,
                         frequency = frequency,
-                        info = info
+                        info = comment
                     )
                 }
 

@@ -80,7 +80,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
                 } else if (_currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty()) {
                     val currentMode = sessionMode ?: settings.defaultMode
                     val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
-                        com.example.util.ModeType.DB -> "-15"
+                        com.example.util.ModeType.DB -> "00"
                         com.example.util.ModeType.RST -> "599"
                         com.example.util.ModeType.RS -> "59"
                     }
@@ -182,18 +182,23 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
             var pageExists = false
             var response: com.example.network.QrzResponse? = null
 
-            if (isQrzConnected) {
-                response = repository.lookupCallsign(clean, settings.qrzUsername, settings.qrzPassword)
-                if (response != null && !response.callsign.isNullOrBlank()) {
-                    pageExists = true
-                    repository.markQrzPageExists(clean, true)
+            val isOnline = com.example.util.NetworkMonitor.isOnline.value
+            if (isOnline) {
+                if (isQrzConnected) {
+                    response = repository.lookupCallsign(clean, settings.qrzUsername, settings.qrzPassword)
+                    if (response != null && !response.callsign.isNullOrBlank()) {
+                        pageExists = true
+                        repository.markQrzPageExists(clean, true)
+                    } else {
+                        pageExists = repository.checkHasQrzPage(clean)
+                    }
                 } else {
+                    response = repository.lookupCallsign(clean, "", "")
                     pageExists = repository.checkHasQrzPage(clean)
                 }
             } else {
-                // When not connected to QRZ.com API, perform local & HamDB lookups
                 response = repository.lookupCallsign(clean, "", "")
-                pageExists = repository.checkHasQrzPage(clean)
+                pageExists = false
             }
             
             // Check if the current callsign still matches what we looked up.
@@ -460,7 +465,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
         val currentMode = sessionMode ?: savedMode
         
         val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
-            com.example.util.ModeType.DB -> "-15"
+            com.example.util.ModeType.DB -> "00"
             com.example.util.ModeType.RST -> "599"
             com.example.util.ModeType.RS -> "59"
         }

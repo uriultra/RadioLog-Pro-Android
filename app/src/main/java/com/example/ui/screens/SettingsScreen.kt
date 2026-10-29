@@ -187,238 +187,218 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = currentPage != SettingsPage.MAIN) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val isTablet = configuration.smallestScreenWidthDp >= 600 || configuration.screenWidthDp >= 840
+    val isSplitView = isTablet && isLandscape
+
+    androidx.compose.runtime.LaunchedEffect(isSplitView) {
+        if (isSplitView && currentPage == SettingsPage.MAIN) {
+            currentPage = SettingsPage.PERSONAL
+        }
+    }
+
+    BackHandler(enabled = !isSplitView && currentPage != SettingsPage.MAIN) {
         currentPage = SettingsPage.MAIN
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { 
-                    Text(
-                        text = when (currentPage) {
-                            SettingsPage.MAIN -> "Settings"
-                            
-                            SettingsPage.PERSONAL -> "Personal Information"
-                            SettingsPage.LOGS -> "Log Profiles"
-                            SettingsPage.QRZ -> "QRZ.com Integration"
-                            SettingsPage.DISPLAY -> "Display and Style"
-                            SettingsPage.ABOUT -> "About"
-                            SettingsPage.PREMIUM -> "Premium Subscription"
-                        },
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    ) 
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (currentPage == SettingsPage.MAIN) {
-                            onNavigateBack()
-                        } else {
-                            currentPage = SettingsPage.MAIN
+    @Composable
+    fun SettingsLeftMenuList(isSplitViewMode: Boolean) {
+        val menuContent = @Composable {
+            ListItem(
+                headlineContent = { Text("Premium Subscription") },
+                supportingContent = { Text(if (settings?.isPremium == true) "Manage your subscription" else "Upgrade to Premium for exclusive features") },
+                leadingContent = { Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.PREMIUM },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.PREMIUM) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = { Text("Personal Information") },
+                supportingContent = { Text("Change your callsign, name, and grid square") },
+                leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.PERSONAL },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.PERSONAL) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Display and Style")
+                        if (settings?.isPremium != true) {
+                            Icon(
+                                Icons.Default.Lock,
+                                contentDescription = "Locked",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                supportingContent = { Text(if (settings?.isPremium == true) "App theme and colors" else "App theme and colors (Premium Feature)") },
+                leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    if (settings?.isPremium != true) {
+                        showPremiumDialogForFeature = "Display and Style Settings"
+                    } else {
+                        currentPage = SettingsPage.DISPLAY
+                    }
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.DISPLAY) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        
+            ListItem(
+                headlineContent = { Text("Save Current Session") },
+                supportingContent = { Text("Remember frequency, band and mode for next QSOs") },
+                leadingContent = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = {
+                    Switch(
+                        checked = settings?.saveCurrentSession ?: true,
+                        onCheckedChange = { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = it)) }
+                    )
+                },
+                modifier = Modifier.clickable { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = !(settings?.saveCurrentSession ?: true))) },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = { Text("Log Profiles") },
+                supportingContent = { Text("Manage and switch between logs") },
+                leadingContent = { Icon(Icons.Default.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.LOGS },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.LOGS) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("QRZ.com Integration")
+                        if (settings?.isPremium != true) {
+                            Icon(
+                                Icons.Default.Lock,
+                                contentDescription = "Locked",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                },
+                supportingContent = { Text(if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)") },
+                leadingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    if (settings?.isPremium != true) {
+                        showPremiumDialogForFeature = "QRZ.com Integration"
+                    } else {
+                        currentPage = SettingsPage.QRZ
+                    }
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.QRZ) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = { Text("Contact Support") },
+                supportingContent = { Text("Get help or report an issue") },
+                leadingContent = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    val supportEmailAddress = "radiologpro.support@gmail.com"
+                    val callsignText = currentProfile?.callsign?.takeIf { it.isNotBlank() } ?: "N/A"
+                    val subjectText = "[RadioLog Pro Support] Inquiry"
+                    val bodyText = buildString {
+                        appendLine("[Please write your message here]")
+                        appendLine()
+                        appendLine("----------------------------------------")
+                        appendLine("Diagnostic Metadata:")
+                        appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
+                        appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+                        appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                        appendLine("Callsign: $callsignText")
+                        append("----------------------------------------")
+                    }
+                    val uriString = "mailto:" + Uri.encode(supportEmailAddress) +
+                        "?subject=" + Uri.encode(subjectText) +
+                        "&body=" + Uri.encode(bodyText)
+                    val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse(uriString)
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmailAddress))
+                        putExtra(Intent.EXTRA_SUBJECT, subjectText)
+                        putExtra(Intent.EXTRA_TEXT, bodyText)
+                    }
+                    try {
+                        context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
+                    } catch (_: Exception) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "No email client found. Please write to $supportEmailAddress",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            
+            ListItem(
+                headlineContent = { Text("About RadioLog Pro") },
+                supportingContent = { Text("Version and legal information") },
+                leadingContent = { Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.ABOUT },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.ABOUT) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                 )
             )
         }
-    ) { padding ->
-        val focusManager = LocalFocusManager.current
-        Box(modifier = Modifier.padding(padding).fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { focusManager.clearFocus() }, contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 840.dp)
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-                    .imePadding(),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-            AnimatedContent(
-                targetState = currentPage,
-                transitionSpec = {
-                    if (settings?.animationsEnabled == false) {
-                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                    } else if (targetState != SettingsPage.MAIN && initialState == SettingsPage.MAIN) {
-                        (slideInHorizontally(animationSpec = tween(300)) { width -> width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> -width } + fadeOut(animationSpec = tween(300)))
-                    } else {
-                        (slideInHorizontally(animationSpec = tween(300)) { width -> -width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> width } + fadeOut(animationSpec = tween(300)))
-                    }
-                },
-                label = "settings_page_anim"
-            ) { page ->
-                when (page) {
-                SettingsPage.MAIN -> {
-                    Column {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                ListItem(
-                                    headlineContent = { Text("Premium Subscription") },
-                                    supportingContent = { Text(if (settings?.isPremium == true) "Manage your subscription" else "Upgrade to Premium for exclusive features") },
-                                    leadingContent = { Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable { currentPage = SettingsPage.PREMIUM },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                
-                                ListItem(
-                                    headlineContent = { Text("Personal Information") },
-                                    supportingContent = { Text("Change your callsign, name, and grid square") },
-                                    leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable { currentPage = SettingsPage.PERSONAL },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                
-                                ListItem(
-                                    headlineContent = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("Display and Style")
-                                            if (settings?.isPremium != true) {
-                                                Icon(
-                                                    Icons.Default.Lock,
-                                                    contentDescription = "Locked",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    supportingContent = { Text(if (settings?.isPremium == true) "App theme and colors" else "App theme and colors (Premium Feature)") },
-                                    leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable {
-                                        if (settings?.isPremium != true) {
-                                            showPremiumDialogForFeature = "Display and Style Settings"
-                                        } else {
-                                            currentPage = SettingsPage.DISPLAY
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            
-                                ListItem(
-                                    headlineContent = { Text("Save Current Session") },
-                                    supportingContent = { Text("Remember frequency, band and mode for next QSOs") },
-                                    leadingContent = { Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = {
-                                        Switch(
-                                            checked = settings?.saveCurrentSession ?: true,
-                                            onCheckedChange = { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = it)) }
-                                        )
-                                    },
-                                    modifier = Modifier.clickable { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = !(settings?.saveCurrentSession ?: true))) },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                
-                                ListItem(
-                                    headlineContent = { Text("Log Profiles") },
-                                    supportingContent = { Text("Manage and switch between logs") },
-                                    leadingContent = { Icon(Icons.Default.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable { currentPage = SettingsPage.LOGS },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                
-                                ListItem(
-                                    headlineContent = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("QRZ.com Integration")
-                                            if (settings?.isPremium != true) {
-                                                Icon(
-                                                    Icons.Default.Lock,
-                                                    contentDescription = "Locked",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    supportingContent = { Text(if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)") },
-                                    leadingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable {
-                                        if (settings?.isPremium != true) {
-                                            showPremiumDialogForFeature = "QRZ.com Integration"
-                                        } else {
-                                            currentPage = SettingsPage.QRZ
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                
-                                ListItem(
-                                    headlineContent = { Text("Contact Support") },
-                                    supportingContent = { Text("Get help or report an issue") },
-                                    leadingContent = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable {
-                                        val supportEmailAddress = "radiologpro.support@gmail.com"
-                                        val callsignText = currentProfile?.callsign?.takeIf { it.isNotBlank() } ?: "N/A"
-                                        val subjectText = "[RadioLog Pro Support] Inquiry"
-                                        val bodyText = buildString {
-                                            appendLine("[Please write your message here]")
-                                            appendLine()
-                                            appendLine("----------------------------------------")
-                                            appendLine("Diagnostic Metadata:")
-                                            appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
-                                            appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
-                                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-                                            appendLine("Callsign: $callsignText")
-                                            append("----------------------------------------")
-                                        }
-                                        val uriString = "mailto:" + Uri.encode(supportEmailAddress) +
-                                            "?subject=" + Uri.encode(subjectText) +
-                                            "&body=" + Uri.encode(bodyText)
-                                        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                            data = Uri.parse(uriString)
-                                            putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmailAddress))
-                                            putExtra(Intent.EXTRA_SUBJECT, subjectText)
-                                            putExtra(Intent.EXTRA_TEXT, bodyText)
-                                        }
-                                        try {
-                                            context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
-                                        } catch (_: Exception) {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                "No email client found. Please write to $supportEmailAddress",
-                                                android.widget.Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                                HorizontalDivider()
-                                ListItem(
-                                    headlineContent = { Text("About RadioLog Pro") },
-                                    supportingContent = { Text("Version and legal information") },
-                                    leadingContent = { Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                                    modifier = Modifier.clickable { currentPage = SettingsPage.ABOUT },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                                )
-                            }
-                        }
-                        
-                        Spacer(modifier = Modifier.height(24.dp))
+
+        if (isSplitViewMode) {
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                menuContent()
+            }
+        } else {
+            Column {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        menuContent()
                     }
                 }
-                
-                SettingsPage.PERSONAL -> {
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    @Composable
+    fun RenderSettingsPageContent(page: SettingsPage) {
+        when (page) {
+            SettingsPage.MAIN -> {
+                SettingsLeftMenuList(isSplitViewMode = false)
+            }
+            SettingsPage.PERSONAL -> {
                     currentProfile?.let { profile ->
                         ProfileEditor(
                             profile = profile,
@@ -426,7 +406,7 @@ fun SettingsScreen(
                             isQrzConnected = isQrzConnected,
                             onSave = { updated -> 
                                 viewModel.updateProfile(updated) 
-                                currentPage = SettingsPage.MAIN
+                                if (!isSplitView) currentPage = SettingsPage.MAIN
                             }
                         )
                     }
@@ -1168,7 +1148,7 @@ fun SettingsScreen(
                                         OutlinedTextField(
                                             value = logbookSyncCallsignInput,
                                             onValueChange = { 
-                                                logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 15)
+                                                logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 30)
                                                 logbookError = null
                                             },
                                             label = { Text("Logbook Callsign") },
@@ -1513,14 +1493,14 @@ fun SettingsScreen(
                                                 .fillMaxWidth()
                                                 .height(48.dp)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .pointerInput(Unit) {
+                                                .pointerInput(currentSat, currentBri) {
                                                     detectTapGestures { offset ->
                                                         val progress = (offset.x / size.width).coerceIn(0f, 1f)
                                                         val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
                                                         viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
                                                     }
                                                 }
-                                                .pointerInput(Unit) {
+                                                .pointerInput(currentSat, currentBri) {
                                                     detectDragGestures { change, _ ->
                                                         val progress = (change.position.x / size.width).coerceIn(0f, 1f)
                                                         val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
@@ -1556,14 +1536,14 @@ fun SettingsScreen(
                                                 .fillMaxWidth()
                                                 .height(48.dp)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .pointerInput(Unit) {
+                                                .pointerInput(currentHue, currentSat) {
                                                     detectTapGestures { offset ->
                                                         val progress = (offset.x / size.width).coerceIn(0f, 1f)
                                                         val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
                                                         viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
                                                     }
                                                 }
-                                                .pointerInput(Unit) {
+                                                .pointerInput(currentHue, currentSat) {
                                                     detectDragGestures { change, _ ->
                                                         val progress = (change.position.x / size.width).coerceIn(0f, 1f)
                                                         val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
@@ -1892,11 +1872,129 @@ fun SettingsScreen(
                             )
                         }
                     }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { 
+                    Text(
+                        text = if (isSplitView) "Settings" else when (currentPage) {
+                            SettingsPage.MAIN -> "Settings"
+                            SettingsPage.PERSONAL -> "Personal Information"
+                            SettingsPage.LOGS -> "Log Profiles"
+                            SettingsPage.QRZ -> "QRZ.com Integration"
+                            SettingsPage.DISPLAY -> "Display and Style"
+                            SettingsPage.ABOUT -> "About"
+                            SettingsPage.PREMIUM -> "Premium Subscription"
+                        },
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    ) 
+                },
+                navigationIcon = {
+                    IconButton(onClick = {
+                        if (isSplitView || currentPage == SettingsPage.MAIN) {
+                            onNavigateBack()
+                        } else {
+                            currentPage = SettingsPage.MAIN
+                        }
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { padding ->
+        val focusManager = LocalFocusManager.current
+        if (isSplitView) {
+            Row(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Card(
+                    modifier = Modifier
+                        .width(320.dp)
+                        .fillMaxHeight(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        SettingsLeftMenuList(isSplitViewMode = true)
+                    }
+                }
+
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                            .imePadding(),
+                        verticalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        RenderSettingsPageContent(currentPage)
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { focusManager.clearFocus() },
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 840.dp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp)
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = currentPage,
+                        transitionSpec = {
+                            if (settings?.animationsEnabled == false) {
+                                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            } else if (targetState != SettingsPage.MAIN && initialState == SettingsPage.MAIN) {
+                                (slideInHorizontally(animationSpec = tween(300)) { width -> width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> -width } + fadeOut(animationSpec = tween(300)))
+                            } else {
+                                (slideInHorizontally(animationSpec = tween(300)) { width -> -width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> width } + fadeOut(animationSpec = tween(300)))
+                            }
+                        },
+                        label = "settings_page_anim"
+                    ) { page ->
+                        RenderSettingsPageContent(page)
+                    }
                 }
             }
         }
-        }
-        
+    }
+
         if (showNewProfileDialog) {
             val scope = rememberCoroutineScope()
             val context = LocalContext.current
@@ -1956,7 +2054,7 @@ fun SettingsScreen(
                             )
                             OutlinedTextField(
                                 value = newCallsign, 
-                                onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 15) }, 
+                                onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30) }, 
                                 label = { Text("Callsign") }, 
                                 singleLine = true,
                                 isError = newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
@@ -2119,7 +2217,6 @@ fun SettingsScreen(
         )
     }
 }
-}
 
 @Composable
 fun ProfileEditor(
@@ -2176,7 +2273,7 @@ fun ProfileEditor(
         )
         OutlinedTextField(
             value = callsign,
-            onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 15) },
+            onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
             label = { Text("Callsign") },
             singleLine = true,
             isError = callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign),
