@@ -51,7 +51,8 @@ object DxClusterService {
         val liveMatch = liveSpotRegex.find(trimmed)
         if (liveMatch != null) {
             val deCall = liveMatch.groupValues[1].removeSuffix("-@")
-            val freq = liveMatch.groupValues[2].toDoubleOrNull() ?: return null
+            val rawFreq = liveMatch.groupValues[2]
+            val freq = rawFreq.toDoubleOrNull() ?: return null
             val dxCall = liveMatch.groupValues[3].removeSuffix("-@")
             val info = liveMatch.groupValues[4].trim()
             val rawTime = liveMatch.groupValues[5]
@@ -64,6 +65,7 @@ object DxClusterService {
                 deCall = deCall,
                 dxCall = dxCall,
                 frequency = freq,
+                rawFrequency = rawFreq,
                 time = formattedTime,
                 info = info,
                 dxCountry = country
@@ -72,7 +74,8 @@ object DxClusterService {
 
         val shDxMatch = shDxSpotRegex.find(trimmed)
         if (shDxMatch != null) {
-            val freq = shDxMatch.groupValues[1].toDoubleOrNull() ?: return null
+            val rawFreq = shDxMatch.groupValues[1]
+            val freq = rawFreq.toDoubleOrNull() ?: return null
             val dxCall = shDxMatch.groupValues[2].removeSuffix("-@")
             val rawTime = shDxMatch.groupValues[3]
             val info = shDxMatch.groupValues[4].trim()
@@ -86,6 +89,7 @@ object DxClusterService {
                 deCall = deCall,
                 dxCall = dxCall,
                 frequency = freq,
+                rawFrequency = rawFreq,
                 time = formattedTime,
                 info = info,
                 dxCountry = country

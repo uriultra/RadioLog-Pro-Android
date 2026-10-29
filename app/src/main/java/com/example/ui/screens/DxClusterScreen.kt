@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.network.DxSpot
+import com.example.network.formattedFrequency
 import com.example.ui.DxClusterViewModel
 import com.example.util.CallsignHelper
 import java.text.SimpleDateFormat
@@ -520,7 +521,7 @@ fun DxSpotItem(spot: DxSpot, onClick: () -> Unit = {}) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = String.format(Locale.US, "%.2f", spot.frequency ?: 0.0).trimEnd('0').trimEnd('.'),
+                    text = spot.formattedFrequency,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -651,7 +652,7 @@ fun DxSpotLogPage(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val cleanDxCall = spot.dxCall?.removeSuffix("-@") ?: ""
-    val freqStr = spot.frequency?.toString() ?: ""
+    val freqStr = spot.formattedFrequency
     val band = remember(freqStr) { getBandFromFreq(freqStr) }
 
     val initialMode = remember(spot.frequency, spot.info) {
