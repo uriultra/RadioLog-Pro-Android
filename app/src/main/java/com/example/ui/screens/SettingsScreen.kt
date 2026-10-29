@@ -188,9 +188,14 @@ fun SettingsScreen(
     }
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val isTablet = configuration.smallestScreenWidthDp >= 600 || configuration.screenWidthDp >= 840
-    val isSplitView = isTablet && isLandscape
+    val widthDp = configuration.screenWidthDp
+    val heightDp = configuration.screenHeightDp
+    val minDimension = minOf(widthDp, heightDp)
+    val maxDimension = maxOf(widthDp, heightDp)
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || widthDp > heightDp
+    val isFoldableLargeScreen = minDimension >= 500 && (maxDimension < 1000 || (maxDimension.toFloat() / minDimension.toFloat()) <= 1.45f)
+    val isTablet = configuration.smallestScreenWidthDp >= 600 || widthDp >= 840 || isFoldableLargeScreen
+    val isSplitView = isFoldableLargeScreen || (isTablet && isLandscape)
 
     androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
         if (currentPage == SettingsPage.PREMIUM || isSplitView) {

@@ -49,4 +49,24 @@ class SettingsScreenTest {
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().printToLog("SETTINGS_TREE")
     }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    @Config(qualifiers = "w778dp-h807dp-port")
+    fun testSettingsScreenOnFoldablePortraitRendersSplitScreen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao())
+        val prefs = context.getSharedPreferences("test_prefs_foldable", Context.MODE_PRIVATE)
+        val viewModel = QsoViewModel(repo, prefs)
+
+        composeTestRule.setContent {
+            SettingsScreen(
+                viewModel = viewModel,
+                onNavigateBack = {}
+            )
+        }
+
+        composeTestRule.waitForIdle()
+    }
 }

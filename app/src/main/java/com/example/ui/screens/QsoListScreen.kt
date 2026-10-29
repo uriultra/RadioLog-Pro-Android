@@ -187,7 +187,7 @@ fun QsoListScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val minDimension = minOf(maxWidth, maxHeight)
         val maxDimension = maxOf(maxWidth, maxHeight)
-        val isFoldableLargeScreen = minDimension >= 540.dp && (maxDimension < 1000.dp || (maxDimension.value / minDimension.value) <= 1.45f)
+        val isFoldableLargeScreen = minDimension >= 500.dp && (maxDimension < 1000.dp || (maxDimension.value / minDimension.value) <= 1.45f)
         val isTablet = maxWidth >= 600.dp || isFoldableLargeScreen
         val isLandscape = maxWidth > maxHeight
         val isSplitScreen = isFoldableLargeScreen || (isTablet && isLandscape)
