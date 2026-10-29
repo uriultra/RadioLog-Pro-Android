@@ -50,6 +50,14 @@ class DxClusterViewModel : ViewModel() {
         startTelnetSession()
     }
 
+    private fun getEffectiveCallsign(): String {
+        return if (com.example.util.CallsignHelper.isValidCallsign(operatorCallsign) && !operatorCallsign.equals("N0CALL", ignoreCase = true)) {
+            operatorCallsign
+        } else {
+            "N0CALL-${(10..99).random()}"
+        }
+    }
+
     fun setOperatorCallsign(callsign: String) {
         val clean = callsign.trim().uppercase()
         if (clean.isNotBlank() && clean != operatorCallsign && com.example.util.CallsignHelper.isValidCallsign(clean)) {
@@ -67,6 +75,15 @@ class DxClusterViewModel : ViewModel() {
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
+                if (!com.example.util.NetworkMonitor.isOnline.value) {
+                    _isLoading.value = false
+                    _isConnected.value = false
+                    _connectionStatus.value = "There is a problem with the connection. Please try again later."
+                    _error.value = "There is a problem with the connection. Please try again later."
+                    delay(5000)
+                    continue
+                }
+
                 var connected = false
                 _isLoading.value = _spots.value.isEmpty()
                 _isConnected.value = false
@@ -79,8 +96,7 @@ class DxClusterViewModel : ViewModel() {
                     var autoRefreshJob: Job? = null
                     try {
                         socket = Socket()
-                        socket.soTimeout = 2500
-                        socket.connect(InetSocketAddress(node.host, node.port), 2500)
+                        socket.connect(InetSocketAddress(node.host, node.port), 3000)
                         activeSocket = socket
 
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
@@ -90,7 +106,7 @@ class DxClusterViewModel : ViewModel() {
                         // Handshake - wait for login prompt
                         val promptBuffer = StringBuilder()
                         val startLogin = System.currentTimeMillis()
-                        while (isActive && System.currentTimeMillis() - startLogin < 2500) {
+                        while (isActive && System.currentTimeMillis() - startLogin < 3000) {
                             if (reader.ready()) {
                                 val ch = reader.read()
                                 if (ch == -1) break
@@ -100,14 +116,15 @@ class DxClusterViewModel : ViewModel() {
                                     break
                                 }
                             } else {
-                                delay(80)
+                                delay(50)
                             }
                         }
 
                         // Send callsign
-                        writer.print("$operatorCallsign\r\n")
+                        val loginCall = getEffectiveCallsign()
+                        writer.print("$loginCall\r\n")
                         writer.flush()
-                        delay(1000)
+                        delay(600)
 
                         // Request initial history
                         writer.print("SH/DX 60\r\n")
@@ -117,11 +134,15 @@ class DxClusterViewModel : ViewModel() {
                         _isConnected.value = true
                         _connectionStatus.value = "Telnet: ${node.name} (Live)"
                         _isLoading.value = false
+                        _error.value = null
 
-                        // Automatic periodic refresh to supplement real-time stream every 5 seconds
+                        // Generous idle timeout; catch SocketTimeoutException so idle doesn't disconnect
+                        socket.soTimeout = 30000
+
+                        // Automatic periodic refresh to supplement real-time stream every 10 seconds
                         autoRefreshJob = launch {
                             while (isActive) {
-                                delay(5000)
+                                delay(10000)
                                 try {
                                     val currentWriter = activeWriter
                                     if (currentWriter != null && _isConnected.value) {
@@ -138,10 +159,15 @@ class DxClusterViewModel : ViewModel() {
 
                         // Read incoming spots continuously
                         while (isActive) {
-                            val line = reader.readLine() ?: break
-                            val spot = DxClusterService.parseSpotLine(line)
-                            if (spot != null) {
-                                addSpot(spot)
+                            try {
+                                val line = reader.readLine() ?: break
+                                val spot = DxClusterService.parseSpotLine(line)
+                                if (spot != null) {
+                                    addSpot(spot)
+                                }
+                            } catch (e: java.net.SocketTimeoutException) {
+                                // Idle timeout reached while listening; keep streaming
+                                continue
                             }
                         }
                     } catch (e: Exception) {
@@ -160,21 +186,21 @@ class DxClusterViewModel : ViewModel() {
                     }
                 }
 
-                _isLoading.value = _spots.value.isEmpty()
+                _isLoading.value = false
                 _isConnected.value = false
                 if (!connected) {
-                    if (!com.example.util.NetworkMonitor.isOnline.value) {
-                        _connectionStatus.value = "There is a problem with the connection. Please try again later."
+                    _connectionStatus.value = "There is a problem with the connection. Please try again later."
+                    if (_spots.value.isEmpty()) {
                         _error.value = "There is a problem with the connection. Please try again later."
-                    } else {
-                        _connectionStatus.value = "Telnet Disconnected"
+                    }
+                    if (isActive) {
+                        delay(10000)
                     }
                 } else {
                     _connectionStatus.value = "Connection lost. Reconnecting..."
-                }
-
-                if (isActive) {
-                    delay(2500)
+                    if (isActive) {
+                        delay(3000)
+                    }
                 }
             }
         }
@@ -216,21 +242,22 @@ class DxClusterViewModel : ViewModel() {
             } catch (e: Exception) {
                 Log.w("DxClusterViewModel", "Periodic 5s refresh write error: ${e.message}")
             }
-        } else {
-            refreshSpots()
         }
     }
 
     fun refreshSpots() {
+        if (!com.example.util.NetworkMonitor.isOnline.value) {
+            _error.value = "There is a problem with the connection. Please try again later."
+            _isLoading.value = false
+            return
+        }
+        if (!_isConnected.value && streamJob?.isActive != true) {
+            startTelnetSession()
+        }
         viewModelScope.launch {
-            _isLoading.value = true
+            _isLoading.value = _spots.value.isEmpty()
             _error.value = null
             try {
-                if (!com.example.util.NetworkMonitor.isOnline.value) {
-                    _error.value = "There is a problem with the connection. Please try again later."
-                    _isLoading.value = false
-                    return@launch
-                }
                 val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign)
                 if (fetched.isNotEmpty()) {
                     val combined = (fetched + _spots.value).distinctBy {
@@ -239,11 +266,14 @@ class DxClusterViewModel : ViewModel() {
                         "${cleanDx}_${freqRounded}"
                     }.take(200)
                     _spots.value = combined
-                } else if (_spots.value.isEmpty()) {
+                    _error.value = null
+                } else if (_spots.value.isEmpty() && !_isConnected.value) {
                     _error.value = "There is a problem with the connection. Please try again later."
                 }
             } catch (e: Exception) {
-                _error.value = "There is a problem with the connection. Please try again later."
+                if (_spots.value.isEmpty() && !_isConnected.value) {
+                    _error.value = "There is a problem with the connection. Please try again later."
+                }
             } finally {
                 _isLoading.value = false
             }

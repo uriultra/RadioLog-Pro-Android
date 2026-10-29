@@ -23,9 +23,9 @@ object DxClusterService {
 
     // Premier global amateur radio Telnet DX Cluster servers
     val DEFAULT_NODES = listOf(
-        TelnetClusterNode("dxc.nc7j.com", 7373, "NC7J AR-Cluster"),
-        TelnetClusterNode("dxc.k1ttt.net", 7373, "K1TTT AR-Cluster"),
-        TelnetClusterNode("ve7cc.net", 23, "VE7CC CC-Cluster")
+        TelnetClusterNode("dx.k3lr.com", 23, "K3LR AR-Cluster"),
+        TelnetClusterNode("w3lpl.net", 23, "W3LPL DX Cluster"),
+        TelnetClusterNode("sk3w.se", 8000, "SK3W DX Cluster")
     )
 
     private val idCounter = AtomicLong(System.currentTimeMillis())
@@ -124,15 +124,19 @@ object DxClusterService {
      * parses the response lines into DxSpot models, and disconnects.
      */
     suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL"): List<DxSpot> = withContext(Dispatchers.IO) {
-        val cleanCall = if (CallsignHelper.isValidCallsign(callsign)) callsign.trim().uppercase() else "N0CALL"
+        val cleanCall = if (CallsignHelper.isValidCallsign(callsign) && !callsign.equals("N0CALL", ignoreCase = true)) {
+            callsign.trim().uppercase()
+        } else {
+            "N0CALL-${(10..99).random()}"
+        }
         val spots = mutableListOf<DxSpot>()
 
         for (node in DEFAULT_NODES) {
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.soTimeout = 2500
-                socket.connect(InetSocketAddress(node.host, node.port), 2500)
+                socket.soTimeout = 4000
+                socket.connect(InetSocketAddress(node.host, node.port), 3000)
 
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
@@ -140,7 +144,7 @@ object DxClusterService {
                 // Read banner until login prompt
                 val promptBuffer = StringBuilder()
                 val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 2500) {
+                while (System.currentTimeMillis() - startTime < 3000) {
                     if (reader.ready()) {
                         val ch = reader.read()
                         if (ch == -1) break
@@ -150,21 +154,21 @@ object DxClusterService {
                             break
                         }
                     } else {
-                        Thread.sleep(80)
+                        Thread.sleep(50)
                     }
                 }
 
                 // Send login callsign
                 writer.print("$cleanCall\r\n")
                 writer.flush()
-                Thread.sleep(1000)
+                Thread.sleep(600)
 
                 // Query past spots
                 writer.print("SH/DX $limit\r\n")
                 writer.flush()
 
                 val readStart = System.currentTimeMillis()
-                while (System.currentTimeMillis() - readStart < 3000) {
+                while (System.currentTimeMillis() - readStart < 3500) {
                     while (reader.ready()) {
                         val line = reader.readLine() ?: break
                         val spot = parseSpotLine(line)
@@ -172,7 +176,7 @@ object DxClusterService {
                             spots.add(spot)
                         }
                     }
-                    Thread.sleep(100)
+                    Thread.sleep(80)
                 }
 
                 try {
@@ -212,8 +216,8 @@ object DxClusterService {
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.soTimeout = 2500
-                socket.connect(InetSocketAddress(node.host, node.port), 2500)
+                socket.soTimeout = 4000
+                socket.connect(InetSocketAddress(node.host, node.port), 3000)
 
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
@@ -221,7 +225,7 @@ object DxClusterService {
                 // Login handshake
                 val promptBuffer = StringBuilder()
                 val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 2500) {
+                while (System.currentTimeMillis() - startTime < 3000) {
                     if (reader.ready()) {
                         val ch = reader.read()
                         if (ch == -1) break
@@ -231,13 +235,13 @@ object DxClusterService {
                             break
                         }
                     } else {
-                        Thread.sleep(80)
+                        Thread.sleep(50)
                     }
                 }
 
                 writer.print("$cleanDe\r\n")
                 writer.flush()
-                Thread.sleep(1000)
+                Thread.sleep(600)
 
                 // Send spot
                 val formattedFreq = String.format(java.util.Locale.US, "%.1f", frequency)
@@ -245,7 +249,7 @@ object DxClusterService {
                 val cmd = "DX $formattedFreq $cleanDx $comment\r\n"
                 writer.print(cmd)
                 writer.flush()
-                Thread.sleep(1200)
+                Thread.sleep(800)
 
                 try {
                     writer.print("QUIT\r\n")

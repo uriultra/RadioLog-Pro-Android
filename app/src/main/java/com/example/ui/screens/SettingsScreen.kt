@@ -1872,6 +1872,7 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
         }
     }
 
@@ -2206,7 +2207,6 @@ fun SettingsScreen(
                 }
             )
         }
-    }
 
     activeWebPopup?.let { popup ->
         com.example.ui.components.WebViewPopupDialog(

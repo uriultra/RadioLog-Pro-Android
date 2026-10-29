@@ -47,9 +47,11 @@ object NetworkMonitor {
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                _isOnline.value = hasInternet && isValidated
+                val active = cm.activeNetwork
+                if (active == null || active == network) {
+                    val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    _isOnline.value = hasInternet
+                }
             }
         }
 
