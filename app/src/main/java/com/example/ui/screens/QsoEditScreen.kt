@@ -267,54 +267,6 @@ fun QsoEditForm(
                         if (callsignTouched && !isCallsignFocused && currentQso.callsign.isNotBlank() && !isValidCallsign(currentQso.callsign)) {
                             Text("Invalid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
                         }
-                        val showQrz = isOnline && hasQrzPage && currentQso.callsign.isNotBlank()
-                        val showPrev = matchingPreviousQsos.isNotEmpty()
-                        if (showQrz || showPrev) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                if (showQrz) {
-                                    AssistChip(
-                                        onClick = { showQrzDialog = true },
-                                        label = { Text("QRZ.com") },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Default.Language,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        colors = AssistChipDefaults.assistChipColors(
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                                    )
-                                }
-                                if (showPrev) {
-                                    AssistChip(
-                                        onClick = { showPreviousQsosDialog = true },
-                                        label = { Text("${matchingPreviousQsos.size} previous QSO${if (matchingPreviousQsos.size == 1) "" else "s"}") },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Default.Info,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        colors = AssistChipDefaults.assistChipColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                                            labelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                        ),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
-                                    )
-                                }
-                            }
-                        }
                     }
                     
                     val isInvalidFreq = currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isBlank()
@@ -343,6 +295,55 @@ fun QsoEditForm(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                val showQrz = isOnline && hasQrzPage && currentQso.callsign.isNotBlank()
+                val showPrev = matchingPreviousQsos.isNotEmpty()
+                if (showQrz || showPrev) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                    ) {
+                        if (showQrz) {
+                            AssistChip(
+                                onClick = { showQrzDialog = true },
+                                label = { Text("QRZ.com", maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            )
+                        }
+                        if (showPrev) {
+                            AssistChip(
+                                onClick = { showPreviousQsosDialog = true },
+                                label = { Text("${matchingPreviousQsos.size} previous QSO${if (matchingPreviousQsos.size == 1) "" else "s"}", maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                             )
                         }
                     }
@@ -907,7 +908,7 @@ fun QsoEditScreen(qsoId: Int,
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding).imePadding().fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+        Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
             Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                 QsoEditForm(
                     viewModel = viewModel,
@@ -1259,8 +1260,8 @@ fun ViewOnlyQsoDetailsDialog(
                     item {
                         DetailItemRow("Callsign", qso.callsign)
                         if (qso.operatorName.isNotBlank()) DetailItemRow("Name", qso.operatorName)
-                        DetailItemRow("Start Date & Time", "${dateFormat.format(Date(qso.startDate))} ${timeFormat.format(Date(qso.startDate))} UTC")
-                        DetailItemRow("End Date & Time", "${dateFormat.format(Date(qso.endDate))} ${timeFormat.format(Date(qso.endDate))} UTC")
+                        DetailItemRow("Start Date & Time", "${dateFormat.format(Date(qso.startDate))} ${timeFormat.format(Date(qso.startDate))} UTC", stacked = true)
+                        DetailItemRow("End Date & Time", "${dateFormat.format(Date(qso.endDate))} ${timeFormat.format(Date(qso.endDate))} UTC", stacked = true)
                         if (qso.frequency.isNotBlank()) DetailItemRow("Frequency", "${qso.frequency} kHz")
                         if (qso.band.isNotBlank()) DetailItemRow("Band", qso.band)
                         if (qso.mode.isNotBlank()) DetailItemRow("Mode", qso.mode)
@@ -1285,22 +1286,41 @@ fun ViewOnlyQsoDetailsDialog(
 }
 
 @Composable
-private fun DetailItemRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+private fun DetailItemRow(label: String, value: String, stacked: Boolean = false) {
+    if (stacked) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

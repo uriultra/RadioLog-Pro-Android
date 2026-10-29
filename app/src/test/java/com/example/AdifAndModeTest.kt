@@ -99,4 +99,13 @@ class AdifAndModeTest {
         val filtered = com.example.ui.screens.filterGridSquareSearchInput(rawInput)
         assertEquals("KM72jb99", filtered)
     }
+
+    @Test
+    fun testSearchCriteriaExcludesOperatorName() {
+        val criteriaNames = com.example.ui.screens.QsoSearchCriterion.values().map { it.name }
+        assertFalse("Operator Name should be removed from search criteria", criteriaNames.contains("OPERATOR_NAME"))
+        assertTrue(criteriaNames.contains("BAND"))
+        assertTrue(criteriaNames.contains("MODE"))
+        assertTrue(criteriaNames.contains("CALLSIGN"))
+    }
 }
