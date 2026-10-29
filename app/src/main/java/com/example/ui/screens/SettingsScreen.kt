@@ -1949,7 +1949,7 @@ fun SettingsScreen(
             ) {
                 Card(
                     modifier = Modifier
-                        .weight(1f)
+                        .width(320.dp)
                         .fillMaxHeight(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
