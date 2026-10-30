@@ -97,4 +97,40 @@ object CallsignHelper {
         // Fallback to the longest part
         return filtered.maxByOrNull { it.length } ?: parts[0]
     }
+
+    /**
+     * Checks if two callsigns share the same base callsign (e.g., 4X4HQ and DL/4X4HQ/P).
+     */
+    fun matchesBaseCallsign(callsign1: String, callsign2: String): Boolean {
+        val clean1 = callsign1.trim().uppercase()
+        val clean2 = callsign2.trim().uppercase()
+        if (clean1.isBlank() || clean2.isBlank()) return false
+        if (clean1 == clean2) return true
+
+        val base1 = extractBaseCallsign(clean1).uppercase()
+        val base2 = extractBaseCallsign(clean2).uppercase()
+
+        if (base1.isNotBlank() && base2.isNotBlank() && base1 == base2) return true
+        if (base1.isNotBlank() && clean2.split('/').any { it.trim().uppercase() == base1 }) return true
+        if (base2.isNotBlank() && clean1.split('/').any { it.trim().uppercase() == base2 }) return true
+
+        return false
+    }
+
+    /**
+     * Finds all QSOs matching the base callsign of the specified callsign, sorted newest first.
+     */
+    fun findMatchingPreviousQsos(
+        callsign: String,
+        allQsos: List<com.example.data.Qso>,
+        excludeId: Int = 0
+    ): List<com.example.data.Qso> {
+        val cleanCall = callsign.trim().uppercase()
+        if (cleanCall.isBlank()) return emptyList()
+
+        return allQsos.filter { q ->
+            if (excludeId != 0 && q.id == excludeId) return@filter false
+            matchesBaseCallsign(cleanCall, q.callsign)
+        }.sortedByDescending { it.startDate }
+    }
 }

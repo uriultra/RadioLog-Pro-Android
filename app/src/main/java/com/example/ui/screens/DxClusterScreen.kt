@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -754,6 +755,13 @@ fun DxSpotLogPage(
     var isCallsignFocused by remember { mutableStateOf(false) }
     var callsignTouched by remember { mutableStateOf(false) }
     var showQrzDialog by remember { mutableStateOf(false) }
+    var showPreviousQsosDialog by remember { mutableStateOf(false) }
+    var selectedPreviousQso by remember { mutableStateOf<Qso?>(null) }
+
+    val allQsos by viewModel.qsos.collectAsStateWithLifecycle()
+    val matchingPreviousQsos = remember(qso.callsign, allQsos) {
+        CallsignHelper.findMatchingPreviousQsos(qso.callsign, allQsos)
+    }
 
     val isModeValid = com.example.util.ModeUtils.isValidMode(qso.mode)
     val isValidRstSent = com.example.util.ModeUtils.isValidRstForMode(qso.rstSent, qso.mode)
@@ -833,25 +841,53 @@ fun DxSpotLogPage(
             if (callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)) {
                 Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
             }
-            if (isOnline && hasQrzPage && qso.callsign.isNotBlank()) {
-                AssistChip(
-                    onClick = { showQrzDialog = true },
-                    label = { Text("QRZ.com") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+            val showQrz = isOnline && hasQrzPage && qso.callsign.isNotBlank()
+            val showPrev = matchingPreviousQsos.isNotEmpty()
+            if (showQrz || showPrev) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                ) {
+                    if (showQrz) {
+                        AssistChip(
+                            onClick = { showQrzDialog = true },
+                            label = { Text("QRZ.com", maxLines = 1) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                         )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                    }
+                    if (showPrev) {
+                        AssistChip(
+                            onClick = { showPreviousQsosDialog = true },
+                            label = { Text("${matchingPreviousQsos.size} previous QSO${if (matchingPreviousQsos.size == 1) "" else "s"}", maxLines = 1) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                        )
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -1312,6 +1348,29 @@ fun DxSpotLogPage(
                     )
                 }
             }
+        )
+    }
+
+    if (showPreviousQsosDialog && matchingPreviousQsos.isNotEmpty()) {
+        val trimmedCall = CallsignHelper.extractBaseCallsign(qso.callsign).uppercase()
+        PreviousQsosDialog(
+            callsign = trimmedCall,
+            previousQsos = matchingPreviousQsos,
+            dateFormat = dateFormat,
+            timeFormat = timeFormat,
+            onDismiss = { showPreviousQsosDialog = false },
+            onSelectQso = { q ->
+                selectedPreviousQso = q
+            }
+        )
+    }
+
+    if (selectedPreviousQso != null) {
+        ViewOnlyQsoDetailsDialog(
+            qso = selectedPreviousQso!!,
+            dateFormat = dateFormat,
+            timeFormat = timeFormat,
+            onDismiss = { selectedPreviousQso = null }
         )
     }
 }

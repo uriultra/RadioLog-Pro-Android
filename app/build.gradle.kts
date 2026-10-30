@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.qrolog.xbk1mz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 224
-    versionName = "1.0.120"
+    versionCode = 225
+    versionName = "1.0.121"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

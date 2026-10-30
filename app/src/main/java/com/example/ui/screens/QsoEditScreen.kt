@@ -140,22 +140,7 @@ fun QsoEditForm(
     val allQsos by viewModel.qsos.collectAsStateWithLifecycle()
 
     val matchingPreviousQsos = remember(currentQso.callsign, allQsos, currentQso.id) {
-        val cleanCall = currentQso.callsign.trim().uppercase()
-        if (cleanCall.isBlank()) {
-            emptyList()
-        } else {
-            val baseCall = CallsignHelper.extractBaseCallsign(cleanCall).uppercase()
-            allQsos.filter { q ->
-                if (currentQso.id != 0 && q.id == currentQso.id) return@filter false
-                val qCall = q.callsign.trim().uppercase()
-                if (qCall.isBlank()) return@filter false
-                val qBase = CallsignHelper.extractBaseCallsign(qCall).uppercase()
-                qCall == cleanCall ||
-                (baseCall.isNotBlank() && qBase == baseCall) ||
-                (baseCall.isNotBlank() && qCall.split('/').any { it == baseCall }) ||
-                (qBase.isNotBlank() && cleanCall.split('/').any { it == qBase })
-            }.sortedByDescending { it.startDate }
-        }
+        CallsignHelper.findMatchingPreviousQsos(currentQso.callsign, allQsos, currentQso.id)
     }
 
     var showMore by remember { mutableStateOf(false) }
@@ -828,8 +813,9 @@ fun QsoEditForm(
     }
 
     if (showPreviousQsosDialog && matchingPreviousQsos.isNotEmpty()) {
+        val trimmedCall = CallsignHelper.extractBaseCallsign(currentQso.callsign).uppercase()
         PreviousQsosDialog(
-            callsign = currentQso.callsign,
+            callsign = trimmedCall,
             previousQsos = matchingPreviousQsos,
             dateFormat = dateFormat,
             timeFormat = timeFormat,
@@ -1162,11 +1148,12 @@ fun PreviousQsosDialog(
     onDismiss: () -> Unit,
     onSelectQso: (Qso) -> Unit
 ) {
+    val trimmedCall = remember(callsign) { CallsignHelper.extractBaseCallsign(callsign).uppercase() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Previous QSOs with $callsign (${previousQsos.size})",
+                text = "Previous QSOs with $trimmedCall (${previousQsos.size})",
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
             )
         },
@@ -1199,8 +1186,9 @@ fun PreviousQsosDialog(
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                                 )
+                                val callSuffix = if (qso.callsign.isNotBlank() && qso.callsign.trim().uppercase() != trimmedCall) " (${qso.callsign.trim().uppercase()})" else ""
                                 Text(
-                                    text = "${qso.band} ${qso.mode}",
+                                    text = "${qso.band} ${qso.mode}$callSuffix",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
