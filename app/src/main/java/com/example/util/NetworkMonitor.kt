@@ -15,6 +15,10 @@ object NetworkMonitor {
 
     private var isInitialized = false
 
+    fun setOnlineForTesting(online: Boolean) {
+        _isOnline.value = online
+    }
+
     fun init(context: Context) {
         if (isInitialized) return
         isInitialized = true

@@ -94,9 +94,45 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
         }
     }
 
+    var isNameManuallyEntered: Boolean = false
+        private set
+    var isGridManuallyEntered: Boolean = false
+        private set
+    var isCallsignChangedByUser: Boolean = false
+        private set
+
     fun setCurrentQso(qso: Qso) {
         autoUpdateTime = false
+        isCallsignChangedByUser = false
+        isNameManuallyEntered = qso.operatorName.isNotBlank()
+        isGridManuallyEntered = qso.gridSquare.isNotBlank()
         _currentQso.value = qso
+    }
+
+    fun setOperatorNameManually(name: String) {
+        isNameManuallyEntered = true
+        updateCurrentQso(operatorName = name)
+    }
+
+    fun setGridSquareManually(grid: String) {
+        isGridManuallyEntered = true
+        updateCurrentQso(gridSquare = grid)
+    }
+
+    fun onCallsignInputChanged(newCallsign: String) {
+        isCallsignChangedByUser = true
+        isNameManuallyEntered = false
+        isGridManuallyEntered = false
+        _hasQrzPage.value = false
+        updateCurrentQso(
+            callsign = newCallsign,
+            country = "",
+            dxcc = "",
+            ituZone = "",
+            cqZone = "",
+            operatorName = "",
+            gridSquare = ""
+        )
     }
     
     fun updateCurrentQso(
@@ -205,15 +241,35 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
             // If the user cleared the form or started typing a new callsign, we abort updating.
             if (_currentQso.value.callsign.trim().uppercase() == clean) {
                 _hasQrzPage.value = pageExists
-                if (response != null) {
-                    val currentCountry = currentQso.value.country
+
+                // If editing an existing QSO and the callsign was NOT changed by user,
+                // do not change any fields (operatorName, gridSquare, etc.) on page load (even if QRZ API is on).
+                val isExistingQsoOnLoad = _currentQso.value.id != 0 && !isCallsignChangedByUser
+
+                if (!isExistingQsoOnLoad && response != null) {
+                    val currentCountry = _currentQso.value.country
+                    val currentName = _currentQso.value.operatorName
+                    val currentGrid = _currentQso.value.gridSquare
+
+                    val finalName = if (isNameManuallyEntered) {
+                        currentName
+                    } else {
+                        response.name?.takeIf { it.isNotBlank() } ?: currentName
+                    }
+
+                    val finalGrid = if (isGridManuallyEntered) {
+                        currentGrid
+                    } else {
+                        response.grid?.takeIf { it.isNotBlank() }?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: currentGrid
+                    }
+
                     updateCurrentQso(
-                        operatorName = response.name?.takeIf { it.isNotBlank() } ?: "",
+                        operatorName = finalName,
                         country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
-                        dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: "",
-                        ituZone = response.itu?.takeIf { it.isNotBlank() } ?: "",
-                        cqZone = response.cq?.takeIf { it.isNotBlank() } ?: "",
-                        gridSquare = response.grid?.takeIf { it.isNotBlank() }?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: ""
+                        dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: _currentQso.value.dxcc,
+                        ituZone = response.itu?.takeIf { it.isNotBlank() } ?: _currentQso.value.ituZone,
+                        cqZone = response.cq?.takeIf { it.isNotBlank() } ?: _currentQso.value.cqZone,
+                        gridSquare = finalGrid
                     )
                 }
             }
@@ -457,6 +513,9 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
 
     fun resetCurrentQso() {
         autoUpdateTime = true
+        isCallsignChangedByUser = false
+        isNameManuallyEntered = false
+        isGridManuallyEntered = false
         _hasQrzPage.value = false
         val settings = appSettings.value ?: AppSettings()
         

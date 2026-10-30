@@ -231,7 +231,7 @@ fun QsoEditForm(
                             onValueChange = { 
                                 val f = com.example.util.CallsignHelper.filterCallsign(it, maxLength = 30)
                                 if (f != currentQso.callsign) {
-                                    viewModel.updateCurrentQso(callsign = f, country = "", dxcc = "", ituZone = "", cqZone = "", operatorName = "", gridSquare = "")
+                                    viewModel.onCallsignInputChanged(f)
                                 }
                             },
                             label = { Text("Callsign") },
@@ -436,7 +436,7 @@ fun QsoEditForm(
 
         OutlinedTextField(
             value = currentQso.operatorName,
-            onValueChange = { viewModel.updateCurrentQso(operatorName = it) },
+            onValueChange = { viewModel.setOperatorNameManually(it) },
             label = { Text("Operator Name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -533,7 +533,7 @@ fun QsoEditForm(
                 }
                 OutlinedTextField(
                     value = currentQso.gridSquare,
-                    onValueChange = { viewModel.updateCurrentQso(gridSquare = com.example.util.LocationHelper.filterGridSquare(it)) },
+                    onValueChange = { viewModel.setGridSquareManually(com.example.util.LocationHelper.filterGridSquare(it)) },
                     label = { Text("Grid Square") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
