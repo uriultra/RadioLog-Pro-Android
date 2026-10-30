@@ -130,7 +130,6 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
             dxcc = "",
             ituZone = "",
             cqZone = "",
-            operatorName = "",
             gridSquare = ""
         )
     }
@@ -251,10 +250,13 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
                     val currentName = _currentQso.value.operatorName
                     val currentGrid = _currentQso.value.gridSquare
 
+                    val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
                     val finalName = if (isNameManuallyEntered) {
                         currentName
+                    } else if (isQrzConnected && !response.name.isNullOrBlank()) {
+                        response.name!!
                     } else {
-                        response.name?.takeIf { it.isNotBlank() } ?: currentName
+                        currentName
                     }
 
                     val finalGrid = if (isGridManuallyEntered) {

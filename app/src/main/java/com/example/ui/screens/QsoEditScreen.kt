@@ -154,7 +154,6 @@ fun QsoEditForm(
             viewModel.lookupCallsign(currentQso.callsign)
         } else {
             viewModel.updateCurrentQso(
-                operatorName = "",
                 country = "",
                 dxcc = "",
                 ituZone = "",

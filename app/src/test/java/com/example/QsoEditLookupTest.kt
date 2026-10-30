@@ -139,4 +139,54 @@ class QsoEditLookupTest {
         // Grid square must not be overwritten
         assertEquals("FN31", current.gridSquare)
     }
+
+    @Test
+    fun testCallsignEditWhenQrzNotConnectedDoesNotResetName() = runBlocking {
+        val (viewModel, _) = createViewModel()
+
+        val existingQso = Qso(
+            id = 10,
+            callsign = "W1AW",
+            operatorName = "Hiram Percy Maxim",
+            gridSquare = "FN31pr"
+        )
+        viewModel.setCurrentQso(existingQso)
+
+        // User edits the callsign when QRZ is not connected
+        viewModel.onCallsignInputChanged("4X4HQ")
+
+        // Name must not be reset on typing/changing callsign
+        assertEquals("Hiram Percy Maxim", viewModel.currentQso.value.operatorName)
+
+        // Lookup finishes (QRZ not connected)
+        viewModel.lookupCallsign("4X4HQ")
+        testDispatcher.scheduler.advanceTimeBy(500)
+        testDispatcher.scheduler.runCurrent()
+
+        // Name must still not be reset!
+        assertEquals("Hiram Percy Maxim", viewModel.currentQso.value.operatorName)
+    }
+
+    @Test
+    fun testCallsignClearedDoesNotResetName() = runBlocking {
+        val (viewModel, _) = createViewModel()
+
+        viewModel.resetCurrentQso()
+        viewModel.setOperatorNameManually("My Operator")
+        assertEquals("My Operator", viewModel.currentQso.value.operatorName)
+
+        // User temporarily clears the callsign field while editing
+        viewModel.onCallsignInputChanged("")
+        assertEquals("My Operator", viewModel.currentQso.value.operatorName)
+
+        // User types another callsign
+        viewModel.onCallsignInputChanged("DL/4X4HQ")
+        assertEquals("My Operator", viewModel.currentQso.value.operatorName)
+
+        viewModel.lookupCallsign("DL/4X4HQ")
+        testDispatcher.scheduler.advanceTimeBy(500)
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals("My Operator", viewModel.currentQso.value.operatorName)
+    }
 }
