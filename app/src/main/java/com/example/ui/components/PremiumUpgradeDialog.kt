@@ -44,8 +44,6 @@ fun PremiumUpgradeDialog(
         BillingManager(context, coroutineScope, onPurchaseSuccess = onUpgradeSuccess)
     }
 
-    val hasQueriedPurchases by billingManager.hasQueriedPurchases.collectAsState()
-
     LaunchedEffect(Unit) {
         val hasSub = billingManager.checkPurchasesAsync()
         if (hasSub == true) {
@@ -67,19 +65,6 @@ fun PremiumUpgradeDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        if (!hasQueriedPurchases) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.padding(24.dp)
-            ) {
-                Box(modifier = Modifier.padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            return@Dialog
-        }
-
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -133,14 +118,6 @@ fun PremiumUpgradeContent(
     val coroutineScope = rememberCoroutineScope()
     val monthlyPrice by billingManager.monthlyPrice.collectAsState()
     val yearlyPrice by billingManager.yearlyPrice.collectAsState()
-
-    LaunchedEffect(billingManager) {
-        val hasSub = billingManager.checkPurchasesAsync()
-        if (hasSub == true) {
-            PremiumToastHelper.showPreviousPurchasesFound(context)
-            onUpgradeSuccess()
-        }
-    }
 
     Column(
         modifier = Modifier

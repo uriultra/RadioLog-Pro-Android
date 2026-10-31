@@ -18,7 +18,7 @@ class RadioLogApp : Application() {
 
         if (!isRobolectric) {
             try {
-                Purchases.logLevel = LogLevel.WARN
+                Purchases.logLevel = LogLevel.DEBUG
                 Purchases.configure(
                     PurchasesConfiguration.Builder(this, REVENUECAT_API_KEY)
                         .build()

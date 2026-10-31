@@ -5,16 +5,16 @@ import android.content.Context
 import android.util.Log
 import com.example.RadioLogApp
 import com.revenuecat.purchases.*
-import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 class BillingManager(
     private val context: Context,
@@ -37,15 +37,13 @@ class BillingManager(
     private val _yearlyPrice = MutableStateFlow("$24.90")
     val yearlyPrice: StateFlow<String> = _yearlyPrice.asStateFlow()
 
-    private val _hasQueriedPurchases = MutableStateFlow(false)
+    private val _hasQueriedPurchases = MutableStateFlow(true)
     val hasQueriedPurchases: StateFlow<Boolean> = _hasQueriedPurchases.asStateFlow()
 
     private val _isBillingClientReady = MutableStateFlow(false)
     val isBillingClientReady: StateFlow<Boolean> = _isBillingClientReady.asStateFlow()
 
-    private val customerInfoListener = UpdatedCustomerInfoListener { customerInfo ->
-        handleCustomerInfo(customerInfo)
-    }
+    private var cachedOfferings: Offerings? = null
 
     companion object {
         const val PRODUCT_ID = "premium_version1"
@@ -58,18 +56,15 @@ class BillingManager(
         ensureConfigured()
         if (Purchases.isConfigured) {
             _isBillingClientReady.value = true
-            Purchases.sharedInstance.updatedCustomerInfoListener = customerInfoListener
             fetchOfferings()
             queryPurchases()
-        } else {
-            _hasQueriedPurchases.value = true
         }
     }
 
     private fun ensureConfigured() {
         if (!Purchases.isConfigured) {
             try {
-                Purchases.logLevel = LogLevel.WARN
+                Purchases.logLevel = LogLevel.DEBUG
                 Purchases.configure(
                     PurchasesConfiguration.Builder(context.applicationContext, RadioLogApp.REVENUECAT_API_KEY)
                         .build()
@@ -87,6 +82,7 @@ class BillingManager(
                 Log.w("BillingManager", "Failed to fetch offerings: ${error.message}")
             },
             onSuccess = { offerings ->
+                cachedOfferings = offerings
                 val current = offerings.current
                 val monthlyPkg = current?.monthly ?: current?.availablePackages?.find {
                     it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
@@ -107,6 +103,7 @@ class BillingManager(
             return
         }
         Purchases.sharedInstance.getCustomerInfoWith(
+            fetchPolicy = CacheFetchPolicy.CACHED_OR_FETCHED,
             onError = { error ->
                 Log.w("BillingManager", "Error querying customer info: ${error.message}")
                 _hasQueriedPurchases.value = true
@@ -118,28 +115,39 @@ class BillingManager(
         )
     }
 
-    suspend fun checkPurchasesAsync(): Boolean? = suspendCoroutine { continuation ->
+    suspend fun checkPurchasesAsync(): Boolean? {
         if (!Purchases.isConfigured) {
             ensureConfigured()
         }
         if (!Purchases.isConfigured) {
-            continuation.resume(null)
-            return@suspendCoroutine
+            return null
         }
 
-        Purchases.sharedInstance.getCustomerInfoWith(
-            onError = { error ->
-                Log.w("BillingManager", "checkPurchasesAsync error: ${error.message}")
-                _hasQueriedPurchases.value = true
-                continuation.resume(null)
-            },
-            onSuccess = { customerInfo ->
-                _hasQueriedPurchases.value = true
-                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
-                handleCustomerInfo(customerInfo)
-                continuation.resume(hasActive)
+        return withTimeoutOrNull(5000L) {
+            suspendCancellableCoroutine { continuation ->
+                var isCompleted = false
+                Purchases.sharedInstance.getCustomerInfoWith(
+                    fetchPolicy = CacheFetchPolicy.CACHED_OR_FETCHED,
+                    onError = { error ->
+                        Log.w("BillingManager", "checkPurchasesAsync error: ${error.message}")
+                        _hasQueriedPurchases.value = true
+                        if (!isCompleted && continuation.isActive) {
+                            isCompleted = true
+                            continuation.resume(null)
+                        }
+                    },
+                    onSuccess = { customerInfo ->
+                        _hasQueriedPurchases.value = true
+                        val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                        handleCustomerInfo(customerInfo)
+                        if (!isCompleted && continuation.isActive) {
+                            isCompleted = true
+                            continuation.resume(hasActive)
+                        }
+                    }
+                )
             }
-        )
+        }
     }
 
     fun launchBillingFlow(activity: Activity, basePlanId: String) {
@@ -148,27 +156,21 @@ class BillingManager(
             return
         }
 
-        Purchases.sharedInstance.getOfferingsWith(
-            onError = { error ->
-                Log.e("BillingManager", "Failed to fetch offerings during purchase: ${error.message}")
-            },
-            onSuccess = { offerings ->
-                val current = offerings.current
-                val packageToBuy = if (basePlanId == PLAN_YEARLY) {
-                    current?.annual ?: current?.availablePackages?.find {
-                        it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
-                    }
-                } else {
-                    current?.monthly ?: current?.availablePackages?.find {
-                        it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
-                    }
-                } ?: current?.availablePackages?.firstOrNull()
-
-                if (packageToBuy == null) {
-                    Log.e("BillingManager", "No package found for basePlanId $basePlanId")
-                    return@getOfferingsWith
+        val launchWithOfferings = { offerings: Offerings ->
+            val current = offerings.current
+            val packageToBuy = if (basePlanId == PLAN_YEARLY) {
+                current?.annual ?: current?.availablePackages?.find {
+                    it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
                 }
+            } else {
+                current?.monthly ?: current?.availablePackages?.find {
+                    it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
+                }
+            } ?: current?.availablePackages?.firstOrNull()
 
+            if (packageToBuy == null) {
+                Log.e("BillingManager", "No package found for basePlanId $basePlanId")
+            } else {
                 Purchases.sharedInstance.purchaseWith(
                     PurchaseParams.Builder(activity, packageToBuy).build(),
                     onError = { error, userCancelled ->
@@ -190,6 +192,21 @@ class BillingManager(
                         }
                     }
                 )
+            }
+        }
+
+        cachedOfferings?.let {
+            launchWithOfferings(it)
+            return
+        }
+
+        Purchases.sharedInstance.getOfferingsWith(
+            onError = { error ->
+                Log.e("BillingManager", "Failed to fetch offerings during purchase: ${error.message}")
+            },
+            onSuccess = { offerings ->
+                cachedOfferings = offerings
+                launchWithOfferings(offerings)
             }
         )
     }
