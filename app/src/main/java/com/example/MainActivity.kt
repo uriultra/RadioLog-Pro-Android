@@ -71,6 +71,19 @@ class MainActivity : ComponentActivity() {
     val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs)
     val viewModel = ViewModelProvider(this, viewModelFactory)[QsoViewModel::class.java]
 
+    if (com.revenuecat.purchases.Purchases.isConfigured) {
+        com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
+            com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
+                val isPremium = customerInfo.entitlements[RadioLogApp.ENTITLEMENT_PREMIUM]?.isActive == true
+                if (isPremium) {
+                    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this)
+                    viewModel.unlockAllPremiumFeatures()
+                } else {
+                    viewModel.pauseSubscription()
+                }
+            }
+    }
+
     setContent {
       val settings by viewModel.appSettings.collectAsStateWithLifecycle()
       val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()

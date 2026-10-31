@@ -131,6 +131,8 @@ fun PremiumUpgradeContent(
     var selectedPlanIsYearly by remember { mutableStateOf(true) }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val monthlyPrice by billingManager.monthlyPrice.collectAsState()
+    val yearlyPrice by billingManager.yearlyPrice.collectAsState()
 
     LaunchedEffect(billingManager) {
         val hasSub = billingManager.checkPurchasesAsync()
@@ -306,7 +308,7 @@ fun PremiumUpgradeContent(
             // Monthly Card
             PlanCard(
                 title = "Monthly",
-                price = "$3.00",
+                price = monthlyPrice.ifBlank { "$3.00" },
                 subtitle = "Billed monthly",
                 badgeText = null,
                 isSelected = !selectedPlanIsYearly,
@@ -320,7 +322,7 @@ fun PremiumUpgradeContent(
             // Yearly Card
             PlanCard(
                 title = "Yearly",
-                price = "$24.90",
+                price = yearlyPrice.ifBlank { "$24.90" },
                 subtitle = "Billed annually",
                 badgeText = "SAVE ~30%",
                 isSelected = selectedPlanIsYearly,
@@ -368,12 +370,34 @@ fun PremiumUpgradeContent(
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
-            val buttonText = if (selectedPlanIsYearly) "Subscribe for $24.90/yr" else "Subscribe for $3.00/mo"
+            val buttonText = if (selectedPlanIsYearly) "Subscribe for ${yearlyPrice.ifBlank { "$24.90" }}/yr" else "Subscribe for ${monthlyPrice.ifBlank { "$3.00" }}/mo"
             Text(
                 text = buttonText,
                 style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+        }
+
+        if (showDismissButtons) {
+            TextButton(
+                onClick = {
+                    billingManager.restorePurchases { hasSub ->
+                        if (hasSub) {
+                            PremiumToastHelper.showPreviousPurchasesFound(context)
+                            onUpgradeSuccess()
+                        } else {
+                            android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Text(
+                    text = "Restore Purchases",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
         if (showDismissButtons && onDismissRequest != null) {

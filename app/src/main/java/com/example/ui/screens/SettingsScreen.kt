@@ -169,20 +169,24 @@ fun SettingsScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
 
-        val job = coroutineScope.launch {
-            billingManager.purchases.collect { purchases ->
-                val activePurchase = purchases.find { it.purchaseState == com.android.billingclient.api.Purchase.PurchaseState.PURCHASED }
-                if (activePurchase != null) {
-                    isAutoRenewing = activePurchase.isAutoRenewing
-                    purchaseTime = activePurchase.purchaseTime
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-                    viewModel.unlockAllPremiumFeatures()
+        val job1 = coroutineScope.launch {
+            billingManager.isAutoRenewing.collect { renewing ->
+                if (renewing != null) {
+                    isAutoRenewing = renewing
+                }
+            }
+        }
+        val job2 = coroutineScope.launch {
+            billingManager.expirationDate.collect { exp ->
+                if (exp != null) {
+                    purchaseTime = exp
                 }
             }
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            job.cancel()
+            job1.cancel()
+            job2.cancel()
             billingManager.endConnection()
         }
     }
@@ -1881,12 +1885,13 @@ fun SettingsScreen(
                                     OutlinedButton(
                                         onClick = {
                                             coroutineScope.launch {
-                                                val hasSub = billingManager.checkPurchasesAsync()
-                                                if (hasSub == true) {
-                                                    com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
-                                                    viewModel.unlockAllPremiumFeatures()
-                                                } else {
-                                                    android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
+                                                billingManager.restorePurchases { hasSub ->
+                                                    if (hasSub) {
+                                                        com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                                                        viewModel.unlockAllPremiumFeatures()
+                                                    } else {
+                                                        android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             }
                                         },

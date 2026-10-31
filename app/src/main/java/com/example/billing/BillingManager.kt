@@ -3,7 +3,9 @@ package com.example.billing
 import android.app.Activity
 import android.content.Context
 import android.util.Log
-import com.android.billingclient.api.*
+import com.example.RadioLogApp
+import com.revenuecat.purchases.*
+import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,252 +20,224 @@ class BillingManager(
     private val context: Context,
     private val coroutineScope: CoroutineScope,
     private val onPurchaseSuccess: () -> Unit
-) : PurchasesUpdatedListener {
+) {
 
-    private val billingClient = BillingClient.newBuilder(context)
-        .setListener(this)
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
-        .build()
+    private val _isSubscriptionActive = MutableStateFlow(false)
+    val isSubscriptionActive: StateFlow<Boolean> = _isSubscriptionActive.asStateFlow()
 
-    private val _products = MutableStateFlow<List<ProductDetails>>(emptyList())
-    val products: StateFlow<List<ProductDetails>> = _products.asStateFlow()
+    private val _isAutoRenewing = MutableStateFlow<Boolean?>(null)
+    val isAutoRenewing: StateFlow<Boolean?> = _isAutoRenewing.asStateFlow()
 
-    private val _purchases = MutableStateFlow<List<Purchase>>(emptyList())
-    val purchases: StateFlow<List<Purchase>> = _purchases.asStateFlow()
-    
+    private val _expirationDate = MutableStateFlow<Long?>(null)
+    val expirationDate: StateFlow<Long?> = _expirationDate.asStateFlow()
+
+    private val _monthlyPrice = MutableStateFlow("$3.00")
+    val monthlyPrice: StateFlow<String> = _monthlyPrice.asStateFlow()
+
+    private val _yearlyPrice = MutableStateFlow("$24.90")
+    val yearlyPrice: StateFlow<String> = _yearlyPrice.asStateFlow()
+
     private val _hasQueriedPurchases = MutableStateFlow(false)
     val hasQueriedPurchases: StateFlow<Boolean> = _hasQueriedPurchases.asStateFlow()
 
     private val _isBillingClientReady = MutableStateFlow(false)
     val isBillingClientReady: StateFlow<Boolean> = _isBillingClientReady.asStateFlow()
 
+    private val customerInfoListener = UpdatedCustomerInfoListener { customerInfo ->
+        handleCustomerInfo(customerInfo)
+    }
+
     companion object {
         const val PRODUCT_ID = "premium_version1"
         const val PLAN_MONTHLY = "monthly-plan"
         const val PLAN_YEARLY = "yearly-plan"
+        const val ENTITLEMENT_ID = "premium"
     }
 
     init {
-        startConnection()
+        ensureConfigured()
+        if (Purchases.isConfigured) {
+            _isBillingClientReady.value = true
+            Purchases.sharedInstance.updatedCustomerInfoListener = customerInfoListener
+            fetchOfferings()
+            queryPurchases()
+        } else {
+            _hasQueriedPurchases.value = true
+        }
     }
 
-    private fun startConnection() {
-        billingClient.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(billingResult: BillingResult) {
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    Log.d("BillingManager", "Billing client ready")
-                    _isBillingClientReady.value = true
-                    queryProductDetails()
-                    queryPurchases()
-                } else {
-                    Log.e("BillingManager", "Billing setup failed: ${billingResult.debugMessage}")
-                    _hasQueriedPurchases.value = true
-                }
-            }
-
-            override fun onBillingServiceDisconnected() {
-                Log.d("BillingManager", "Billing client disconnected")
-                _isBillingClientReady.value = false
-                _hasQueriedPurchases.value = true
-            }
-        })
-    }
-
-    private fun queryProductDetails() {
-        val productList = listOf(
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId(PRODUCT_ID)
-                .setProductType(BillingClient.ProductType.SUBS)
-                .build()
-        )
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(productList)
-            .build()
-
-        billingClient.queryProductDetailsAsync(params) { billingResult, productDetailsResult ->
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                _products.value = productDetailsResult.productDetailsList ?: emptyList()
-            } else {
-                Log.e("BillingManager", "Query product details failed: ${billingResult.debugMessage}")
+    private fun ensureConfigured() {
+        if (!Purchases.isConfigured) {
+            try {
+                Purchases.logLevel = LogLevel.WARN
+                Purchases.configure(
+                    PurchasesConfiguration.Builder(context.applicationContext, RadioLogApp.REVENUECAT_API_KEY)
+                        .build()
+                )
+            } catch (e: Exception) {
+                Log.w("BillingManager", "Failed to configure RevenueCat: ${e.message}")
             }
         }
+    }
+
+    private fun fetchOfferings() {
+        if (!Purchases.isConfigured) return
+        Purchases.sharedInstance.getOfferingsWith(
+            onError = { error ->
+                Log.w("BillingManager", "Failed to fetch offerings: ${error.message}")
+            },
+            onSuccess = { offerings ->
+                val current = offerings.current
+                val monthlyPkg = current?.monthly ?: current?.availablePackages?.find {
+                    it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
+                }
+                val annualPkg = current?.annual ?: current?.availablePackages?.find {
+                    it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
+                }
+
+                monthlyPkg?.product?.price?.formatted?.let { _monthlyPrice.value = it }
+                annualPkg?.product?.price?.formatted?.let { _yearlyPrice.value = it }
+            }
+        )
     }
 
     fun queryPurchases() {
-        if (!billingClient.isReady) {
-            Log.w("BillingManager", "queryPurchases: BillingClient is not ready")
+        if (!Purchases.isConfigured) {
+            _hasQueriedPurchases.value = true
             return
         }
-        val subParams = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.SUBS)
-            .build()
-
-        billingClient.queryPurchasesAsync(subParams) { billingResult, purchasesList ->
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                _purchases.value = purchasesList
+        Purchases.sharedInstance.getCustomerInfoWith(
+            onError = { error ->
+                Log.w("BillingManager", "Error querying customer info: ${error.message}")
                 _hasQueriedPurchases.value = true
-                for (purchase in purchasesList) {
-                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                        handlePurchase(purchase)
-                    }
-                }
-            } else {
-                Log.e("BillingManager", "Query SUBS purchases failed: ${billingResult.debugMessage}")
+            },
+            onSuccess = { customerInfo ->
                 _hasQueriedPurchases.value = true
+                handleCustomerInfo(customerInfo)
             }
-
-            // Also query INAPP purchases in case it was purchased as an in-app product
-            val inAppParams = QueryPurchasesParams.newBuilder()
-                .setProductType(BillingClient.ProductType.INAPP)
-                .build()
-            billingClient.queryPurchasesAsync(inAppParams) { inAppResult, inAppList ->
-                if (inAppResult.responseCode == BillingClient.BillingResponseCode.OK && inAppList.isNotEmpty()) {
-                    _purchases.value = (_purchases.value + inAppList).distinctBy { it.purchaseToken }
-                    for (purchase in inAppList) {
-                        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                            handlePurchase(purchase)
-                        }
-                    }
-                }
-            }
-        }
+        )
     }
 
-    suspend fun checkPurchasesAsync(): Boolean? {
-        if (!billingClient.isReady) {
-            var waitCount = 0
-            while (!billingClient.isReady && waitCount < 35) {
-                kotlinx.coroutines.delay(100)
-                waitCount++
-            }
+    suspend fun checkPurchasesAsync(): Boolean? = suspendCoroutine { continuation ->
+        if (!Purchases.isConfigured) {
+            ensureConfigured()
         }
-        if (!billingClient.isReady) return null
+        if (!Purchases.isConfigured) {
+            continuation.resume(null)
+            return@suspendCoroutine
+        }
 
-        val subActive = queryPurchasesForType(BillingClient.ProductType.SUBS)
-        if (subActive == true) return true
-
-        val inAppActive = queryPurchasesForType(BillingClient.ProductType.INAPP)
-        if (inAppActive == true) return true
-
-        if (subActive == false || inAppActive == false) return false
-        return null
-    }
-
-    private suspend fun queryPurchasesForType(productType: String): Boolean? = suspendCoroutine { continuation ->
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(productType)
-            .build()
-
-        billingClient.queryPurchasesAsync(params) { billingResult, purchasesList ->
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+        Purchases.sharedInstance.getCustomerInfoWith(
+            onError = { error ->
+                Log.w("BillingManager", "checkPurchasesAsync error: ${error.message}")
                 _hasQueriedPurchases.value = true
-                val activePurchases = purchasesList.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                if (activePurchases.isNotEmpty()) {
-                    _purchases.value = (_purchases.value + purchasesList).distinctBy { it.purchaseToken }
-                    for (purchase in activePurchases) {
-                        handlePurchase(purchase)
-                    }
-                    continuation.resume(true)
-                } else {
-                    continuation.resume(false)
-                }
-            } else {
-                Log.w("BillingManager", "queryPurchasesForType $productType query error: ${billingResult.debugMessage}")
                 continuation.resume(null)
+            },
+            onSuccess = { customerInfo ->
+                _hasQueriedPurchases.value = true
+                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                handleCustomerInfo(customerInfo)
+                continuation.resume(hasActive)
             }
-        }
+        )
     }
 
     fun launchBillingFlow(activity: Activity, basePlanId: String) {
-        val productDetails = products.value.find { it.productId == PRODUCT_ID }
-        if (productDetails == null) {
-            Log.e("BillingManager", "Product details not found for $PRODUCT_ID")
+        if (!Purchases.isConfigured) {
+            Log.e("BillingManager", "launchBillingFlow: RevenueCat is not configured")
             return
         }
 
-        val offerDetails = productDetails.subscriptionOfferDetails?.find { it.basePlanId == basePlanId }
-        val offerToken = offerDetails?.offerToken
-        
-        if (offerToken == null) {
-            Log.e("BillingManager", "Offer token not found for base plan $basePlanId")
-            return
-        }
+        Purchases.sharedInstance.getOfferingsWith(
+            onError = { error ->
+                Log.e("BillingManager", "Failed to fetch offerings during purchase: ${error.message}")
+            },
+            onSuccess = { offerings ->
+                val current = offerings.current
+                val packageToBuy = if (basePlanId == PLAN_YEARLY) {
+                    current?.annual ?: current?.availablePackages?.find {
+                        it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
+                    }
+                } else {
+                    current?.monthly ?: current?.availablePackages?.find {
+                        it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
+                    }
+                } ?: current?.availablePackages?.firstOrNull()
 
-        val productDetailsParamsList = listOf(
-            BillingFlowParams.ProductDetailsParams.newBuilder()
-                .setProductDetails(productDetails)
-                .setOfferToken(offerToken)
-                .build()
-        )
-
-        val billingFlowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(productDetailsParamsList)
-            .build()
-
-        val billingResult = billingClient.launchBillingFlow(activity, billingFlowParams)
-        if (billingResult.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
-            Log.i("BillingManager", "launchBillingFlow returned ITEM_ALREADY_OWNED. Unlocking premium immediately.")
-            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-            queryPurchases()
-            coroutineScope.launch {
-                withContext(Dispatchers.Main) {
-                    onPurchaseSuccess()
+                if (packageToBuy == null) {
+                    Log.e("BillingManager", "No package found for basePlanId $basePlanId")
+                    return@getOfferingsWith
                 }
-            }
-        } else if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-            Log.e("BillingManager", "Failed to launch billing flow: ${billingResult.debugMessage}")
-        }
-    }
 
-    override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
-        if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
-            _purchases.value = purchases
-            for (purchase in purchases) {
-                handlePurchase(purchase)
-            }
-        } else if (billingResult.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
-            Log.i("BillingManager", "onPurchasesUpdated ITEM_ALREADY_OWNED. Unlocking premium immediately.")
-            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-            queryPurchases()
-            coroutineScope.launch {
-                withContext(Dispatchers.Main) {
-                    onPurchaseSuccess()
-                }
-            }
-        } else if (billingResult.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
-            Log.i("BillingManager", "User canceled purchase flow")
-        } else {
-            Log.e("BillingManager", "Purchase failed: ${billingResult.debugMessage}")
-        }
-    }
-
-    private fun handlePurchase(purchase: Purchase) {
-        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-            if (!purchase.isAcknowledged) {
-                val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
-                    .setPurchaseToken(purchase.purchaseToken)
-                    .build()
-                billingClient.acknowledgePurchase(acknowledgePurchaseParams) { billingResult ->
-                    if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        coroutineScope.launch {
-                            withContext(Dispatchers.Main) {
-                                onPurchaseSuccess()
+                Purchases.sharedInstance.purchaseWith(
+                    PurchaseParams.Builder(activity, packageToBuy).build(),
+                    onError = { error, userCancelled ->
+                        if (userCancelled) {
+                            Log.i("BillingManager", "User cancelled purchase flow")
+                        } else {
+                            Log.e("BillingManager", "Purchase failed: ${error.message}")
+                        }
+                    },
+                    onSuccess = { _, customerInfo ->
+                        val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                        if (hasActive) {
+                            handleCustomerInfo(customerInfo)
+                            coroutineScope.launch {
+                                withContext(Dispatchers.Main) {
+                                    onPurchaseSuccess()
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                coroutineScope.launch {
-                    withContext(Dispatchers.Main) {
-                        onPurchaseSuccess()
+                )
+            }
+        )
+    }
+
+    fun restorePurchases(onResult: (Boolean) -> Unit) {
+        if (!Purchases.isConfigured) {
+            onResult(false)
+            return
+        }
+
+        Purchases.sharedInstance.restorePurchasesWith(
+            onError = { error ->
+                Log.e("BillingManager", "Restore purchases failed: ${error.message}")
+                onResult(false)
+            },
+            onSuccess = { customerInfo ->
+                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                handleCustomerInfo(customerInfo)
+                if (hasActive) {
+                    coroutineScope.launch {
+                        withContext(Dispatchers.Main) {
+                            onPurchaseSuccess()
+                        }
                     }
+                }
+                onResult(hasActive)
+            }
+        )
+    }
+
+    private fun handleCustomerInfo(customerInfo: CustomerInfo) {
+        val entitlement = customerInfo.entitlements[ENTITLEMENT_ID]
+        val isActive = entitlement?.isActive == true
+        _isSubscriptionActive.value = isActive
+        _isAutoRenewing.value = entitlement?.willRenew
+        _expirationDate.value = entitlement?.expirationDate?.time
+
+        if (isActive) {
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            coroutineScope.launch {
+                withContext(Dispatchers.Main) {
+                    onPurchaseSuccess()
                 }
             }
         }
     }
-    
+
     fun endConnection() {
-        billingClient.endConnection()
+        // Purchases is managed globally as a singleton by RevenueCat
     }
 }
