@@ -170,14 +170,36 @@ class BillingManager(
 
             if (packageToBuy == null) {
                 Log.e("BillingManager", "No package found for basePlanId $basePlanId")
+                coroutineScope.launch(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Subscription plan is currently unavailable. Please check your Google Play connection.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             } else {
                 Purchases.sharedInstance.purchaseWith(
                     PurchaseParams.Builder(activity, packageToBuy).build(),
                     onError = { error, userCancelled ->
                         if (userCancelled) {
                             Log.i("BillingManager", "User cancelled purchase flow")
+                        } else if (error.code == PurchasesErrorCode.ProductAlreadyPurchasedError) {
+                            Log.i("BillingManager", "Product already purchased, restoring subscription")
+                            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+                            restorePurchases { _ ->
+                                coroutineScope.launch(Dispatchers.Main) {
+                                    onPurchaseSuccess()
+                                }
+                            }
                         } else {
                             Log.e("BillingManager", "Purchase failed: ${error.message}")
+                            coroutineScope.launch(Dispatchers.Main) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Purchase error: ${error.message}",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     },
                     onSuccess = { _, customerInfo ->
@@ -196,13 +218,22 @@ class BillingManager(
         }
 
         cachedOfferings?.let {
-            launchWithOfferings(it)
-            return
+            if (it.current?.availablePackages?.isNotEmpty() == true) {
+                launchWithOfferings(it)
+                return
+            }
         }
 
         Purchases.sharedInstance.getOfferingsWith(
             onError = { error ->
                 Log.e("BillingManager", "Failed to fetch offerings during purchase: ${error.message}")
+                coroutineScope.launch(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Unable to load subscription options: ${error.message}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             },
             onSuccess = { offerings ->
                 cachedOfferings = offerings

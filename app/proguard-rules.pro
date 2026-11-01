@@ -36,9 +36,11 @@
 }
 -dontwarn retrofit2.**
 
-# Google Play Billing Library
+# Google Play Billing Library & RevenueCat
 -keep class com.android.billingclient.api.** { *; }
 -dontwarn com.android.billingclient.api.**
+-keep class com.revenuecat.purchases.** { *; }
+-dontwarn com.revenuecat.purchases.**
 
 # OkHttp optional platform providers
 -dontwarn org.bouncycastle.jsse.**

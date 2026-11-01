@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.qrolog.xbk1mz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 229
-    versionName = "1.0.2"
+    versionCode = 230
+    versionName = "1.0.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -123,8 +123,7 @@ dependencies {
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
-  implementation("com.revenuecat.purchases:purchases:8.12.2")
-  implementation("com.android.billingclient:billing-ktx:8.0.0")
+  implementation("com.revenuecat.purchases:purchases:10.30.1")
   implementation(libs.play.app.update)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

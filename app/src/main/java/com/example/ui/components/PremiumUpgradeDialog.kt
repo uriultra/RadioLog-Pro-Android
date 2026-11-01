@@ -313,34 +313,17 @@ fun PremiumUpgradeContent(
 
         Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
 
-        var isChecking by remember { mutableStateOf(false) }
-
         // Subscribe Button
         Button(
             onClick = {
-                if (isChecking) return@Button
-                isChecking = true
-                coroutineScope.launch {
-                    try {
-                        val hasSub = billingManager.checkPurchasesAsync()
-                        if (hasSub == true) {
-                            PremiumToastHelper.showPreviousPurchasesFound(context)
-                            onUpgradeSuccess()
-                        } else {
-                            val activity = context.getActivity()
-                            if (activity != null) {
-                                val planId = if (selectedPlanIsYearly) BillingManager.PLAN_YEARLY else BillingManager.PLAN_MONTHLY
-                                billingManager.launchBillingFlow(activity, planId)
-                            } else {
-                                onUpgradeSuccess()
-                            }
-                        }
-                    } finally {
-                        isChecking = false
-                    }
+                val activity = context.getActivity()
+                if (activity != null) {
+                    val planId = if (selectedPlanIsYearly) BillingManager.PLAN_YEARLY else BillingManager.PLAN_MONTHLY
+                    billingManager.launchBillingFlow(activity, planId)
+                } else {
+                    onUpgradeSuccess()
                 }
             },
-            enabled = !isChecking,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (isCompact) 44.dp else 50.dp),
