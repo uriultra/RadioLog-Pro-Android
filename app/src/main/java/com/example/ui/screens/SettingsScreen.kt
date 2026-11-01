@@ -1756,11 +1756,7 @@ fun SettingsScreen(
                                         )
                                         OutlinedButton(
                                             onClick = {
-                                                activeWebPopup = com.example.ui.components.WebPopupData(
-                                                    url = "https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}",
-                                                    title = "Renew Subscription",
-                                                    subtitle = "Google Play Subscriptions"
-                                                )
+                                                com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
                                             },
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -2228,11 +2224,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             showCancelSubscriptionDialog = false
-                            activeWebPopup = com.example.ui.components.WebPopupData(
-                                url = "https://play.google.com/store/account/subscriptions?sku=${com.example.billing.BillingManager.PRODUCT_ID}&package=${context.packageName}",
-                                title = "Cancel Subscription",
-                                subtitle = "Google Play Subscriptions"
-                            )
+                            com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
                         }
                     ) {
                         Text("Open Play Store", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)

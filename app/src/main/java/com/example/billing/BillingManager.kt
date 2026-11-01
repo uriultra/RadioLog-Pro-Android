@@ -50,6 +50,32 @@ class BillingManager(
         const val PLAN_MONTHLY = "monthly-plan"
         const val PLAN_YEARLY = "yearly-plan"
         const val ENTITLEMENT_ID = "premium"
+
+        fun openPlayStoreSubscriptions(context: Context) {
+            val subscriptionUri = android.net.Uri.parse(
+                "https://play.google.com/store/account/subscriptions?sku=$PRODUCT_ID&package=${context.packageName}"
+            )
+            val playStoreIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, subscriptionUri).apply {
+                setPackage("com.android.vending")
+                if (context !is Activity) {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            try {
+                context.startActivity(playStoreIntent)
+            } catch (_: Exception) {
+                try {
+                    val fallbackIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, subscriptionUri).apply {
+                        if (context !is Activity) {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    context.startActivity(fallbackIntent)
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, "Could not open Google Play Store.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     init {
