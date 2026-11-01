@@ -13,6 +13,9 @@ interface LogProfileDao {
     @Query("SELECT * FROM log_profiles")
     fun getAllLogProfiles(): Flow<List<LogProfile>>
 
+    @Query("SELECT * FROM log_profiles")
+    suspend fun getAllLogProfilesSync(): List<LogProfile>
+
     @Query("SELECT * FROM log_profiles WHERE id = :id")
     fun getLogProfile(id: Int): Flow<LogProfile?>
 

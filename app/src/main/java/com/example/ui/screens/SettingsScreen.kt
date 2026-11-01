@@ -285,10 +285,10 @@ fun SettingsScreen(
                 trailingContent = {
                     Switch(
                         checked = settings?.saveCurrentSession ?: true,
-                        onCheckedChange = { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = it)) }
+                        onCheckedChange = { checked -> settings?.let { s -> viewModel.updateSettings(s.copy(saveCurrentSession = checked)) } }
                     )
                 },
-                modifier = Modifier.clickable { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(saveCurrentSession = !(settings?.saveCurrentSession ?: true))) },
+                modifier = Modifier.clickable { settings?.let { s -> viewModel.updateSettings(s.copy(saveCurrentSession = !s.saveCurrentSession)) } },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1398,7 +1398,7 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = settings?.animationsEnabled ?: true,
-                                onCheckedChange = { viewModel.updateSettings((settings ?: com.example.data.AppSettings()).copy(animationsEnabled = it)) }
+                                onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
                             )
                         }
 

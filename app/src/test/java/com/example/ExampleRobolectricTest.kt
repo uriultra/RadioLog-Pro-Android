@@ -41,4 +41,60 @@ class ExampleRobolectricTest {
     assertEquals(false, helper.isValidGridSquare("fn31pr"))
     assertEquals(false, helper.isValidGridSquare("FN3"))
   }
+
+  @Test
+  fun `startup premium status listener never overwrites persisted app settings`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = com.example.data.QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao())
+      val profileId = repo.insertLogProfile(
+        com.example.data.LogProfile(logName = "Home", callsign = "4X5DX", gridSquare = "KM72jc")
+      ).toInt()
+      repo.insertSettings(
+        com.example.data.AppSettings(
+          currentLogProfileId = profileId,
+          hasAcceptedPrivacyPolicy = true,
+          qrzUsername = "4X5DX",
+          themeMode = 2,
+          isPremium = false
+        )
+      )
+
+      val prefs = context.getSharedPreferences("startup_race_test", Context.MODE_PRIVATE)
+      // Simulate cold app startup where RevenueCat listener fires immediately before StateFlow emits
+      val viewModel = com.example.ui.QsoViewModel(repo, prefs, wasSetupCompleted = true)
+      viewModel.unlockAllPremiumFeatures()
+
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      kotlinx.coroutines.delay(100)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+      val afterUnlock = repo.getSettingsSync()!!
+      assertEquals(profileId, afterUnlock.currentLogProfileId)
+      assertEquals(true, afterUnlock.hasAcceptedPrivacyPolicy)
+      assertEquals("4X5DX", afterUnlock.qrzUsername)
+      assertEquals(2, afterUnlock.themeMode)
+      assertEquals(true, afterUnlock.isPremium)
+
+      // Simulate cold app startup for non-subscribed user (pauseSubscription firing immediately)
+      val viewModel2 = com.example.ui.QsoViewModel(repo, prefs, wasSetupCompleted = true)
+      viewModel2.pauseSubscription()
+
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      kotlinx.coroutines.delay(100)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+      val afterPause = repo.getSettingsSync()!!
+      assertEquals(profileId, afterPause.currentLogProfileId)
+      assertEquals(true, afterPause.hasAcceptedPrivacyPolicy)
+      assertEquals("4X5DX", afterPause.qrzUsername)
+      assertEquals(2, afterPause.themeMode)
+      assertEquals(false, afterPause.isPremium)
+    } finally {
+      db.close()
+    }
+  }
 }

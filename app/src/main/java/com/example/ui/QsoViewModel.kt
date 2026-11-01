@@ -11,8 +11,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -23,7 +25,11 @@ import android.content.Context
 import com.example.util.AdifHelper
 
 
-class QsoViewModel(private val repository: QsoRepository, private val sharedPreferences: android.content.SharedPreferences) : ViewModel() {
+class QsoViewModel(
+    private val repository: QsoRepository,
+    private val sharedPreferences: android.content.SharedPreferences,
+    private val wasSetupCompleted: Boolean = false
+) : ViewModel() {
     private val _isImporting = kotlinx.coroutines.flow.MutableStateFlow(false)
     val isImporting: kotlinx.coroutines.flow.StateFlow<Boolean> = _isImporting
 
@@ -31,8 +37,29 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
     var sessionBand: String? = null
     var sessionMode: String? = null
 
-    val appSettings = repository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val appSettings: StateFlow<AppSettings?> = flow {
+        var existing = repository.getSettingsSync()
+        if (existing == null) {
+            repository.insertSettingsIgnore(AppSettings())
+            existing = repository.getSettingsSync() ?: AppSettings()
+        } else if (wasSetupCompleted && (existing.currentLogProfileId == -1 || !existing.hasAcceptedPrivacyPolicy)) {
+            val profiles = repository.getAllLogProfilesSync()
+            if (profiles.isNotEmpty()) {
+                val validProfileId = if (profiles.any { it.id == existing!!.currentLogProfileId }) {
+                    existing.currentLogProfileId
+                } else {
+                    profiles.last().id
+                }
+                repository.recoverSetupState(validProfileId)
+                existing = repository.getSettingsSync() ?: existing.copy(
+                    currentLogProfileId = validProfileId,
+                    hasAcceptedPrivacyPolicy = true
+                )
+            }
+        }
+        emit(existing)
+        emitAll(repository.appSettings.filterNotNull())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val allLogProfiles = repository.allLogProfiles
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -76,7 +103,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
         viewModelScope.launch {
             repository.appSettings.collect { settings ->
                 if (settings == null) {
-                    repository.insertSettings(AppSettings())
+                    repository.insertSettingsIgnore(AppSettings())
                 } else if (_currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty()) {
                     val currentMode = sessionMode ?: settings.defaultMode
                     val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
@@ -389,7 +416,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
                     context.contentResolver.openInputStream(uri)?.use { inputStream ->
                         val content = inputStream.bufferedReader().readText()
                         var qsos = AdifHelper.parseAdif(content, profileId)
-                        val settings = appSettings.value ?: AppSettings()
+                        val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
                         
                         qsos = qsos.map { qso ->
                             if (qso.country.isBlank() || qso.operatorName.isBlank()) {
@@ -469,7 +496,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
                         
                         // Parse QSOs
                         var qsos = AdifHelper.parseAdif(content, profileId.toInt())
-                        val settings = appSettings.value ?: AppSettings()
+                        val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
                         
                         qsos = qsos.map { qso ->
                             if (qso.country.isBlank() || qso.operatorName.isBlank()) {
@@ -494,14 +521,15 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
                         if (qsos.isNotEmpty()) {
                             repository.insertQsos(qsos)
                         }
-                        switchProfile(profileId.toInt())
                         if (apiKey.isNotBlank()) {
-                            val cur = appSettings.value ?: AppSettings()
+                            val cur = repository.getOrCreateSettingsSync()
                             repository.insertSettings(cur.copy(
                                 currentLogProfileId = profileId.toInt(),
                                 qrzApiKey = apiKey,
                                 qrzLogSyncEnabled = true
                             ))
+                        } else {
+                            repository.setCurrentLogProfileId(profileId.toInt())
                         }
                     }
                 }
@@ -553,28 +581,28 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
         viewModelScope.launch {
             var finalName = name
             var finalGrid = gridSquare
-            val settings = appSettings.value
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
             
-            val user = qrzUser ?: settings?.qrzUsername
-            val pass = qrzPass ?: settings?.qrzPassword
-            val apiKey = qrzApiKey ?: settings?.qrzApiKey
+            val user = qrzUser ?: settings.qrzUsername
+            val pass = qrzPass ?: settings.qrzPassword
+            val apiKey = qrzApiKey ?: settings.qrzApiKey
             
-            if (!user.isNullOrBlank() && !pass.isNullOrBlank()) {
+            if (user.isNotBlank() && pass.isNotBlank()) {
                 val response = repository.lookupCallsign(callsign.trim(), user, pass)
                 if (response != null) {
                     if (finalName.isBlank() && !response.name.isNullOrBlank()) finalName = response.name
                     if (finalGrid.isBlank() && !response.grid.isNullOrBlank()) finalGrid = com.example.util.LocationHelper.formatGridSquare(response.grid)
                 }
             }
-            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = callsign, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey ?: "")).toInt()
-            val currentSettings = settings ?: AppSettings()
+            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = callsign, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey)).toInt()
+            val currentSettings = repository.getOrCreateSettingsSync()
             
             val updatedSettings = currentSettings.copy(
                 currentLogProfileId = id,
                 qrzUsername = qrzUser ?: currentSettings.qrzUsername,
                 qrzPassword = qrzPass ?: currentSettings.qrzPassword,
-                qrzApiKey = apiKey ?: currentSettings.qrzApiKey,
-                qrzLogSyncEnabled = if (!apiKey.isNullOrBlank()) true else currentSettings.qrzLogSyncEnabled
+                qrzApiKey = apiKey,
+                qrzLogSyncEnabled = if (apiKey.isNotBlank()) true else currentSettings.qrzLogSyncEnabled
             )
             repository.insertSettings(updatedSettings)
         }
@@ -588,8 +616,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
 
     fun switchProfile(id: Int) {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
-            repository.insertSettings(currentSettings.copy(currentLogProfileId = id))
+            repository.setCurrentLogProfileId(id)
         }
     }
 
@@ -603,7 +630,7 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
 
     fun updateQrzCredentials(username: String, password: String, apiKey: String = "") {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
+            val currentSettings = repository.getOrCreateSettingsSync()
             repository.insertSettings(currentSettings.copy(qrzUsername = username, qrzPassword = password))
             
             val profile = currentLogProfile.value
@@ -747,15 +774,19 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
 
     fun unlockAllPremiumFeatures() {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
-            repository.insertSettings(currentSettings.copy(isPremium = true))
+            repository.setPremiumStatus(true)
         }
     }
 
     fun pauseSubscription() {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
-            repository.insertSettings(currentSettings.copy(isPremium = false))
+            repository.setPremiumStatus(false)
+        }
+    }
+
+    fun acceptPrivacyPolicy() {
+        viewModelScope.launch {
+            repository.setHasAcceptedPrivacyPolicy(true)
         }
     }
 
@@ -770,14 +801,14 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
 
     fun updateThemeMode(mode: Int) {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
+            val currentSettings = repository.getOrCreateSettingsSync()
             repository.insertSettings(currentSettings.copy(themeMode = mode))
         }
     }
 
     fun updatePrimaryColor(color: Long) {
         viewModelScope.launch {
-            val currentSettings = appSettings.value ?: AppSettings()
+            val currentSettings = repository.getOrCreateSettingsSync()
             repository.insertSettings(currentSettings.copy(primaryColor = color))
         }
     }
@@ -788,11 +819,15 @@ class QsoViewModel(private val repository: QsoRepository, private val sharedPref
         }
     }
 }
-class QsoViewModelFactory(private val repository: QsoRepository, private val sharedPreferences: android.content.SharedPreferences) : ViewModelProvider.Factory {
+class QsoViewModelFactory(
+    private val repository: QsoRepository,
+    private val sharedPreferences: android.content.SharedPreferences,
+    private val wasSetupCompleted: Boolean = false
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(QsoViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return QsoViewModel(repository, sharedPreferences) as T
+            return QsoViewModel(repository, sharedPreferences, wasSetupCompleted) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

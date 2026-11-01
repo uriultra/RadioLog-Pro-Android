@@ -38,14 +38,49 @@ class QsoRepository(
     }
     
     val allLogProfiles: Flow<List<LogProfile>> = logProfileDao.getAllLogProfiles()
+    suspend fun getAllLogProfilesSync(): List<LogProfile> = logProfileDao.getAllLogProfilesSync()
     fun getLogProfile(id: Int): Flow<LogProfile?> = logProfileDao.getLogProfile(id)
     suspend fun getLogProfileSync(id: Int): LogProfile? = logProfileDao.getLogProfileSync(id)
     suspend fun insertLogProfile(logProfile: LogProfile): Long = logProfileDao.insertLogProfile(logProfile)
     suspend fun updateLogProfile(logProfile: LogProfile) = logProfileDao.updateLogProfile(logProfile)
 
     val appSettings: Flow<AppSettings?> = appSettingsDao.getSettings()
+    suspend fun getSettingsSync(): AppSettings? = appSettingsDao.getSettingsSync()
     suspend fun insertSettings(settings: AppSettings) = appSettingsDao.insertSettings(settings)
+    suspend fun insertSettingsIgnore(settings: AppSettings): Long = appSettingsDao.insertSettingsIgnore(settings)
     suspend fun updateSettings(settings: AppSettings) = appSettingsDao.updateSettings(settings)
+
+    suspend fun getOrCreateSettingsSync(): AppSettings {
+        appSettingsDao.getSettingsSync()?.let { return it }
+        appSettingsDao.insertSettingsIgnore(AppSettings())
+        return appSettingsDao.getSettingsSync() ?: AppSettings()
+    }
+
+    suspend fun setPremiumStatus(isPremium: Boolean) {
+        val updated = appSettingsDao.updateIsPremium(isPremium)
+        if (updated == 0) {
+            appSettingsDao.insertSettingsIgnore(AppSettings(isPremium = isPremium))
+            appSettingsDao.updateIsPremium(isPremium)
+        }
+    }
+
+    suspend fun setHasAcceptedPrivacyPolicy(accepted: Boolean) {
+        val updated = appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
+        if (updated == 0) {
+            appSettingsDao.insertSettingsIgnore(AppSettings(hasAcceptedPrivacyPolicy = accepted))
+            appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
+        }
+    }
+
+    suspend fun setCurrentLogProfileId(profileId: Int) {
+        val updated = appSettingsDao.updateCurrentLogProfileId(profileId)
+        if (updated == 0) {
+            appSettingsDao.insertSettingsIgnore(AppSettings(currentLogProfileId = profileId))
+            appSettingsDao.updateCurrentLogProfileId(profileId)
+        }
+    }
+
+    suspend fun recoverSetupState(profileId: Int): Int = appSettingsDao.recoverSetupState(profileId)
 
     suspend fun checkQrzConnection(username: String, password: String) = qrzService.checkQrzConnection(username, password)
     suspend fun checkQrzApiKey(apiKey: String) = qrzService.checkQrzApiKey(apiKey)

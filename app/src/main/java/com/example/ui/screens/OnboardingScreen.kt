@@ -398,9 +398,7 @@ fun OnboardingScreen(
 
                         Button(
                             onClick = { 
-                                settings?.let { s -> 
-                                    viewModel.updateSettings(s.copy(hasAcceptedPrivacyPolicy = true))
-                                }
+                                viewModel.acceptPrivacyPolicy()
                                 PolicyUpdateChecker.recordDefaultBaseline(context)
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                                     try {

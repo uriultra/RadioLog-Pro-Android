@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
     val database = AppDatabase.getDatabase(this)
     val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
     val sharedPrefs = getSharedPreferences("band_modes", android.content.Context.MODE_PRIVATE)
-    val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs)
+    val wasSetupCompleted = com.example.network.PolicyUpdateChecker.isSetupCompleted(this)
+    val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs, wasSetupCompleted)
     val viewModel = ViewModelProvider(this, viewModelFactory)[QsoViewModel::class.java]
 
     if (com.revenuecat.purchases.Purchases.isConfigured) {
@@ -181,20 +182,22 @@ class MainActivity : ComponentActivity() {
                         try {
                             val currentOnline = com.example.util.NetworkMonitor.isOnline.value
                             val currentSettings = viewModel.appSettings.value
-                            if (currentOnline) {
-                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                    context = context,
-                                    coroutineScope = this,
-                                    isPremiumCurrent = currentSettings?.isPremium == true,
-                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                    onLock = { viewModel.pauseSubscription() }
-                                )
-                            } else {
-                                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                                    context = context,
-                                    isPremium = currentSettings?.isPremium == true,
-                                    onPause = { viewModel.pauseSubscription() }
-                                )
+                            if (currentSettings != null) {
+                                if (currentOnline) {
+                                    com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
+                                        context = context,
+                                        coroutineScope = this,
+                                        isPremiumCurrent = currentSettings.isPremium,
+                                        onUnlock = { viewModel.unlockAllPremiumFeatures() },
+                                        onLock = { viewModel.pauseSubscription() }
+                                    )
+                                } else {
+                                    com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                                        context = context,
+                                        isPremium = currentSettings.isPremium,
+                                        onPause = { viewModel.pauseSubscription() }
+                                    )
+                                }
                             }
                         } catch (_: Exception) {}
 
