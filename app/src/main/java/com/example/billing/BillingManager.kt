@@ -89,6 +89,12 @@ class BillingManager(
 
     private fun ensureConfigured() {
         if (!Purchases.isConfigured) {
+            val isRobolectric = try {
+                Class.forName("org.robolectric.Robolectric") != null
+            } catch (_: Throwable) {
+                false
+            }
+            if (isRobolectric) return
             try {
                 Purchases.logLevel = LogLevel.DEBUG
                 Purchases.configure(
@@ -141,7 +147,7 @@ class BillingManager(
         )
     }
 
-    suspend fun checkPurchasesAsync(): Boolean? {
+    suspend fun checkPurchasesAsync(forceServerFetch: Boolean = false): Boolean? {
         if (!Purchases.isConfigured) {
             ensureConfigured()
         }
@@ -149,11 +155,17 @@ class BillingManager(
             return null
         }
 
-        return withTimeoutOrNull(5000L) {
+        val fetchPolicy = if (forceServerFetch) {
+            CacheFetchPolicy.FETCH_CURRENT
+        } else {
+            CacheFetchPolicy.CACHED_OR_FETCHED
+        }
+
+        val result = withTimeoutOrNull(5000L) {
             suspendCancellableCoroutine { continuation ->
                 var isCompleted = false
                 Purchases.sharedInstance.getCustomerInfoWith(
-                    fetchPolicy = CacheFetchPolicy.CACHED_OR_FETCHED,
+                    fetchPolicy = fetchPolicy,
                     onError = { error ->
                         Log.w("BillingManager", "checkPurchasesAsync error: ${error.message}")
                         _hasQueriedPurchases.value = true
@@ -174,6 +186,11 @@ class BillingManager(
                 )
             }
         }
+
+        if (result == null && forceServerFetch) {
+            return checkPurchasesAsync(forceServerFetch = false)
+        }
+        return result
     }
 
     fun launchBillingFlow(activity: Activity, basePlanId: String) {

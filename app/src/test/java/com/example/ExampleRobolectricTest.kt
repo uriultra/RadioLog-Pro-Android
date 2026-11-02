@@ -97,4 +97,50 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `database premium monitor resets unauthorized 1 to 0 and restores authorized 0 to 1`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.billing.SubscriptionFailsafeManager.init(context)
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = com.example.data.QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao())
+      val profileId = repo.insertLogProfile(
+        com.example.data.LogProfile(logName = "Home", callsign = "4X5DX", gridSquare = "KM72jc")
+      ).toInt()
+      repo.insertSettings(
+        com.example.data.AppSettings(
+          currentLogProfileId = profileId,
+          hasAcceptedPrivacyPolicy = true,
+          isPremium = true // Tampered to 1
+        )
+      )
+
+      // Case 1: User does NOT have an active subscription -> DB isPremium=1 must immediately reset to 0
+      com.example.billing.SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+        context = context,
+        isOnline = true,
+        currentDbIsPremium = repo.getIsPremiumSync()!!,
+        onSetPremiumStatus = { repo.setPremiumStatus(it) },
+        subscriptionChecker = { false }
+      )
+      assertEquals(false, repo.getIsPremiumSync())
+      assertEquals(profileId, repo.getSettingsSync()!!.currentLogProfileId)
+
+      // Case 2: User DOES have an active subscription, DB tampered to 0 -> must immediately restore to 1
+      com.example.billing.SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+        context = context,
+        isOnline = true,
+        currentDbIsPremium = repo.getIsPremiumSync()!!,
+        onSetPremiumStatus = { repo.setPremiumStatus(it) },
+        subscriptionChecker = { true }
+      )
+      assertEquals(true, repo.getIsPremiumSync())
+      assertEquals(profileId, repo.getSettingsSync()!!.currentLogProfileId)
+    } finally {
+      db.close()
+    }
+  }
 }

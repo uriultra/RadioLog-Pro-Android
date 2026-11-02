@@ -46,6 +46,7 @@ class QsoRepository(
 
     val appSettings: Flow<AppSettings?> = appSettingsDao.getSettings()
     suspend fun getSettingsSync(): AppSettings? = appSettingsDao.getSettingsSync()
+    suspend fun getIsPremiumSync(): Boolean? = appSettingsDao.getIsPremiumSync()
     suspend fun insertSettings(settings: AppSettings) = appSettingsDao.insertSettings(settings)
     suspend fun insertSettingsIgnore(settings: AppSettings): Long = appSettingsDao.insertSettingsIgnore(settings)
     suspend fun updateSettings(settings: AppSettings) = appSettingsDao.updateSettings(settings)

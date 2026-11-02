@@ -2,12 +2,24 @@ package com.example.billing
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.FileObserver
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.data.AppDatabase
+import com.example.data.QsoRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -98,10 +110,6 @@ object SubscriptionFailsafeManager {
         val offlineDays = (offlineDurationMs / ONE_DAY_MS).toInt()
         _offlineDaysState.value = offlineDays
 
-        if (isPremium && !prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
-            prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true).apply()
-        }
-
         val hadPremium = isPremium ||
             prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) ||
             prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
@@ -182,13 +190,6 @@ object SubscriptionFailsafeManager {
             .apply()
         _offlineDaysState.value = 0
 
-        if (isPremiumCurrent && !prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
-            prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true).apply()
-        }
-
-        val shouldVerifyPlayBilling = wasPausedByFailsafe || !isPremiumCurrent || isWeeklyCheckDue || wasOffline
-        if (!shouldVerifyPlayBilling) return
-
         coroutineScope.launch(Dispatchers.IO) {
             checkMutex.withLock {
                 try {
@@ -237,9 +238,7 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .apply()
                             _isPaused.value = false
-                            if (isPremiumCurrent) {
-                                onLock()
-                            }
+                            onLock()
 
                             if (wasPausedByFailsafe || (isPremiumCurrent && hadPremiumBefore)) {
                                 _popupState.value = FailsafePopup(
@@ -310,6 +309,156 @@ object SubscriptionFailsafeManager {
             .apply()
         _isPaused.value = false
         checkOfflineStatus(context = context, isPremium = true, onPause = onPause)
+    }
+
+    fun isPausedByOfflineFailsafe(context: Context): Boolean {
+        val prefs = getPrefs(context)
+        if (prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) return true
+        val now = System.currentTimeMillis()
+        val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+        val offlineDurationMs = (now - lastOnline).coerceAtLeast(0L)
+        return offlineDurationMs >= SEVEN_DAYS_MS
+    }
+
+    suspend fun verifyAndSyncDatabasePremiumState(
+        context: Context,
+        isOnline: Boolean,
+        currentDbIsPremium: Boolean,
+        onSetPremiumStatus: suspend (Boolean) -> Unit,
+        subscriptionChecker: (suspend (Boolean) -> Boolean?)? = null
+    ): Boolean? {
+        return checkMutex.withLock {
+            try {
+                if (!isOnline && isPausedByOfflineFailsafe(context)) {
+                    if (currentDbIsPremium) {
+                        onSetPremiumStatus(false)
+                    }
+                    return@withLock false
+                }
+
+                val hasActiveSub = if (subscriptionChecker != null) {
+                    subscriptionChecker(isOnline)
+                } else {
+                    val scope = CoroutineScope(Dispatchers.IO)
+                    val tempBillingManager = BillingManager(
+                        context = context.applicationContext,
+                        coroutineScope = scope,
+                        onPurchaseSuccess = {}
+                    )
+                    try {
+                        tempBillingManager.checkPurchasesAsync(forceServerFetch = isOnline)
+                    } finally {
+                        tempBillingManager.endConnection()
+                    }
+                }
+
+                if (hasActiveSub != null) {
+                    if (hasActiveSub) {
+                        if (isOnline) {
+                            markUserHasActiveSubscription(context)
+                        }
+                        if (!currentDbIsPremium) {
+                            Log.w("SubscriptionFailsafe", "isPremium in DB was 0 despite active subscription; restoring to 1")
+                            onSetPremiumStatus(true)
+                        }
+                    } else {
+                        if (currentDbIsPremium) {
+                            Log.w("SubscriptionFailsafe", "isPremium in DB was 1 without active subscription; resetting to 0")
+                            onSetPremiumStatus(false)
+                        }
+                    }
+                }
+                hasActiveSub
+            } catch (e: Exception) {
+                Log.w("SubscriptionFailsafe", "Failed to verify DB premium state: ${e.message}")
+                null
+            }
+        }
+    }
+
+    fun startDatabasePremiumMonitor(
+        context: Context,
+        lifecycleOwner: LifecycleOwner,
+        database: AppDatabase,
+        repository: QsoRepository
+    ) {
+        val appContext = context.applicationContext
+        val triggerChannel = Channel<Unit>(Channel.CONFLATED)
+
+        val dbFile = appContext.getDatabasePath("logbook_database")
+        val dbDir = dbFile.parentFile
+        val fileObserver = if (dbDir != null) {
+            @Suppress("DEPRECATION")
+            object : FileObserver(
+                dbDir.absolutePath,
+                MODIFY or CLOSE_WRITE or MOVED_TO or ATTRIB
+            ) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == null || path.startsWith("logbook_database")) {
+                        triggerChannel.trySend(Unit)
+                    }
+                }
+            }
+        } else null
+
+        lifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var lastVerifiedDbIsPremium: Boolean? = null
+
+                suspend fun checkAndEnforce(forceCheck: Boolean = false) {
+                    val currentDbIsPremium = repository.getIsPremiumSync() ?: return
+                    if (!forceCheck && currentDbIsPremium == lastVerifiedDbIsPremium) {
+                        return
+                    }
+
+                    database.invalidationTracker.refreshVersionsAsync()
+
+                    val isOnline = com.example.util.NetworkMonitor.isOnline.value
+                    val authoritative = verifyAndSyncDatabasePremiumState(
+                        context = appContext,
+                        isOnline = isOnline,
+                        currentDbIsPremium = currentDbIsPremium,
+                        onSetPremiumStatus = { shouldBePremium ->
+                            repository.setPremiumStatus(shouldBePremium)
+                            database.invalidationTracker.refreshVersionsAsync()
+                        }
+                    )
+                    lastVerifiedDbIsPremium = authoritative ?: repository.getIsPremiumSync() ?: currentDbIsPremium
+                }
+
+                try {
+                    try {
+                        fileObserver?.startWatching()
+                    } catch (_: Exception) {}
+
+                    launch {
+                        repository.appSettings
+                            .map { it?.isPremium }
+                            .distinctUntilChanged()
+                            .collect {
+                                triggerChannel.trySend(Unit)
+                            }
+                    }
+
+                    launch {
+                        while (isActive) {
+                            delay(1000L)
+                            triggerChannel.trySend(Unit)
+                        }
+                    }
+
+                    checkAndEnforce(forceCheck = true)
+
+                    for (signal in triggerChannel) {
+                        checkAndEnforce(forceCheck = false)
+                    }
+                } finally {
+                    try {
+                        fileObserver?.stopWatching()
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     fun resetSimulation(

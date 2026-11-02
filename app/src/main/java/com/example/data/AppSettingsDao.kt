@@ -15,6 +15,9 @@ interface AppSettingsDao {
     @Query("SELECT * FROM app_settings WHERE id = 1")
     suspend fun getSettingsSync(): AppSettings?
 
+    @Query("SELECT isPremium FROM app_settings WHERE id = 1")
+    suspend fun getIsPremiumSync(): Boolean?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSettings(settings: AppSettings)
 

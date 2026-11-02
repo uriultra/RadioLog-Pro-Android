@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
     val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs, wasSetupCompleted)
     val viewModel = ViewModelProvider(this, viewModelFactory)[QsoViewModel::class.java]
 
+    com.example.billing.SubscriptionFailsafeManager.startDatabasePremiumMonitor(
+        context = this,
+        lifecycleOwner = this,
+        database = database,
+        repository = repository
+    )
+
     if (com.revenuecat.purchases.Purchases.isConfigured) {
         com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
             com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
