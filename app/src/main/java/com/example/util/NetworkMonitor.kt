@@ -14,9 +14,13 @@ object NetworkMonitor {
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     private var isInitialized = false
+    private var testingOverride: Boolean? = null
 
-    fun setOnlineForTesting(online: Boolean) {
-        _isOnline.value = online
+    fun setOnlineForTesting(online: Boolean?) {
+        testingOverride = online
+        if (online != null) {
+            _isOnline.value = online
+        }
     }
 
     fun init(context: Context) {
@@ -74,6 +78,10 @@ object NetworkMonitor {
     }
 
     fun isCurrentlyOnline(context: Context): Boolean {
+        testingOverride?.let {
+            _isOnline.value = it
+            return it
+        }
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return _isOnline.value
         val online = checkConnectivity(cm)

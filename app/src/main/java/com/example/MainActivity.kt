@@ -83,10 +83,23 @@ class MainActivity : ComponentActivity() {
         com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
             com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
                 val isPremium = customerInfo.entitlements[RadioLogApp.ENTITLEMENT_PREMIUM]?.isActive == true
+                val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this)
                 if (isPremium) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this)
-                    viewModel.unlockAllPremiumFeatures()
+                    if (onlineNow) {
+                        com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this)
+                        viewModel.unlockAllPremiumFeatures()
+                    } else {
+                        com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(this)
+                        if (com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(this)) {
+                            viewModel.pauseSubscription()
+                        } else {
+                            viewModel.unlockAllPremiumFeatures()
+                        }
+                    }
                 } else {
+                    if (onlineNow) {
+                        com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this)
+                    }
                     viewModel.pauseSubscription()
                 }
             }
@@ -115,8 +128,24 @@ class MainActivity : ComponentActivity() {
         val context = androidx.compose.ui.platform.LocalContext.current
         var showNoInternetDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
 
+        if (failsafePopup != null && showNoInternetDialog) {
+            showNoInternetDialog = false
+        }
+
         androidx.compose.runtime.LaunchedEffect(isOnline) {
-            showNoInternetDialog = !isOnline
+            if (!isOnline) {
+                val currentIsPremium = settings?.isPremium
+                    ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
+                    ?: false
+                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                    context = context,
+                    isPremium = currentIsPremium,
+                    onPause = { viewModel.pauseSubscription() }
+                )
+                showNoInternetDialog = com.example.billing.SubscriptionFailsafeManager.popupState.value == null
+            } else {
+                showNoInternetDialog = false
+            }
         }
 
         androidx.compose.runtime.LaunchedEffect(failsafePopup) {
@@ -133,6 +162,9 @@ class MainActivity : ComponentActivity() {
                     isPremium = s.isPremium,
                     onPause = { viewModel.pauseSubscription() }
                 )
+                if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
+                    showNoInternetDialog = false
+                }
             } else {
                 com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
                     context = context,

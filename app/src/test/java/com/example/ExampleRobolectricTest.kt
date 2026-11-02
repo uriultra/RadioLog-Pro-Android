@@ -143,4 +143,69 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `offline failsafe warnings are not reset by cached offline entitlement checks and trigger at 2 4 and 7 days`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    com.example.billing.SubscriptionFailsafeManager.dismissPopup()
+
+    try {
+      // 1. User is online with an active subscription
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      val baseOnlineTime = prefs.getLong("last_online_timestamp", 0L)
+
+      // 2. Device goes offline and 2 days elapse
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      val twoDaysAgo = System.currentTimeMillis() - (2 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit().putLong("last_online_timestamp", twoDaysAgo).commit()
+
+      // Simulate RevenueCat emitting cached offline CustomerInfo while offline
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      // Must NOT overwrite last_online_timestamp while offline!
+      assertEquals(twoDaysAgo, prefs.getLong("last_online_timestamp", 0L))
+
+      var paused = false
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertEquals("Offline Subscription Notice", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+      assertEquals(false, paused)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup()
+
+      // 3. 4 days offline
+      val fourDaysAgo = System.currentTimeMillis() - (4 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit().putLong("last_online_timestamp", fourDaysAgo).commit()
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertEquals("Subscription Pause Warning", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+      assertEquals(false, paused)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup()
+
+      // 4. 7 days offline -> pauses immediately and shows Subscription Paused
+      val sevenDaysAgo = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit().putLong("last_online_timestamp", sevenDaysAgo).commit()
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertEquals("Subscription Paused", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+      assertEquals(true, paused)
+      assertEquals(true, com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))
+      assertEquals(true, baseOnlineTime > 0L)
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup()
+    }
+  }
 }

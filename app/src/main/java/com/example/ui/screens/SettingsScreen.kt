@@ -155,8 +155,15 @@ fun SettingsScreen(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val billingManager = remember { 
         com.example.billing.BillingManager(context, coroutineScope, onPurchaseSuccess = {
-            com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-            viewModel.unlockAllPremiumFeatures()
+            if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
+                com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+                viewModel.unlockAllPremiumFeatures()
+            } else if (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
+                com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(context)
+                viewModel.unlockAllPremiumFeatures()
+            } else {
+                viewModel.pauseSubscription()
+            }
         }) 
     }
     DisposableEffect(lifecycleOwner) {
@@ -1713,13 +1720,21 @@ fun SettingsScreen(
                                     )
                                     Button(
                                         onClick = {
-                                            com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                                context = context,
-                                                coroutineScope = coroutineScope,
-                                                isPremiumCurrent = false,
-                                                onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                                onLock = { viewModel.pauseSubscription() }
-                                            )
+                                            if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Still offline. Please connect to the internet to verify and reactivate your subscription.",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
+                                                    context = context,
+                                                    coroutineScope = coroutineScope,
+                                                    isPremiumCurrent = false,
+                                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
+                                                    onLock = { viewModel.pauseSubscription() }
+                                                )
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                                         modifier = Modifier.fillMaxWidth()

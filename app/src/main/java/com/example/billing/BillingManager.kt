@@ -147,7 +147,17 @@ class BillingManager(
         )
     }
 
-    suspend fun checkPurchasesAsync(forceServerFetch: Boolean = false): Boolean? {
+    suspend fun checkPurchasesAsync(
+        forceServerFetch: Boolean = false,
+        allowCacheFallback: Boolean = true
+    ): Boolean? {
+        val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+        if (!isOnline && SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
+            _hasQueriedPurchases.value = true
+            _isSubscriptionActive.value = false
+            return false
+        }
+
         if (!Purchases.isConfigured) {
             ensureConfigured()
         }
@@ -187,8 +197,8 @@ class BillingManager(
             }
         }
 
-        if (result == null && forceServerFetch) {
-            return checkPurchasesAsync(forceServerFetch = false)
+        if (result == null && forceServerFetch && allowCacheFallback) {
+            return checkPurchasesAsync(forceServerFetch = false, allowCacheFallback = false)
         }
         return result
     }
@@ -290,6 +300,11 @@ class BillingManager(
             onResult(false)
             return
         }
+        val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+        if (!isOnline && SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
+            onResult(false)
+            return
+        }
 
         Purchases.sharedInstance.restorePurchasesWith(
             onError = { error ->
@@ -299,7 +314,7 @@ class BillingManager(
             onSuccess = { customerInfo ->
                 val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
                 handleCustomerInfo(customerInfo)
-                if (hasActive) {
+                if (hasActive && (com.example.util.NetworkMonitor.isCurrentlyOnline(context) || !SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))) {
                     coroutineScope.launch {
                         withContext(Dispatchers.Main) {
                             onPurchaseSuccess()
@@ -313,13 +328,20 @@ class BillingManager(
 
     private fun handleCustomerInfo(customerInfo: CustomerInfo) {
         val entitlement = customerInfo.entitlements[ENTITLEMENT_ID]
-        val isActive = entitlement?.isActive == true
+        val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+        val pausedOffline = !isOnline && SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)
+        val isActive = (entitlement?.isActive == true) && !pausedOffline
+
         _isSubscriptionActive.value = isActive
         _isAutoRenewing.value = entitlement?.willRenew
         _expirationDate.value = entitlement?.expirationDate?.time
 
         if (isActive) {
-            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            if (isOnline) {
+                SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            } else {
+                SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(context)
+            }
             coroutineScope.launch {
                 withContext(Dispatchers.Main) {
                     onPurchaseSuccess()
