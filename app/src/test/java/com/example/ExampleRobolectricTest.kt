@@ -208,4 +208,88 @@ class ExampleRobolectricTest {
       com.example.billing.SubscriptionFailsafeManager.dismissPopup()
     }
   }
+
+  @Test
+  fun `time changes while app is closed or backgrounded still show popups on resume and reset cleanly when date moves backward`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+    try {
+      // 1. User is online with active subscription on Day 0
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+
+      // 2. User goes offline, switches to Settings (background) or closes app, and advances 2 days
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      val day2OnlineBase = System.currentTimeMillis() - (2 * 24 * 60 * 60 * 1000L) - 10_000L
+      prefs.edit().putLong("last_online_timestamp", day2OnlineBase).commit()
+
+      // Background receiver runs while user is in Android Settings
+      com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(context)
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = {}
+      )
+      // Simulate process restart / Activity recreation before user tapped OK (without calling dismissPopup)
+      // When user returns to app and checkOfflineStatus runs on resume, popup MUST still appear
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = {}
+      )
+      assertEquals("Offline Subscription Notice", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+      assertEquals(false, prefs.getBoolean("shown_day_2_warning", false))
+
+      // User taps OK to dismiss Day 2 popup -> now marked shown
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      assertEquals(true, prefs.getBoolean("shown_day_2_warning", false))
+
+      // 3. User advances to Day 7 in Settings -> pauses subscription
+      val day7OnlineBase = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L) - 10_000L
+      prefs.edit().putLong("last_online_timestamp", day7OnlineBase).commit()
+      var isPremiumInDb = true
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremiumInDb,
+        onPause = { isPremiumInDb = false },
+        onUnlock = { isPremiumInDb = true }
+      )
+      assertEquals("Subscription Paused", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+      assertEquals(false, isPremiumInDb)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      assertEquals(true, prefs.getBoolean("shown_day_7_paused_alert", false))
+
+      // 4. User closes the app and resets the date back to Day 0 while still offline
+      val day0OnlineBase = System.currentTimeMillis() - 60_000L
+      prefs.edit().putLong("last_online_timestamp", day0OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(context)
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremiumInDb,
+        onPause = { isPremiumInDb = false },
+        onUnlock = { isPremiumInDb = true }
+      )
+      assertEquals(true, isPremiumInDb)
+      assertEquals(false, prefs.getBoolean("is_paused_by_failsafe", false))
+      assertEquals(false, prefs.getBoolean("shown_day_2_warning", false))
+      assertEquals(false, prefs.getBoolean("shown_day_4_warning", false))
+      assertEquals(false, prefs.getBoolean("shown_day_7_paused_alert", false))
+
+      // 5. User advances to Day 2 again in Settings and returns to app -> Day 2 popup MUST appear again
+      prefs.edit().putLong("last_online_timestamp", day2OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremiumInDb,
+        onPause = { isPremiumInDb = false },
+        onUnlock = { isPremiumInDb = true }
+      )
+      assertEquals("Offline Subscription Notice", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+    }
+  }
 }

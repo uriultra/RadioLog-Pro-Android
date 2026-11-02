@@ -186,7 +186,12 @@ class BillingManager(
                     },
                     onSuccess = { customerInfo ->
                         _hasQueriedPurchases.value = true
-                        val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                        val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                        val hasActive = SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
+                            context = context,
+                            customerInfo = customerInfo,
+                            isOnline = onlineNow
+                        )
                         handleCustomerInfo(customerInfo)
                         if (!isCompleted && continuation.isActive) {
                             isCompleted = true
@@ -312,9 +317,14 @@ class BillingManager(
                 onResult(false)
             },
             onSuccess = { customerInfo ->
-                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                val hasActive = SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
+                    context = context,
+                    customerInfo = customerInfo,
+                    isOnline = onlineNow
+                )
                 handleCustomerInfo(customerInfo)
-                if (hasActive && (com.example.util.NetworkMonitor.isCurrentlyOnline(context) || !SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))) {
+                if (hasActive && (onlineNow || !SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))) {
                     coroutineScope.launch {
                         withContext(Dispatchers.Main) {
                             onPurchaseSuccess()
@@ -330,7 +340,11 @@ class BillingManager(
         val entitlement = customerInfo.entitlements[ENTITLEMENT_ID]
         val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
         val pausedOffline = !isOnline && SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)
-        val isActive = (entitlement?.isActive == true) && !pausedOffline
+        val isActive = SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
+            context = context,
+            customerInfo = customerInfo,
+            isOnline = isOnline
+        ) && !pausedOffline
 
         _isSubscriptionActive.value = isActive
         _isAutoRenewing.value = entitlement?.willRenew

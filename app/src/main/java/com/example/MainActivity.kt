@@ -82,14 +82,24 @@ class MainActivity : ComponentActivity() {
     if (com.revenuecat.purchases.Purchases.isConfigured) {
         com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
             com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
-                val isPremium = customerInfo.entitlements[RadioLogApp.ENTITLEMENT_PREMIUM]?.isActive == true
                 val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this)
+                val isPremium = com.example.billing.SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
+                    context = this,
+                    customerInfo = customerInfo,
+                    isOnline = onlineNow
+                )
                 if (isPremium) {
                     if (onlineNow) {
                         com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this)
                         viewModel.unlockAllPremiumFeatures()
                     } else {
                         com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(this)
+                        com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                            context = this,
+                            isPremium = true,
+                            onPause = { viewModel.pauseSubscription() },
+                            onUnlock = { viewModel.unlockAllPremiumFeatures() }
+                        )
                         if (com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(this)) {
                             viewModel.pauseSubscription()
                         } else {
@@ -140,7 +150,8 @@ class MainActivity : ComponentActivity() {
                 com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
                     context = context,
                     isPremium = currentIsPremium,
-                    onPause = { viewModel.pauseSubscription() }
+                    onPause = { viewModel.pauseSubscription() },
+                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
                 )
                 showNoInternetDialog = com.example.billing.SubscriptionFailsafeManager.popupState.value == null
             } else {
@@ -160,7 +171,8 @@ class MainActivity : ComponentActivity() {
                 com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
                     context = context,
                     isPremium = s.isPremium,
-                    onPause = { viewModel.pauseSubscription() }
+                    onPause = { viewModel.pauseSubscription() },
+                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
                 )
                 if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
                     showNoInternetDialog = false
@@ -219,23 +231,27 @@ class MainActivity : ComponentActivity() {
                 if (event == Lifecycle.Event.ON_RESUME) {
                     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
                         try {
-                            val currentOnline = com.example.util.NetworkMonitor.isOnline.value
-                            val currentSettings = viewModel.appSettings.value
-                            if (currentSettings != null) {
-                                if (currentOnline) {
-                                    com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                        context = context,
-                                        coroutineScope = this,
-                                        isPremiumCurrent = currentSettings.isPremium,
-                                        onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                        onLock = { viewModel.pauseSubscription() }
-                                    )
-                                } else {
-                                    com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                                        context = context,
-                                        isPremium = currentSettings.isPremium,
-                                        onPause = { viewModel.pauseSubscription() }
-                                    )
+                            val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                            val currentIsPremium = viewModel.appSettings.value?.isPremium
+                                ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
+                                ?: false
+                            if (currentOnline) {
+                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
+                                    context = context,
+                                    coroutineScope = this,
+                                    isPremiumCurrent = currentIsPremium,
+                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
+                                    onLock = { viewModel.pauseSubscription() }
+                                )
+                            } else {
+                                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                                    context = context,
+                                    isPremium = currentIsPremium,
+                                    onPause = { viewModel.pauseSubscription() },
+                                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
+                                )
+                                if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
+                                    showNoInternetDialog = false
                                 }
                             }
                         } catch (_: Exception) {}
@@ -317,7 +333,11 @@ class MainActivity : ComponentActivity() {
           if (failsafePopup != null) {
             val popup = failsafePopup!!
             androidx.compose.material3.AlertDialog(
-                onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup() },
+                onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false
+                ),
                 icon = {
                     androidx.compose.material3.Icon(
                         imageVector = if (popup.isReactivatedAlert) androidx.compose.material.icons.Icons.Default.CheckCircle
@@ -347,7 +367,7 @@ class MainActivity : ComponentActivity() {
                 },
                 confirmButton = {
                     androidx.compose.material3.TextButton(
-                        onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup() }
+                        onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) }
                     ) {
                         androidx.compose.material3.Text(
                             "OK",

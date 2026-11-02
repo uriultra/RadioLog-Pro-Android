@@ -39,8 +39,10 @@ object SubscriptionFailsafeManager {
     private const val KEY_LAST_ONLINE_TIMESTAMP = "last_online_timestamp"
     private const val KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP = "last_subscription_check_timestamp"
     private const val KEY_OFFLINE_START_ELAPSED_MS = "offline_start_elapsed_ms"
+    private const val KEY_LAST_SEEN_WALL_CLOCK_MS = "last_seen_wall_clock_ms"
     private const val KEY_SHOWN_DAY_2_WARNING = "shown_day_2_warning"
     private const val KEY_SHOWN_DAY_4_WARNING = "shown_day_4_warning"
+    private const val KEY_SHOWN_DAY_7_PAUSED_ALERT = "shown_day_7_paused_alert"
     private const val KEY_IS_PAUSED_BY_FAILSAFE = "is_paused_by_failsafe"
     private const val KEY_HAD_PREMIUM_BEFORE_PAUSE = "had_premium_before_pause"
 
@@ -49,12 +51,25 @@ object SubscriptionFailsafeManager {
     private const val FOUR_DAYS_MS = 4 * ONE_DAY_MS
     private const val SEVEN_DAYS_MS = 7 * ONE_DAY_MS
 
+    enum class PopupType {
+        NONE,
+        DAY_2_WARNING,
+        DAY_4_WARNING,
+        DAY_7_PAUSED,
+        REACTIVATED,
+        ENDED
+    }
+
     data class FailsafePopup(
         val title: String,
         val message: String,
         val isPausedAlert: Boolean = false,
-        val isReactivatedAlert: Boolean = false
+        val isReactivatedAlert: Boolean = false,
+        val popupType: PopupType = PopupType.NONE
     )
+
+    @Volatile
+    private var appContextRef: Context? = null
 
     private val _popupState = MutableStateFlow<FailsafePopup?>(null)
     val popupState: StateFlow<FailsafePopup?> = _popupState.asStateFlow()
@@ -68,24 +83,115 @@ object SubscriptionFailsafeManager {
     private val checkMutex = Mutex()
 
     private fun getPrefs(context: Context): SharedPreferences {
-        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext ?: context
+        appContextRef = appCtx
+        return appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    fun hadPremiumBeforePause(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
+    }
+
+    fun hasActiveOrGraceEntitlement(
+        context: Context,
+        customerInfo: com.revenuecat.purchases.CustomerInfo,
+        isOnline: Boolean
+    ): Boolean {
+        val entitlement = customerInfo.entitlements[BillingManager.ENTITLEMENT_ID]
+        if (entitlement?.isActive == true) return true
+        if (!isOnline && !isPausedByOfflineFailsafe(context)) {
+            val hasEntitlementRecord = entitlement != null ||
+                customerInfo.allPurchasedProductIds.contains(BillingManager.PRODUCT_ID)
+            if (hasEntitlementRecord && hadPremiumBeforePause(context)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun reconcileOfflineFlagsForDuration(
+        prefs: SharedPreferences,
+        offlineDurationMs: Long,
+        clockMovedBackward: Boolean
+    ) {
+        val editor = prefs.edit()
+        var changed = false
+
+        if (offlineDurationMs < SEVEN_DAYS_MS) {
+            if (prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) {
+                editor.putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+                changed = true
+            }
+            if (prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                changed = true
+            }
+            if (clockMovedBackward && prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                changed = true
+            }
+            _isPaused.value = false
+            if (_popupState.value?.popupType == PopupType.DAY_7_PAUSED) {
+                _popupState.value = null
+            }
+        }
+
+        if (offlineDurationMs < FOUR_DAYS_MS) {
+            if (prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                changed = true
+            }
+            if (clockMovedBackward && prefs.getBoolean(KEY_SHOWN_DAY_2_WARNING, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
+                changed = true
+            }
+            if (_popupState.value?.popupType == PopupType.DAY_4_WARNING) {
+                _popupState.value = null
+            }
+        }
+
+        if (offlineDurationMs < TWO_DAYS_MS) {
+            if (prefs.getBoolean(KEY_SHOWN_DAY_2_WARNING, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
+                changed = true
+            }
+            if (prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)) {
+                editor.putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                changed = true
+            }
+            if (_popupState.value?.popupType == PopupType.DAY_2_WARNING) {
+                _popupState.value = null
+            }
+        }
+
+        if (changed) {
+            editor.apply()
+        }
     }
 
     private fun computeOfflineDurationMs(context: Context, updateState: Boolean = true): Long {
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
         var lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, now)
-        val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+        val lastSeenWallClock = prefs.getLong(KEY_LAST_SEEN_WALL_CLOCK_MS, 0L)
+        val clockMovedBackward = lastSeenWallClock > 0L && now < lastSeenWallClock - 60_000L
         val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
 
-        if (!alreadyPaused && lastOnline > now + 60_000L) {
+        if (updateState) {
+            prefs.edit().putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now).apply()
+        }
+
+        if (lastOnline > now + 60_000L) {
             lastOnline = now
             if (updateState) {
                 prefs.edit()
                     .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
                     .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                     .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                    .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                    .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
                     .apply()
+                _isPaused.value = false
             }
         }
 
@@ -97,7 +203,7 @@ object SubscriptionFailsafeManager {
             }
             savedOfflineElapsed = -1L
         } else {
-            if (savedOfflineElapsed < 0L || currentElapsed < savedOfflineElapsed) {
+            if (savedOfflineElapsed < 0L || currentElapsed < savedOfflineElapsed || clockMovedBackward) {
                 savedOfflineElapsed = currentElapsed
                 if (updateState) {
                     prefs.edit().putLong(KEY_OFFLINE_START_ELAPSED_MS, currentElapsed).apply()
@@ -111,7 +217,49 @@ object SubscriptionFailsafeManager {
         } else {
             0L
         }
-        return maxOf(wallOfflineMs, monotonicOfflineMs)
+        val durationMs = maxOf(wallOfflineMs, monotonicOfflineMs)
+        if (updateState) {
+            reconcileOfflineFlagsForDuration(prefs, durationMs, clockMovedBackward)
+        }
+        return durationMs
+    }
+
+    fun handleBackgroundTimeOrDateChanged(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val prefs = getPrefs(appContext)
+        val now = System.currentTimeMillis()
+        val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(appContext)
+
+        if (isOnline && !prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) {
+            prefs.edit()
+                .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+                .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
+                .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
+                .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
+                .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                .apply()
+            _offlineDaysState.value = 0
+            return
+        }
+
+        val wasPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+        val offlineDurationMs = computeOfflineDurationMs(appContext, updateState = true)
+        _offlineDaysState.value = (offlineDurationMs / ONE_DAY_MS).toInt()
+
+        val hadPremium = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) || wasPaused
+        if (hadPremium && offlineDurationMs < SEVEN_DAYS_MS) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val database = AppDatabase.getDatabase(appContext)
+                    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
+                    if (repository.getIsPremiumSync() == false) {
+                        repository.setPremiumStatus(true)
+                        database.invalidationTracker.refreshVersionsAsync()
+                    }
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     fun init(context: Context) {
@@ -130,7 +278,11 @@ object SubscriptionFailsafeManager {
         if (isOnline && !paused) {
             prefs.edit()
                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+                .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
                 .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
+                .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
+                .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                 .apply()
             _offlineDaysState.value = 0
         } else {
@@ -139,7 +291,33 @@ object SubscriptionFailsafeManager {
         }
     }
 
-    fun dismissPopup() {
+    fun dismissPopup(context: Context? = null) {
+        val currentPopup = _popupState.value
+        val ctx = context?.applicationContext ?: appContextRef
+        if (currentPopup != null && ctx != null) {
+            val prefs = getPrefs(ctx)
+            when (currentPopup.popupType) {
+                PopupType.DAY_2_WARNING -> {
+                    prefs.edit()
+                        .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
+                        .apply()
+                }
+                PopupType.DAY_4_WARNING -> {
+                    prefs.edit()
+                        .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
+                        .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
+                        .apply()
+                }
+                PopupType.DAY_7_PAUSED -> {
+                    prefs.edit()
+                        .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
+                        .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
+                        .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, true)
+                        .apply()
+                }
+                else -> {}
+            }
+        }
         _popupState.value = null
     }
 
@@ -161,9 +339,11 @@ object SubscriptionFailsafeManager {
         prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
             .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now)
+            .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
             .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
             .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
             .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+            .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
             .apply()
@@ -178,9 +358,11 @@ object SubscriptionFailsafeManager {
         prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
             .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now)
+            .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
             .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
             .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
             .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+            .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
             .apply()
@@ -191,35 +373,33 @@ object SubscriptionFailsafeManager {
     fun checkOfflineStatus(
         context: Context,
         isPremium: Boolean,
-        onPause: () -> Unit
+        onPause: () -> Unit,
+        onUnlock: (() -> Unit)? = null
     ) {
         val prefs = getPrefs(context)
+        val wasPausedBeforeCheck = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         val offlineDurationMs = computeOfflineDurationMs(context, updateState = true)
         val offlineDays = (offlineDurationMs / ONE_DAY_MS).toInt()
         _offlineDaysState.value = offlineDays
 
-        val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
-        if (!alreadyPaused) {
-            if (offlineDurationMs < TWO_DAYS_MS && prefs.getBoolean(KEY_SHOWN_DAY_2_WARNING, false)) {
-                prefs.edit()
-                    .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
-                    .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
-                    .apply()
-            } else if (offlineDurationMs < FOUR_DAYS_MS && prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)) {
-                prefs.edit()
-                    .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
-                    .apply()
-            }
+        if (isPremium && !prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
+            prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true).apply()
         }
 
         val hadPremium = isPremium ||
             prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) ||
-            alreadyPaused
+            wasPausedBeforeCheck
 
         if (!hadPremium) return
 
+        if (offlineDurationMs < SEVEN_DAYS_MS && (wasPausedBeforeCheck || !isPremium) && prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
+            onUnlock?.invoke()
+        }
+
         when {
             offlineDurationMs >= SEVEN_DAYS_MS -> {
+                val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+                val shownDay7 = prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                 if (!alreadyPaused || isPremium) {
                     prefs.edit()
                         .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, true)
@@ -227,40 +407,40 @@ object SubscriptionFailsafeManager {
                         .apply()
                     _isPaused.value = true
                     onPause()
+                } else {
+                    _isPaused.value = true
+                }
+                if (!shownDay7) {
                     _popupState.value = FailsafePopup(
                         title = "Subscription Paused",
                         message = "Your device hasn't had an internet connection for more than a week (7 days), so the app could not perform its weekly subscription check.\n\nYour premium subscription has been paused. The moment you connect to the internet, the app will check for an active subscription and immediately reactivate your premium features.",
                         isPausedAlert = true,
-                        isReactivatedAlert = false
+                        isReactivatedAlert = false,
+                        popupType = PopupType.DAY_7_PAUSED
                     )
                 }
             }
             offlineDurationMs >= FOUR_DAYS_MS -> {
                 val shownDay4 = prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)
-                if (isPremium && !shownDay4) {
-                    prefs.edit()
-                        .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
-                        .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
-                        .apply()
+                if (!shownDay4) {
                     _popupState.value = FailsafePopup(
                         title = "Subscription Pause Warning",
                         message = "You haven't had an internet connection on this device for 4 days. If you don't connect to the internet within 3 days, your subscription will be paused until you connect to the internet.",
                         isPausedAlert = false,
-                        isReactivatedAlert = false
+                        isReactivatedAlert = false,
+                        popupType = PopupType.DAY_4_WARNING
                     )
                 }
             }
             offlineDurationMs >= TWO_DAYS_MS -> {
                 val shownDay2 = prefs.getBoolean(KEY_SHOWN_DAY_2_WARNING, false)
-                if (isPremium && !shownDay2) {
-                    prefs.edit()
-                        .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
-                        .apply()
+                if (!shownDay2) {
                     _popupState.value = FailsafePopup(
                         title = "Offline Subscription Notice",
                         message = "You haven't had an internet connection on this device for 2 days. If you don't connect to the internet within 5 days, your subscription will be paused until you connect to the internet.",
                         isPausedAlert = false,
-                        isReactivatedAlert = false
+                        isReactivatedAlert = false,
+                        popupType = PopupType.DAY_2_WARNING
                     )
                 }
             }
@@ -278,7 +458,8 @@ object SubscriptionFailsafeManager {
             checkOfflineStatus(
                 context = context,
                 isPremium = isPremiumCurrent,
-                onPause = onLock
+                onPause = onLock,
+                onUnlock = onUnlock
             )
             return
         }
@@ -288,9 +469,11 @@ object SubscriptionFailsafeManager {
             val now = System.currentTimeMillis()
             prefs.edit()
                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+                .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
                 .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                 .apply()
             _offlineDaysState.value = 0
         }
@@ -332,11 +515,13 @@ object SubscriptionFailsafeManager {
                             prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
+                                .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, checkTime)
                                 .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                                 .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
                                 .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                                .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                                 .apply()
                             _isPaused.value = false
                             _offlineDaysState.value = 0
@@ -347,7 +532,8 @@ object SubscriptionFailsafeManager {
                                     title = "Subscription Reactivated",
                                     message = "Internet connection restored! We verified your active premium subscription and immediately reactivated all your premium features.",
                                     isPausedAlert = false,
-                                    isReactivatedAlert = true
+                                    isReactivatedAlert = true,
+                                    popupType = PopupType.REACTIVATED
                                 )
                             } else if (_popupState.value?.isReactivatedAlert == false) {
                                 _popupState.value = null
@@ -357,11 +543,13 @@ object SubscriptionFailsafeManager {
                             prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
+                                .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, checkTime)
                                 .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                                 .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
                                 .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
+                                .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                                 .apply()
                             _isPaused.value = false
                             _offlineDaysState.value = 0
@@ -372,7 +560,8 @@ object SubscriptionFailsafeManager {
                                     title = "Subscription Ended",
                                     message = "Your premium subscription is no longer active. Premium features have been turned off.",
                                     isPausedAlert = true,
-                                    isReactivatedAlert = false
+                                    isReactivatedAlert = false,
+                                    popupType = PopupType.ENDED
                                 )
                             }
                         }
@@ -400,6 +589,7 @@ object SubscriptionFailsafeManager {
             if (!wasPaused) {
                 prefs.edit()
                     .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+                    .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
                     .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                     .apply()
                 _offlineDaysState.value = 0
@@ -421,7 +611,8 @@ object SubscriptionFailsafeManager {
             checkOfflineStatus(
                 context = context,
                 isPremium = isPremiumCurrent,
-                onPause = onPause
+                onPause = onPause,
+                onUnlock = onUnlock
             )
         }
     }
@@ -432,13 +623,16 @@ object SubscriptionFailsafeManager {
         onPause: () -> Unit
     ) {
         val prefs = getPrefs(context)
-        val simulatedLastOnline = System.currentTimeMillis() - (days * ONE_DAY_MS) - 60_000L
+        val now = System.currentTimeMillis()
+        val simulatedLastOnline = now - (days * ONE_DAY_MS) - 60_000L
         prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, simulatedLastOnline)
+            .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
             .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
             .putBoolean(KEY_SHOWN_DAY_2_WARNING, days > 2)
             .putBoolean(KEY_SHOWN_DAY_4_WARNING, days > 4)
+            .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .apply()
         _isPaused.value = false
@@ -447,9 +641,9 @@ object SubscriptionFailsafeManager {
 
     fun isPausedByOfflineFailsafe(context: Context): Boolean {
         val prefs = getPrefs(context)
-        if (prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) return true
         val offlineDurationMs = computeOfflineDurationMs(context, updateState = false)
-        return offlineDurationMs >= SEVEN_DAYS_MS
+        if (offlineDurationMs >= SEVEN_DAYS_MS) return true
+        return prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false) && offlineDurationMs >= SEVEN_DAYS_MS
     }
 
     suspend fun verifyAndSyncDatabasePremiumState(
@@ -543,6 +737,12 @@ object SubscriptionFailsafeManager {
                                 repository.setPremiumStatus(false)
                                 database.invalidationTracker.refreshVersionsAsync()
                             }
+                        },
+                        onUnlock = {
+                            lifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                                repository.setPremiumStatus(true)
+                                database.invalidationTracker.refreshVersionsAsync()
+                            }
                         }
                     )
                 }
@@ -573,6 +773,7 @@ object SubscriptionFailsafeManager {
                     if (abs(now - lastOnline) >= 60_000L) {
                         prefs.edit()
                             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
+                            .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
                             .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                             .apply()
                         _offlineDaysState.value = 0
@@ -710,7 +911,8 @@ object SubscriptionFailsafeManager {
             title = "Subscription Reactivated",
             message = "Internet connection restored! We verified your active premium subscription and immediately reactivated all your premium features.",
             isPausedAlert = false,
-            isReactivatedAlert = true
+            isReactivatedAlert = true,
+            popupType = PopupType.REACTIVATED
         )
     }
 }
