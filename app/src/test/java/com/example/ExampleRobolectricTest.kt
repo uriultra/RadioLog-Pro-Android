@@ -2,7 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -287,6 +287,120 @@ class ExampleRobolectricTest {
         onUnlock = { isPremiumInDb = true }
       )
       assertEquals("Offline Subscription Notice", com.example.billing.SubscriptionFailsafeManager.popupState.value?.title)
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+    }
+  }
+
+  @Test
+  fun `offline failsafe messages adapt dynamically to days passed and skipped openings`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+    try {
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      var isPremium = true
+      val now = System.currentTimeMillis()
+
+      // Case 1: Day 3 without having opened on Day 2 -> adapts to 3 days and 4 days remaining
+      val day3Ago = now - (3 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit()
+        .putLong("last_online_timestamp", day3Ago)
+        .putBoolean("had_premium_before_pause", true)
+        .commit()
+
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      val popupDay3 = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(popupDay3)
+      assertEquals("Offline Subscription Notice", popupDay3?.title)
+      assertTrue(popupDay3?.message?.contains("for 3 days") == true)
+      assertTrue(popupDay3?.message?.contains("within 4 days") == true)
+
+      // Dismiss Day 3 notice
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      assertTrue(prefs.getBoolean("shown_day_2_warning", false))
+
+      // Re-checking on Day 3 shows nothing because user already opened and dismissed
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      assertNull(com.example.billing.SubscriptionFailsafeManager.popupState.value)
+
+      // Case 2: User skips Day 4 and opens on Day 5 -> adapts to 5 days and 2 days remaining
+      val day5Ago = now - (5 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit().putLong("last_online_timestamp", day5Ago).commit()
+
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      val popupDay5 = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(popupDay5)
+      assertEquals("Subscription Pause Warning", popupDay5?.title)
+      assertTrue(popupDay5?.message?.contains("for 5 days") == true)
+      assertTrue(popupDay5?.message?.contains("within 2 days") == true)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+      // Case 3: User skips Day 4 and Day 5, opens on Day 6
+      prefs.edit()
+        .putBoolean("shown_day_4_warning", false)
+        .putLong("last_online_timestamp", now - (6 * 24 * 60 * 60 * 1000L) - 5_000L)
+        .commit()
+
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      val popupDay6 = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(popupDay6)
+      assertEquals("Subscription Pause Warning", popupDay6?.title)
+      assertTrue(popupDay6?.message?.contains("for 6 days") == true)
+      assertTrue(popupDay6?.message?.contains("within 1 day") == true)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+      // Case 4: Exactly 7 days offline -> pauses and shows "for 7 days"
+      val day7Ago = now - (7 * 24 * 60 * 60 * 1000L) - 5_000L
+      prefs.edit().putLong("last_online_timestamp", day7Ago).commit()
+
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      assertEquals(false, isPremium)
+      val popupDay7 = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(popupDay7)
+      assertEquals("Subscription Paused", popupDay7?.title)
+      assertTrue(popupDay7?.message?.contains("for 7 days") == true)
+      assertFalse(popupDay7?.message?.contains("for more than 7 days") == true)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+      // Case 5: More than 7 days offline (e.g. Day 9) without having opened on Day 7 -> shows "more than 7 days"
+      prefs.edit()
+        .putBoolean("shown_day_7_paused_alert", false)
+        .putLong("last_online_timestamp", now - (9 * 24 * 60 * 60 * 1000L) - 5_000L)
+        .commit()
+
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = isPremium,
+        onPause = { isPremium = false }
+      )
+      val popupDay9 = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(popupDay9)
+      assertEquals("Subscription Paused", popupDay9?.title)
+      assertTrue(popupDay9?.message?.contains("for more than 7 days") == true)
     } finally {
       com.example.util.NetworkMonitor.setOnlineForTesting(null)
       com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)

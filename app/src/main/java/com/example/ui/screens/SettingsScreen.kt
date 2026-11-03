@@ -1713,8 +1713,9 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onErrorContainer
                                         )
                                     }
+                                    val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
                                     Text(
-                                        text = "Your subscription was paused because this device hasn't had an internet connection for more than a week (7 days). Connect to the internet to verify your subscription and immediately restore all premium features.",
+                                        text = "Your subscription was paused because this device hasn't had an internet connection for $durationText. Connect to the internet to verify your subscription and immediately restore all premium features.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )

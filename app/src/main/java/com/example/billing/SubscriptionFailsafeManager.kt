@@ -411,9 +411,10 @@ object SubscriptionFailsafeManager {
                     _isPaused.value = true
                 }
                 if (!shownDay7) {
+                    val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
                     _popupState.value = FailsafePopup(
                         title = "Subscription Paused",
-                        message = "Your device hasn't had an internet connection for more than a week (7 days), so the app could not perform its weekly subscription check.\n\nYour premium subscription has been paused. The moment you connect to the internet, the app will check for an active subscription and immediately reactivate your premium features.",
+                        message = "Your device hasn't had an internet connection for $durationText, so the app could not perform its weekly subscription check.\n\nYour premium subscription has been paused. The moment you connect to the internet, the app will check for an active subscription and immediately reactivate your premium features.",
                         isPausedAlert = true,
                         isReactivatedAlert = false,
                         popupType = PopupType.DAY_7_PAUSED
@@ -423,9 +424,11 @@ object SubscriptionFailsafeManager {
             offlineDurationMs >= FOUR_DAYS_MS -> {
                 val shownDay4 = prefs.getBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                 if (!shownDay4) {
+                    val remainingDays = (7 - offlineDays).coerceAtLeast(1)
+                    val remainingText = if (remainingDays == 1) "1 day" else "$remainingDays days"
                     _popupState.value = FailsafePopup(
                         title = "Subscription Pause Warning",
-                        message = "You haven't had an internet connection on this device for 4 days. If you don't connect to the internet within 3 days, your subscription will be paused until you connect to the internet.",
+                        message = "You haven't had an internet connection on this device for $offlineDays days. If you don't connect to the internet within $remainingText, your subscription will be paused until you connect to the internet.",
                         isPausedAlert = false,
                         isReactivatedAlert = false,
                         popupType = PopupType.DAY_4_WARNING
@@ -435,9 +438,11 @@ object SubscriptionFailsafeManager {
             offlineDurationMs >= TWO_DAYS_MS -> {
                 val shownDay2 = prefs.getBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                 if (!shownDay2) {
+                    val remainingDays = (7 - offlineDays).coerceAtLeast(1)
+                    val remainingText = if (remainingDays == 1) "1 day" else "$remainingDays days"
                     _popupState.value = FailsafePopup(
                         title = "Offline Subscription Notice",
-                        message = "You haven't had an internet connection on this device for 2 days. If you don't connect to the internet within 5 days, your subscription will be paused until you connect to the internet.",
+                        message = "You haven't had an internet connection on this device for $offlineDays days. If you don't connect to the internet within $remainingText, your subscription will be paused until you connect to the internet.",
                         isPausedAlert = false,
                         isReactivatedAlert = false,
                         popupType = PopupType.DAY_2_WARNING
