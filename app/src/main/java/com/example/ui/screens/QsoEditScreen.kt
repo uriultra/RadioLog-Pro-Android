@@ -1150,10 +1150,6 @@ fun PreviousQsosDialog(
     val trimmedCall = remember(callsign) { CallsignHelper.extractBaseCallsign(callsign).uppercase() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 560.dp),
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 text = "Previous QSOs with $trimmedCall (${previousQsos.size})",
@@ -1164,9 +1160,7 @@ fun PreviousQsosDialog(
         tonalElevation = 6.dp,
         text = {
             androidx.compose.foundation.lazy.LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 500.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(previousQsos, key = { it.id }) { qso ->
@@ -1236,10 +1230,6 @@ fun ViewOnlyQsoDetailsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 560.dp),
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 text = "QSO Details - ${qso.callsign}",
