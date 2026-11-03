@@ -22,7 +22,10 @@ data class QrzResponse(
 )
 
 class QrzService {
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
     private var sessionKey: String? = null
 
     private var currentUsername: String? = null

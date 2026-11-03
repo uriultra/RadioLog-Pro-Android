@@ -89,6 +89,9 @@ class QsoViewModel(
 
     private val _hasQrzPage = MutableStateFlow(false)
     val hasQrzPage: StateFlow<Boolean> = _hasQrzPage
+
+    private var lookupJob: kotlinx.coroutines.Job? = null
+    private var qrzPageJob: kotlinx.coroutines.Job? = null
     
     init {
         viewModelScope.launch {
@@ -233,76 +236,96 @@ class QsoViewModel(
         val settings = appSettings.value ?: return
         val clean = callsign.trim().uppercase()
         val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+
+        lookupJob?.cancel()
+        qrzPageJob?.cancel()
+
         if (clean.isBlank()) {
             _hasQrzPage.value = false
+            _isLookupLoading.value = false
             return
         }
-        viewModelScope.launch {
+
+        // If editing an existing QSO and the callsign was NOT changed by user,
+        // do not change any fields (operatorName, gridSquare, etc.) on page load (even if QRZ API is on).
+        val isExistingQsoOnLoad = _currentQso.value.id != 0 && !isCallsignChangedByUser
+
+        // 1. Immediately perform local prefix lookup (0 ms, completely offline ARRL dataset)
+        val prefixData = if (!isExistingQsoOnLoad) com.example.network.getPrefixData(clean) else emptyMap()
+        if (prefixData.isNotEmpty() && _currentQso.value.callsign.trim().uppercase() == clean) {
+            updateCurrentQso(
+                country = prefixData["country"]?.takeIf { it.isNotBlank() } ?: _currentQso.value.country,
+                dxcc = prefixData["dxcc"]?.takeIf { it.isNotBlank() } ?: _currentQso.value.dxcc,
+                ituZone = prefixData["itu"]?.takeIf { it.isNotBlank() } ?: _currentQso.value.ituZone,
+                cqZone = prefixData["cq"]?.takeIf { it.isNotBlank() } ?: _currentQso.value.cqZone
+            )
+        }
+
+        val isOnline = com.example.util.NetworkMonitor.isOnline.value
+
+        // 2. If QRZ XML API is connected and device is online, perform remote lookup for name/grid
+        if (isOnline && isQrzConnected && !isExistingQsoOnLoad) {
             _isLookupLoading.value = true
-            _hasQrzPage.value = false
+            lookupJob = viewModelScope.launch {
+                try {
+                    val remoteResponse = repository.lookupCallsign(clean, settings.qrzUsername, settings.qrzPassword)
+                    if (_currentQso.value.callsign.trim().uppercase() == clean && remoteResponse != null) {
+                        val currentCountry = _currentQso.value.country
+                        val currentName = _currentQso.value.operatorName
+                        val currentGrid = _currentQso.value.gridSquare
 
-            var pageExists = false
-            var response: com.example.network.QrzResponse? = null
+                        val finalName = if (isNameManuallyEntered) {
+                            currentName
+                        } else if (!remoteResponse.name.isNullOrBlank()) {
+                            remoteResponse.name!!
+                        } else {
+                            currentName
+                        }
 
-            val isOnline = com.example.util.NetworkMonitor.isOnline.value
-            if (isOnline) {
-                if (isQrzConnected) {
-                    response = repository.lookupCallsign(clean, settings.qrzUsername, settings.qrzPassword)
-                    if (response != null && !response.callsign.isNullOrBlank()) {
-                        pageExists = true
-                        repository.markQrzPageExists(clean, true)
-                    } else {
-                        pageExists = repository.checkHasQrzPage(clean)
+                        val finalGrid = if (isGridManuallyEntered) {
+                            currentGrid
+                        } else {
+                            remoteResponse.grid?.takeIf { it.isNotBlank() }?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: currentGrid
+                        }
+
+                        updateCurrentQso(
+                            operatorName = finalName,
+                            country = remoteResponse.country?.takeIf { it.isNotBlank() } ?: currentCountry,
+                            dxcc = remoteResponse.dxcc?.takeIf { it.isNotBlank() } ?: _currentQso.value.dxcc,
+                            ituZone = remoteResponse.itu?.takeIf { it.isNotBlank() } ?: _currentQso.value.ituZone,
+                            cqZone = remoteResponse.cq?.takeIf { it.isNotBlank() } ?: _currentQso.value.cqZone,
+                            gridSquare = finalGrid
+                        )
+
+                        if (!remoteResponse.callsign.isNullOrBlank()) {
+                            _hasQrzPage.value = true
+                            repository.markQrzPageExists(clean, true)
+                        }
                     }
-                } else {
-                    response = repository.lookupCallsign(clean, "", "")
-                    pageExists = repository.checkHasQrzPage(clean)
-                }
-            } else {
-                response = repository.lookupCallsign(clean, "", "")
-                pageExists = false
-            }
-            
-            // Check if the current callsign still matches what we looked up.
-            // If the user cleared the form or started typing a new callsign, we abort updating.
-            if (_currentQso.value.callsign.trim().uppercase() == clean) {
-                _hasQrzPage.value = pageExists
-
-                // If editing an existing QSO and the callsign was NOT changed by user,
-                // do not change any fields (operatorName, gridSquare, etc.) on page load (even if QRZ API is on).
-                val isExistingQsoOnLoad = _currentQso.value.id != 0 && !isCallsignChangedByUser
-
-                if (!isExistingQsoOnLoad && response != null) {
-                    val currentCountry = _currentQso.value.country
-                    val currentName = _currentQso.value.operatorName
-                    val currentGrid = _currentQso.value.gridSquare
-
-                    val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
-                    val finalName = if (isNameManuallyEntered) {
-                        currentName
-                    } else if (isQrzConnected && !response.name.isNullOrBlank()) {
-                        response.name!!
-                    } else {
-                        currentName
-                    }
-
-                    val finalGrid = if (isGridManuallyEntered) {
-                        currentGrid
-                    } else {
-                        response.grid?.takeIf { it.isNotBlank() }?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: currentGrid
-                    }
-
-                    updateCurrentQso(
-                        operatorName = finalName,
-                        country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
-                        dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: _currentQso.value.dxcc,
-                        ituZone = response.itu?.takeIf { it.isNotBlank() } ?: _currentQso.value.ituZone,
-                        cqZone = response.cq?.takeIf { it.isNotBlank() } ?: _currentQso.value.cqZone,
-                        gridSquare = finalGrid
-                    )
+                } catch (e: Exception) {
+                    android.util.Log.e("QsoViewModel", "Error looking up QRZ data", e)
+                } finally {
+                    _isLookupLoading.value = false
                 }
             }
+        } else {
             _isLookupLoading.value = false
+        }
+
+        // 3. Asynchronously check if QRZ page exists for the callsign in the background
+        if (isOnline && com.example.util.CallsignHelper.isValidCallsign(clean)) {
+            qrzPageJob = viewModelScope.launch {
+                try {
+                    val pageExists = repository.checkHasQrzPage(clean)
+                    if (_currentQso.value.callsign.trim().uppercase() == clean) {
+                        _hasQrzPage.value = pageExists
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.d("QsoViewModel", "Error checking QRZ page: ${e.message}")
+                }
+            }
+        } else {
+            _hasQrzPage.value = false
         }
     }
 

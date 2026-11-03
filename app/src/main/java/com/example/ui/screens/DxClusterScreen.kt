@@ -726,27 +726,33 @@ fun DxSpotLogPage(
             }
 
             if (isOnline && CallsignHelper.isValidCallsign(call)) {
-                isLookupLoading = true
-                try {
-                    val response = viewModel.lookupCallsignDirect(call)
-                    if (response != null) {
-                        val currentCountry = qso.country
-                        qso = qso.copy(
-                            operatorName = response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName,
-                            country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
-                            dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
-                            ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
-                            cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone
-                        )
-                        if (!response.callsign.isNullOrBlank()) {
-                            hasQrzPage = true
+                if (isQrzConnected) {
+                    isLookupLoading = true
+                    try {
+                        val response = viewModel.lookupCallsignDirect(call)
+                        if (response != null) {
+                            val currentCountry = qso.country
+                            qso = qso.copy(
+                                operatorName = response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName,
+                                country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
+                                dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
+                                ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
+                                cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone
+                            )
+                            if (!response.callsign.isNullOrBlank()) {
+                                hasQrzPage = true
+                            }
                         }
+                    } catch (_: Exception) {}
+                    isLookupLoading = false
+                }
+                if (!hasQrzPage) {
+                    launch {
+                        try {
+                            hasQrzPage = viewModel.checkQrzPageExists(call)
+                        } catch (_: Exception) {}
                     }
-                    if (!hasQrzPage) {
-                        hasQrzPage = viewModel.checkQrzPageExists(call)
-                    }
-                } catch (_: Exception) {}
-                isLookupLoading = false
+                }
             }
         }
     }
