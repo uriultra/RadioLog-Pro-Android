@@ -12,7 +12,6 @@
 # Keep app data entities, models, and network DTOs
 -keep class com.example.data.** { *; }
 -keep class com.example.network.** { *; }
--keep class com.example.billing.** { *; }
 -keep class com.example.util.** { *; }
 
 # Google Play Services

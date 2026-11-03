@@ -88,8 +88,43 @@ object SubscriptionFailsafeManager {
         return appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private fun signState(
+        editor: SharedPreferences.Editor,
+        context: Context,
+        hadPremium: Boolean,
+        isPaused: Boolean,
+        lastOnline: Long,
+        lastCheck: Long
+    ): SharedPreferences.Editor {
+        val sig = com.example.security.FailsafeStateSigner.computeSignature(
+            context = context,
+            hadPremium = hadPremium,
+            isPaused = isPaused,
+            lastOnline = lastOnline,
+            lastCheck = lastCheck
+        )
+        return editor.putString(com.example.security.FailsafeStateSigner.KEY_STATE_SIGNATURE, sig)
+    }
+
     fun hadPremiumBeforePause(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
+        val prefs = getPrefs(context)
+        if (!prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) return false
+        if (!com.example.security.FailsafeStateSigner.isSignatureValid(context, prefs)) {
+            Log.e("SubscriptionFailsafe", "Security check failed: subscription_failsafe_prefs integrity invalid. Forged premium status rejected.")
+            return false
+        }
+        return true
+    }
+
+    fun reSignStateForTesting(context: Context) {
+        val prefs = getPrefs(context)
+        val editor = prefs.edit()
+        val hadPremium = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
+        val isPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+        val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, 0L)
+        val lastCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, 0L)
+        signState(editor, context, hadPremium = hadPremium, isPaused = isPaused, lastOnline = lastOnline, lastCheck = lastCheck)
+        editor.commit()
     }
 
     fun hasActiveOrGraceEntitlement(
@@ -97,6 +132,10 @@ object SubscriptionFailsafeManager {
         customerInfo: com.revenuecat.purchases.CustomerInfo,
         isOnline: Boolean
     ): Boolean {
+        if (com.example.security.AppIntegrityChecker.isAppTampered(context)) {
+            Log.e("SubscriptionFailsafe", "App tampering detected! Disabling offline premium entitlement.")
+            return false
+        }
         val entitlement = customerInfo.entitlements[BillingManager.ENTITLEMENT_ID]
         if (entitlement?.isActive == true) return true
         if (!isOnline && !isPausedByOfflineFailsafe(context)) {
@@ -165,6 +204,13 @@ object SubscriptionFailsafeManager {
         }
 
         if (changed) {
+            appContextRef?.let { ctx ->
+                val hadPremium = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
+                val isPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+                val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, 0L)
+                val lastCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, 0L)
+                signState(editor, ctx, hadPremium = hadPremium, isPaused = isPaused, lastOnline = lastOnline, lastCheck = lastCheck)
+            }
             editor.apply()
         }
     }
@@ -324,7 +370,12 @@ object SubscriptionFailsafeManager {
     fun recordActiveEntitlementSeenOffline(context: Context) {
         val prefs = getPrefs(context)
         if (!prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
-            prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true).apply()
+            val editor = prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
+            val isPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+            val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, System.currentTimeMillis())
+            val lastCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, System.currentTimeMillis())
+            signState(editor, context, hadPremium = true, isPaused = isPaused, lastOnline = lastOnline, lastCheck = lastCheck)
+            editor.apply()
         }
     }
 
@@ -336,7 +387,7 @@ object SubscriptionFailsafeManager {
         }
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
-        prefs.edit()
+        val editor = prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
             .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now)
             .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
@@ -346,7 +397,8 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
-            .apply()
+        signState(editor, context, hadPremium = true, isPaused = false, lastOnline = now, lastCheck = now)
+        editor.apply()
         _isPaused.value = false
         _offlineDaysState.value = 0
     }
@@ -355,7 +407,7 @@ object SubscriptionFailsafeManager {
         if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) return
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
-        prefs.edit()
+        val editor = prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
             .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now)
             .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
@@ -365,7 +417,8 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
-            .apply()
+        signState(editor, context, hadPremium = false, isPaused = false, lastOnline = now, lastCheck = now)
+        editor.apply()
         _isPaused.value = false
         _offlineDaysState.value = 0
     }
@@ -401,10 +454,13 @@ object SubscriptionFailsafeManager {
                 val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
                 val shownDay7 = prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                 if (!alreadyPaused || isPremium) {
-                    prefs.edit()
+                    val editor = prefs.edit()
                         .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, true)
                         .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
-                        .apply()
+                    val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, System.currentTimeMillis())
+                    val lastCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, System.currentTimeMillis())
+                    signState(editor, context, hadPremium = true, isPaused = true, lastOnline = lastOnline, lastCheck = lastCheck)
+                    editor.apply()
                     _isPaused.value = true
                     onPause()
                 } else {
@@ -517,7 +573,7 @@ object SubscriptionFailsafeManager {
                         val checkTime = System.currentTimeMillis()
                         if (hasActiveSub == true) {
                             val currentlyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false) || wasPausedByFailsafe
-                            prefs.edit()
+                            val editor = prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, checkTime)
@@ -527,7 +583,8 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
-                                .apply()
+                            signState(editor, context, hadPremium = true, isPaused = false, lastOnline = checkTime, lastCheck = checkTime)
+                            editor.apply()
                             _isPaused.value = false
                             _offlineDaysState.value = 0
                             onUnlock()
@@ -545,7 +602,7 @@ object SubscriptionFailsafeManager {
                             }
                         } else if (hasActiveSub == false) {
                             val hadPremiumBefore = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
-                            prefs.edit()
+                            val editor = prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, checkTime)
@@ -555,7 +612,8 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
-                                .apply()
+                            signState(editor, context, hadPremium = false, isPaused = false, lastOnline = checkTime, lastCheck = checkTime)
+                            editor.apply()
                             _isPaused.value = false
                             _offlineDaysState.value = 0
                             onLock()
@@ -630,7 +688,7 @@ object SubscriptionFailsafeManager {
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
         val simulatedLastOnline = now - (days * ONE_DAY_MS) - 60_000L
-        prefs.edit()
+        val editor = prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, simulatedLastOnline)
             .putLong(KEY_LAST_SEEN_WALL_CLOCK_MS, now)
             .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
@@ -639,7 +697,8 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_SHOWN_DAY_4_WARNING, days > 4)
             .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
-            .apply()
+        signState(editor, context, hadPremium = true, isPaused = false, lastOnline = simulatedLastOnline, lastCheck = now)
+        editor.apply()
         _isPaused.value = false
         checkOfflineStatus(context = context, isPremium = true, onPause = onPause)
     }

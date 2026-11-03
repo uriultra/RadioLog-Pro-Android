@@ -180,7 +180,7 @@ class ExampleRobolectricTest {
       // 3. 4 days offline
       val fourDaysAgo = System.currentTimeMillis() - (4 * 24 * 60 * 60 * 1000L) - 5_000L
       prefs.edit().putLong("last_online_timestamp", fourDaysAgo).commit()
-      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
         isPremium = true,
@@ -193,7 +193,7 @@ class ExampleRobolectricTest {
       // 4. 7 days offline -> pauses immediately and shows Subscription Paused
       val sevenDaysAgo = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L) - 5_000L
       prefs.edit().putLong("last_online_timestamp", sevenDaysAgo).commit()
-      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
         isPremium = true,
@@ -225,6 +225,7 @@ class ExampleRobolectricTest {
       com.example.util.NetworkMonitor.setOnlineForTesting(false)
       val day2OnlineBase = System.currentTimeMillis() - (2 * 24 * 60 * 60 * 1000L) - 10_000L
       prefs.edit().putLong("last_online_timestamp", day2OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       // Background receiver runs while user is in Android Settings
       com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(context)
@@ -250,6 +251,7 @@ class ExampleRobolectricTest {
       // 3. User advances to Day 7 in Settings -> pauses subscription
       val day7OnlineBase = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L) - 10_000L
       prefs.edit().putLong("last_online_timestamp", day7OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       var isPremiumInDb = true
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -265,6 +267,7 @@ class ExampleRobolectricTest {
       // 4. User closes the app and resets the date back to Day 0 while still offline
       val day0OnlineBase = System.currentTimeMillis() - 60_000L
       prefs.edit().putLong("last_online_timestamp", day0OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(context)
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -280,6 +283,7 @@ class ExampleRobolectricTest {
 
       // 5. User advances to Day 2 again in Settings and returns to app -> Day 2 popup MUST appear again
       prefs.edit().putLong("last_online_timestamp", day2OnlineBase).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
         isPremium = isPremiumInDb,
@@ -311,6 +315,7 @@ class ExampleRobolectricTest {
         .putLong("last_online_timestamp", day3Ago)
         .putBoolean("had_premium_before_pause", true)
         .commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -338,6 +343,7 @@ class ExampleRobolectricTest {
       // Case 2: User skips Day 4 and opens on Day 5 -> adapts to 5 days and 2 days remaining
       val day5Ago = now - (5 * 24 * 60 * 60 * 1000L) - 5_000L
       prefs.edit().putLong("last_online_timestamp", day5Ago).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -356,6 +362,7 @@ class ExampleRobolectricTest {
         .putBoolean("shown_day_4_warning", false)
         .putLong("last_online_timestamp", now - (6 * 24 * 60 * 60 * 1000L) - 5_000L)
         .commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -372,6 +379,7 @@ class ExampleRobolectricTest {
       // Case 4: Exactly 7 days offline -> pauses and shows "for 7 days"
       val day7Ago = now - (7 * 24 * 60 * 60 * 1000L) - 5_000L
       prefs.edit().putLong("last_online_timestamp", day7Ago).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -391,6 +399,7 @@ class ExampleRobolectricTest {
         .putBoolean("shown_day_7_paused_alert", false)
         .putLong("last_online_timestamp", now - (9 * 24 * 60 * 60 * 1000L) - 5_000L)
         .commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
         context = context,
@@ -405,5 +414,42 @@ class ExampleRobolectricTest {
       com.example.util.NetworkMonitor.setOnlineForTesting(null)
       com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
     }
+  }
+
+  @Test
+  fun `direct SharedPreferences tampering is detected and rejected`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+
+    // 1. Legitimate user flow: markUserHasActiveSubscription generates a cryptographic HMAC signature
+    com.example.util.NetworkMonitor.setOnlineForTesting(true)
+    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+    assertTrue("Signature should be valid after legitimate subscription", com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+
+    // 2. Attacker modifies SharedPreferences XML directly to tamper with timestamps or forged values without valid HMAC
+    prefs.edit().putLong("last_online_timestamp", 9999999999999L).commit()
+    assertFalse("Tampered timestamps without valid HMAC signature must be rejected", com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+
+    // 3. Attacker without prior subscription directly sets had_premium_before_pause = true in XML
+    prefs.edit().clear().putBoolean("had_premium_before_pause", true).commit()
+    assertFalse("Direct XML injection of had_premium_before_pause without HMAC signature must be rejected", com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+  }
+
+  @Test
+  fun `app integrity checker detects tampered state and official signature helper operates correctly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    // Default in debug mode is untampered
+    assertFalse(com.example.security.AppIntegrityChecker.isAppTampered(context))
+
+    // When tampered flag is set (e.g. signature mismatch or debugger in release), isAppTampered returns true
+    com.example.security.AppIntegrityChecker.setTamperedForTesting(true)
+    assertTrue(com.example.security.AppIntegrityChecker.isAppTampered(context))
+
+    com.example.security.AppIntegrityChecker.setTamperedForTesting(false)
+    assertFalse(com.example.security.AppIntegrityChecker.isAppTampered(context))
+
+    com.example.security.AppIntegrityChecker.setTamperedForTesting(null)
   }
 }
