@@ -11,8 +11,8 @@ import java.security.MessageDigest
 import java.util.regex.Pattern
 
 object PolicyUpdateChecker {
-    const val PRIVACY_POLICY_URL = "https://www.privacy-policy.radiologpro.info/"
-    const val TERMS_CONDITIONS_URL = "https://www.terms-and-conditions.radiologpro.info/"
+    const val PRIVACY_POLICY_URL = "https://www.radiologpro.info/privacy-policy"
+    const val TERMS_CONDITIONS_URL = "https://www.radiologpro.info/terms-conditions"
 
     private const val PREFS_NAME = "policy_check_prefs_v2"
     private const val KEY_PRIVACY_HASH = "privacy_policy_hash_v2"
@@ -23,10 +23,10 @@ object PolicyUpdateChecker {
 
     // Baseline values corresponding to the app release / ship state prior to user modifications
     const val DEFAULT_PRIVACY_DATE = "September 2026"
-    const val DEFAULT_PRIVACY_HASH = "8075da07233e66623aeebf8286a64cc11f110c834b676d98bd8328726998675b"
+    const val DEFAULT_PRIVACY_HASH = "1c507a57c7f372b0f91fae1e42e28310f85db394cf3188f1542a888310a692e2"
 
     const val DEFAULT_TERMS_DATE = "September 2026"
-    const val DEFAULT_TERMS_HASH = "eade0ef66afd66de7c70a7c74e50567a451cad8d6793f972e64d1faf2550deb8"
+    const val DEFAULT_TERMS_HASH = "360f750b792cd6957c12c4de826750ca039220e579869e9bfff2012f1b741c17"
 
     data class PageContent(
         val lastUpdated: String,

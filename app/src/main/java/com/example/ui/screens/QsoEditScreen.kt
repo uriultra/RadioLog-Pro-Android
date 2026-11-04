@@ -62,24 +62,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 fun getFlagEmoji(countryName: String): String {
-    val locales = java.util.Locale.getAvailableLocales()
-    for (locale in locales) {
-        if (locale.displayCountry.equals(countryName, ignoreCase = true)) {
-            val countryCode = locale.country
-            if (countryCode.length == 2) {
-                val firstLetter = Character.codePointAt(countryCode, 0) - 0x41 + 0x1F1E6
-                val secondLetter = Character.codePointAt(countryCode, 1) - 0x41 + 0x1F1E6
-                return String(Character.toChars(firstLetter)) + String(Character.toChars(secondLetter))
-            }
-        }
-    }
-    return when (countryName.lowercase()) {
-        "united states", "usa" -> "\uD83C\uDDFA\uD83C\uDDF8"
-        "england", "wales", "scotland", "great britain", "uk" -> "\uD83C\uDDEC\uD83C\uDDE7"
-        "russia", "asiatic russia", "european russia" -> "\uD83C\uDDF7\uD83C\uDDFA"
-        "israel" -> "\uD83C\uDDEE\uD83C\uDDF1"
-        else -> "\uD83C\uDFF3\uFE0F"
-    }
+    return getFlagEmojiForCountry(countryName)
 }
 
 fun getBandFromFreq(freqStr: String): String {
@@ -233,10 +216,13 @@ fun QsoEditForm(
                                             strokeWidth = 2.dp
                                         )
                                     } else if (currentQso.country.isNotBlank()) {
-                                        Text(
-                                            text = getFlagEmoji(currentQso.country),
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
+                                        val flag = getFlagEmoji(currentQso.country)
+                                        if (flag.isNotBlank()) {
+                                            Text(
+                                                text = flag,
+                                                style = MaterialTheme.typography.titleLarge
+                                            )
+                                        }
                                     }
                                 }
                             },

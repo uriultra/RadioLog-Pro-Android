@@ -10,11 +10,27 @@ fun getPrefixData(callsign: String): Map<String, String> {
     if (call.isEmpty()) return emptyMap()
 
     val cleanCall = if (call.contains("/")) {
-        val parts = call.split("/")
-        if (parts.size >= 2) {
-            // In amateur radio (e.g. W1/DL2XYZ or DL2XYZ/P), pick the prefix part if prefix/call or call/p
-            if (parts[0].length <= 3 && parts[1].length > parts[0].length) parts[0] else parts[0]
-        } else call
+        val parts = call.split("/").map { it.trim() }.filter { it.isNotEmpty() }
+        val commonModifiers = setOf("P", "M", "MM", "AM", "QRP", "A", "B", "R", "LGT", "PORTABLE", "MOBILE")
+        when {
+            parts.isEmpty() -> call
+            parts.size == 1 -> parts[0]
+            else -> {
+                val first = parts[0]
+                val last = parts.last()
+                if (first !in commonModifiers && !first.matches(Regex("^[0-9]$")) && (first.length <= 4 && parts.size >= 2 && parts[1].any { it.isDigit() })) {
+                    first
+                } else if (last !in commonModifiers && !last.matches(Regex("^[0-9]$")) && (last.length <= 4 && first.any { it.isDigit() })) {
+                    last
+                } else {
+                    if (first.length <= 4 && parts.size >= 3 && first !in commonModifiers) {
+                        first
+                    } else {
+                        com.example.util.CallsignHelper.extractBaseCallsign(call)
+                    }
+                }
+            }
+        }
     } else call
 
     if (cleanCall.length >= 5) {

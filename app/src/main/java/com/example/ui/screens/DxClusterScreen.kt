@@ -737,7 +737,8 @@ fun DxSpotLogPage(
                                 country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
                                 dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
                                 ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
-                                cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone
+                                cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone,
+                                gridSquare = qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
                             )
                             if (!response.callsign.isNullOrBlank()) {
                                 hasQrzPage = true
@@ -776,7 +777,8 @@ fun DxSpotLogPage(
     val isValid = isValidCallsign(qso.callsign) && qso.frequency.isNotBlank() &&
             qso.band.isNotBlank() && isModeValid &&
             isValidRstSent && isValidRstRecv &&
-            isValidZone(qso.dxcc, 999) && isValidZone(qso.ituZone, 90) && isValidZone(qso.cqZone, 40)
+            isValidZone(qso.dxcc, 999) && isValidZone(qso.ituZone, 90) && isValidZone(qso.cqZone, 40) &&
+            (qso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare))
 
     val rstOptions = remember(qso.mode) {
         com.example.util.ModeUtils.getReportOptionsForMode(qso.mode)
@@ -1108,6 +1110,15 @@ fun DxSpotLogPage(
                             isError = qso.cqZone.isNotBlank() && !isValidZone(qso.cqZone, 40)
                         )
                     }
+
+                    OutlinedTextField(
+                        value = qso.gridSquare,
+                        onValueChange = { qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it)) },
+                        label = { Text("Grid Square") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare)
+                    )
 
                     OutlinedTextField(
                         value = qso.comment,

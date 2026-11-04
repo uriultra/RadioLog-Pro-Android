@@ -41,7 +41,7 @@ object AdifHelper {
             sb.append(formatTag("TIME_OFF", timeFormat.format(Date(qso.endDate))))
             sb.append(formatTag("RST_RCVD", qso.rstReceived))
             sb.append(formatTag("RST_SENT", qso.rstSent))
-            sb.append(formatTag("FREQ", qso.frequency))
+            sb.append(formatTag("FREQ", formatFrequencyForAdif(qso.frequency, qso.band)))
             sb.append("<EOR>\n")
         }
         return sb.toString()
@@ -149,6 +149,58 @@ object AdifHelper {
         return ""
     } 
 
+    fun formatFrequencyForAdif(freqStr: String, band: String = ""): String {
+        val d = freqStr.toDoubleOrNull() ?: return freqStr
+        val mhz = if (d >= 3000.0 || (d >= 100.0 && !band.equals("2200m", true) && !band.equals("630m", true))) {
+            d / 1000.0
+        } else if (d >= 1.0 && (band.equals("2200m", true) || band.equals("630m", true))) {
+            d / 1000.0
+        } else {
+            d
+        }
+        return if (Math.abs(mhz - Math.round(mhz)) < 0.000001) {
+            String.format(Locale.US, "%.1f", mhz)
+        } else {
+            String.format(Locale.US, "%.6f", mhz).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    fun getDefaultFreqForBand(band: String): String {
+        return when (band.trim().lowercase(Locale.US)) {
+            "2200m" -> "136"
+            "630m" -> "475"
+            "160m" -> "1800"
+            "80m" -> "3500"
+            "60m" -> "5357"
+            "40m" -> "7000"
+            "30m" -> "10100"
+            "20m" -> "14000"
+            "17m" -> "18068"
+            "15m" -> "21000"
+            "12m" -> "24890"
+            "10m" -> "28000"
+            "8m" -> "40680"
+            "6m" -> "50000"
+            "4m" -> "70000"
+            "2m" -> "144000"
+            "1.25m" -> "222000"
+            "70cm" -> "430000"
+            "33cm" -> "902000"
+            "23cm" -> "1296000"
+            "13cm" -> "2320000"
+            "9cm" -> "3400000"
+            "5cm" -> "5760000"
+            "3cm" -> "10368000"
+            "1.2cm" -> "24048000"
+            "6mm" -> "47088000"
+            "4mm" -> "76032000"
+            "2.5mm" -> "122500000"
+            "2mm" -> "134928000"
+            "1mm" -> "241920000"
+            else -> ""
+        }
+    }
+
     fun formatFrequency(freqStr: String, band: String): String {
         val d = freqStr.toDoubleOrNull() ?: return freqStr
         var khz = d
@@ -200,7 +252,18 @@ object AdifHelper {
                 map[currentTag] = value
             }
             
-            if (map.isEmpty() || !map.containsKey("CALL") || !map.containsKey("FREQ") || map["CALL"]?.isBlank() == true || map["FREQ"]?.isBlank() == true) continue
+            val rawCall = map["CALL"]?.trim() ?: ""
+            if (rawCall.isEmpty()) continue
+
+            val rawBand = map["BAND"]?.trim() ?: ""
+            var rawFreq = map["FREQ"]?.trim() ?: ""
+            if (rawFreq.isEmpty() && rawBand.isNotEmpty()) {
+                rawFreq = getDefaultFreqForBand(rawBand)
+            }
+            if (rawFreq.isEmpty()) continue
+
+            val formattedFreq = formatFrequency(rawFreq, rawBand)
+            val finalBand = rawBand.ifBlank { com.example.ui.screens.getBandFromFreq(formattedFreq) }
             
             val rawDate = map["QSO_DATE"] ?: ""
             val cleanDate = rawDate.filter { it.isDigit() }
@@ -227,12 +290,12 @@ object AdifHelper {
             qsos.add(
                 Qso(
                     logProfileId = logProfileId,
-                    callsign = map["CALL"] ?: "",
+                    callsign = rawCall,
                     startDate = startMillis,
                     endDate = endMillis,
-                    band = map["BAND"] ?: "",
+                    band = finalBand,
                     mode = map["MODE"] ?: "",
-                    frequency = formatFrequency(map["FREQ"] ?: "", map["BAND"] ?: ""),
+                    frequency = formattedFreq,
                     rstSent = map["RST_SENT"] ?: "59",
                     rstReceived = map["RST_RCVD"] ?: "59",
                     operatorName = map["NAME"] ?: "",

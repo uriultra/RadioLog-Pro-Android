@@ -108,4 +108,69 @@ class AdifAndModeTest {
         assertTrue(criteriaNames.contains("MODE"))
         assertTrue(criteriaNames.contains("CALLSIGN"))
     }
+
+    @Test
+    fun testAdifExportFrequencyIsConvertedToMhz() {
+        val qso = com.example.data.Qso(
+            callsign = "4X4HQ",
+            frequency = "14025",
+            band = "20m",
+            mode = "CW"
+        )
+        val exported = AdifHelper.exportToAdif(listOf(qso))
+        assertTrue(exported.contains("<FREQ:6>14.025"))
+
+        val qso70cm = com.example.data.Qso(
+            callsign = "4X4HQ",
+            frequency = "432100",
+            band = "70cm",
+            mode = "USB"
+        )
+        val exported70cm = AdifHelper.exportToAdif(listOf(qso70cm))
+        assertTrue(exported70cm.contains("<FREQ:5>432.1"))
+    }
+
+    @Test
+    fun testAdifParseInfersMissingBandAndFreq() {
+        // Test missing BAND inferred from FREQ
+        val adifWithoutBand = """
+            <EOH>
+            <CALL:4>W1AW
+            <FREQ:6>14.025
+            <MODE:2>CW
+            <EOR>
+        """.trimIndent()
+        val parsed1 = AdifHelper.parseAdif(adifWithoutBand, logProfileId = 1)
+        assertEquals(1, parsed1.size)
+        assertEquals("20m", parsed1[0].band)
+        assertEquals("14025", parsed1[0].frequency)
+
+        // Test missing FREQ inferred from BAND
+        val adifWithoutFreq = """
+            <EOH>
+            <CALL:4>W1AW
+            <BAND:3>40m
+            <MODE:3>SSB
+            <EOR>
+        """.trimIndent()
+        val parsed2 = AdifHelper.parseAdif(adifWithoutFreq, logProfileId = 1)
+        assertEquals(1, parsed2.size)
+        assertEquals("40m", parsed2[0].band)
+        assertEquals("7000", parsed2[0].frequency)
+    }
+
+    @Test
+    fun testPrefixLookupGuestAndPortableCallsigns() {
+        val dlGuest = com.example.network.getPrefixData("DL/4X4HQ")
+        assertEquals("Germany", dlGuest["country"])
+
+        val dlSuffix = com.example.network.getPrefixData("4X4HQ/DL")
+        assertEquals("Germany", dlSuffix["country"])
+
+        val portable = com.example.network.getPrefixData("4X4HQ/P")
+        assertEquals("Israel", portable["country"])
+
+        val guestPortable = com.example.network.getPrefixData("DL/4X4HQ/P")
+        assertEquals("Germany", guestPortable["country"])
+    }
 }
