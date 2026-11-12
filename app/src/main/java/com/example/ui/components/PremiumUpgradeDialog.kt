@@ -70,18 +70,17 @@ fun PremiumUpgradeDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             val screenHeight = maxHeight
-            val isCompact = screenHeight < 840.dp
+            val isCompact = screenHeight < 760.dp
 
             Surface(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
-                    .heightIn(max = (screenHeight - 16.dp).coerceAtLeast(200.dp)),
+                    .heightIn(max = maxHeight),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp
@@ -128,7 +127,7 @@ fun PremiumUpgradeContent(
             .fillMaxWidth()
             .padding(
                 horizontal = if (showDismissButtons) 18.dp else 0.dp,
-                vertical = if (showDismissButtons) (if (isCompact) 10.dp else 18.dp) else 0.dp
+                vertical = if (showDismissButtons) (if (isCompact) 10.dp else 14.dp) else 0.dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -240,7 +239,7 @@ fun PremiumUpgradeContent(
             }
         } else {
             Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 PremiumFeatureItem(
@@ -270,7 +269,7 @@ fun PremiumUpgradeContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
+        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
 
         Text(
             text = "Choose Your Subscription Plan:",
@@ -280,13 +279,13 @@ fun PremiumUpgradeContent(
             modifier = Modifier.align(Alignment.Start)
         )
 
-        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
+        Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
 
         // Plan Cards
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 98.dp else 112.dp),
+                .height(if (isCompact) 96.dp else 106.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Monthly Card
@@ -318,7 +317,7 @@ fun PremiumUpgradeContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
+        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
 
         // Subscribe Button
         Button(
@@ -333,7 +332,7 @@ fun PremiumUpgradeContent(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 44.dp else 50.dp),
+                .height(if (isCompact) 42.dp else 46.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
@@ -394,13 +393,13 @@ fun PremiumUpgradeContent(
         }
 
         if (showDismissButtons && onDismissRequest != null) {
-            Spacer(modifier = Modifier.height(if (isCompact) 10.dp else 14.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
 
             TextButton(
                 onClick = onDismissRequest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isCompact) 32.dp else 38.dp)
+                    .height(if (isCompact) 32.dp else 36.dp)
             ) {
                 Text(
                     text = "Maybe Later",
