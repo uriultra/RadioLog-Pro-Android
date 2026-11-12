@@ -2,4 +2,4 @@
 
 When you make functional changes to the application (i.e. modifying Kotlin, XML, or other source code files), always remember to increment the `versionCode` in `app/build.gradle.kts` by 1. This allows the user to publish testing tracks seamlessly.
 
-IMPORTANT: You must also bump the third digit of the `versionName` by 1 every time (e.g. from "1.0.0" to "1.0.1").
+IMPORTANT: Do NOT update the visible version of the app (`versionName`, e.g. "1.0.0") until the user explicitly states that it has been published. Keep `versionName` as instructed by the user, and only increment `versionCode`.

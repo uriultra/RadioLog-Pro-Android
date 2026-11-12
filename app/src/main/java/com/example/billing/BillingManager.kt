@@ -37,6 +37,12 @@ class BillingManager(
     private val _yearlyPrice = MutableStateFlow("$24.90")
     val yearlyPrice: StateFlow<String> = _yearlyPrice.asStateFlow()
 
+    private val _hasFreeTrial = MutableStateFlow(true)
+    val hasFreeTrial: StateFlow<Boolean> = _hasFreeTrial.asStateFlow()
+
+    private val _freeTrialDays = MutableStateFlow(7)
+    val freeTrialDays: StateFlow<Int> = _freeTrialDays.asStateFlow()
+
     private val _hasQueriedPurchases = MutableStateFlow(true)
     val hasQueriedPurchases: StateFlow<Boolean> = _hasQueriedPurchases.asStateFlow()
 
@@ -115,18 +121,57 @@ class BillingManager(
             },
             onSuccess = { offerings ->
                 cachedOfferings = offerings
-                val current = offerings.current
-                val monthlyPkg = current?.monthly ?: current?.availablePackages?.find {
-                    it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
-                }
-                val annualPkg = current?.annual ?: current?.availablePackages?.find {
-                    it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
-                }
+                val monthlyPkg = findPackage(offerings, isYearly = false)
+                val annualPkg = findPackage(offerings, isYearly = true)
 
                 monthlyPkg?.product?.price?.formatted?.let { _monthlyPrice.value = it }
                 annualPkg?.product?.price?.formatted?.let { _yearlyPrice.value = it }
+
+                val freeTrialOpt = annualPkg?.product?.subscriptionOptions?.freeTrial
+                    ?: monthlyPkg?.product?.subscriptionOptions?.freeTrial
+                    ?: annualPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+                    ?: monthlyPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+
+                if (freeTrialOpt != null) {
+                    _hasFreeTrial.value = true
+                    freeTrialOpt.freePhase?.billingPeriod?.let { period ->
+                        val days = when (period.unit) {
+                            com.revenuecat.purchases.models.Period.Unit.DAY -> period.value
+                            com.revenuecat.purchases.models.Period.Unit.WEEK -> period.value * 7
+                            com.revenuecat.purchases.models.Period.Unit.MONTH -> period.value * 30
+                            else -> 7
+                        }
+                        if (days > 0) {
+                            _freeTrialDays.value = days
+                        }
+                    }
+                }
             }
         )
+    }
+
+    private fun findPackage(offerings: Offerings, isYearly: Boolean): Package? {
+        val specificOfferingId = if (isYearly) "yearly-free-trial-1week" else "monthly-free-trial-1week"
+        val specificOffering = offerings[specificOfferingId]
+        val current = offerings.current
+        val candidateOfferings = listOfNotNull(specificOffering, current)
+
+        for (offering in candidateOfferings) {
+            val pkg = if (isYearly) {
+                offering.annual ?: offering.availablePackages.find {
+                    it.packageType == PackageType.ANNUAL ||
+                            it.identifier.contains("annual", ignoreCase = true) ||
+                            it.identifier.contains("yearly", ignoreCase = true)
+                }
+            } else {
+                offering.monthly ?: offering.availablePackages.find {
+                    it.packageType == PackageType.MONTHLY ||
+                            it.identifier.contains("monthly", ignoreCase = true)
+                }
+            }
+            if (pkg != null) return pkg
+        }
+        return candidateOfferings.firstNotNullOfOrNull { it.availablePackages.firstOrNull() }
     }
 
     fun queryPurchases() {
@@ -215,16 +260,8 @@ class BillingManager(
         }
 
         val launchWithOfferings = { offerings: Offerings ->
-            val current = offerings.current
-            val packageToBuy = if (basePlanId == PLAN_YEARLY) {
-                current?.annual ?: current?.availablePackages?.find {
-                    it.packageType == PackageType.ANNUAL || it.identifier.contains("annual", ignoreCase = true) || it.identifier.contains("yearly", ignoreCase = true)
-                }
-            } else {
-                current?.monthly ?: current?.availablePackages?.find {
-                    it.packageType == PackageType.MONTHLY || it.identifier.contains("monthly", ignoreCase = true)
-                }
-            } ?: current?.availablePackages?.firstOrNull()
+            val packageToBuy = findPackage(offerings, isYearly = (basePlanId == PLAN_YEARLY))
+                ?: offerings.current?.availablePackages?.firstOrNull()
 
             if (packageToBuy == null) {
                 Log.e("BillingManager", "No package found for basePlanId $basePlanId")
@@ -236,8 +273,19 @@ class BillingManager(
                     ).show()
                 }
             } else {
+                val freeTrialOption = packageToBuy.product.subscriptionOptions?.freeTrial
+                    ?: packageToBuy.product.subscriptionOptions?.find { opt ->
+                        opt.pricingPhases.any { it.price.amountMicros == 0L }
+                    }
+
+                val purchaseParams = if (freeTrialOption != null) {
+                    PurchaseParams.Builder(activity, freeTrialOption).build()
+                } else {
+                    PurchaseParams.Builder(activity, packageToBuy).build()
+                }
+
                 Purchases.sharedInstance.purchaseWith(
-                    PurchaseParams.Builder(activity, packageToBuy).build(),
+                    purchaseParams,
                     onError = { error, userCancelled ->
                         if (userCancelled) {
                             Log.i("BillingManager", "User cancelled purchase flow")

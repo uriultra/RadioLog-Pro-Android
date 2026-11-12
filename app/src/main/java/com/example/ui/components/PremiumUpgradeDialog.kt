@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -118,6 +120,8 @@ fun PremiumUpgradeContent(
     val coroutineScope = rememberCoroutineScope()
     val monthlyPrice by billingManager.monthlyPrice.collectAsState()
     val yearlyPrice by billingManager.yearlyPrice.collectAsState()
+    val hasFreeTrial by billingManager.hasFreeTrial.collectAsState()
+    val freeTrialDays by billingManager.freeTrialDays.collectAsState()
 
     Column(
         modifier = Modifier
@@ -150,7 +154,7 @@ fun PremiumUpgradeContent(
                         modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                     )
                     Text(
-                        text = "PREMIUM",
+                        text = if (hasFreeTrial) "1-WEEK FREE TRIAL" else "PREMIUM",
                         style = if (isCompact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -176,10 +180,11 @@ fun PremiumUpgradeContent(
 
         // Title
         Text(
-            text = "Upgrade to Premium",
+            text = if (hasFreeTrial) "Try Premium Free for $freeTrialDays Days" else "Upgrade to Premium",
             style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
         )
 
         if (!featureTitle.isNullOrBlank()) {
@@ -212,9 +217,11 @@ fun PremiumUpgradeContent(
         Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
 
         Text(
-            text = "Unlock full functionality for your amateur radio operations:",
+            text = if (hasFreeTrial) "Enjoy full access free for 1 week. Cancel anytime before trial ends without being charged."
+                   else "Unlock full functionality for your amateur radio operations:",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
@@ -330,13 +337,39 @@ fun PremiumUpgradeContent(
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
-            val buttonText = if (selectedPlanIsYearly) "Subscribe for ${yearlyPrice.ifBlank { "$24.90" }}/yr" else "Subscribe for ${monthlyPrice.ifBlank { "$3.00" }}/mo"
+            val targetPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/yr" else "${monthlyPrice.ifBlank { "$3.00" }}/mo"
+            val buttonText = if (hasFreeTrial) {
+                "Start $freeTrialDays-Day Free Trial"
+            } else {
+                "Subscribe for $targetPrice"
+            }
             Text(
                 text = buttonText,
                 style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
         }
+
+        if (hasFreeTrial) {
+            Spacer(modifier = Modifier.height(4.dp))
+            val targetPeriodPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/year" else "${monthlyPrice.ifBlank { "$3.00" }}/month"
+            Text(
+                text = "Then $targetPeriodPrice after $freeTrialDays days. Cancel anytime.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompact) 2.dp else 4.dp))
+        Text(
+            text = if (hasFreeTrial) "No charge today. You can cancel anytime in Google Play at least 24 hours before the trial ends."
+                   else "Cancel anytime in Google Play Store.",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
 
         if (showDismissButtons) {
             TextButton(
