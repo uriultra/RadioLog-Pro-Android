@@ -2496,6 +2496,7 @@ fun ProfileEditor(
 ) {
     var logName by remember(profile) { mutableStateOf(profile.logName) }
 
+    val hasNameChanged = logName.trim() != profile.logName.trim()
     val normalizedLogName = logName.trim().replace(Regex("\\s+"), " ")
     val isNameDuplicate = allProfiles.any { it.id != profile.id && it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedLogName, ignoreCase = true) }
 
@@ -2525,7 +2526,7 @@ fun ProfileEditor(
                 onSave(profile.copy(logName = logName.trim())) 
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = logName.trim().isNotBlank() && !isNameDuplicate
+            enabled = hasNameChanged && logName.trim().isNotBlank() && !isNameDuplicate
         ) {
             Text("Save", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
@@ -2544,6 +2545,12 @@ fun ProfileEditor(
             label = { Text("Grid Square") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = "Callsign and Grid Square cannot be changed after a log is created.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp)
         )
     }
 }
