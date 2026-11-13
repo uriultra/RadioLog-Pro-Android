@@ -322,11 +322,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         
-        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-        val isWatchDevice = remember(configuration) {
-            com.example.ui.wear.isWearDevice(context, configuration)
-        }
-
         Surface(
           modifier = Modifier.fillMaxSize().pointerInput(Unit) {
               detectTapGestures(onTap = {
@@ -335,11 +330,6 @@ class MainActivity : ComponentActivity() {
           },
           color = MaterialTheme.colorScheme.background
         ) {
-          if (isWatchDevice) {
-            if (settings != null) {
-              com.example.ui.wear.WearRadioLogApp(viewModel = viewModel)
-            }
-          } else {
           if (failsafePopup != null) {
             val popup = failsafePopup!!
             androidx.compose.material3.AlertDialog(
@@ -580,7 +570,6 @@ class MainActivity : ComponentActivity() {
               subtitle = popup.subtitle,
               onDismiss = { activeWebPopup = null }
             )
-          }
           }
         }
       }
