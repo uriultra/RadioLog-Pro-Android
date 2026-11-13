@@ -473,7 +473,7 @@ fun QsoListScreen(
                                     EmbeddedQsoEditScreen(
                                         viewModel = viewModel,
                                         forceShowMore = false,
-                                        bottomSpacerHeight = if (isImeVisible) 16.dp else 110.dp,
+                                        bottomSpacerHeight = if (isImeVisible) 0.dp else 64.dp,
                                         onSave = { 
                                             viewModel.resetCurrentQso()
                                             scope.launch {

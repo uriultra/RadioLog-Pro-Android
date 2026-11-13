@@ -496,64 +496,66 @@ class QsoViewModel(
         return result?.removeSuffix(".adi")?.removeSuffix(".adif") ?: "Imported Log"
     }
 
-    fun importAdifAsNewProfile(context: Context, uri: Uri, profileName: String? = null, apiKey: String = "") {
+    fun importValidatedQsosAsNewProfile(
+        qsosToImport: List<Qso>,
+        profileName: String,
+        callsign: String,
+        gridSquare: String,
+        apiKey: String = ""
+    ) {
+        if (qsosToImport.isEmpty()) return
         viewModelScope.launch {
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val fileName = profileName ?: getFileName(context, uri).take(20)
-                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        val content = inputStream.bufferedReader().readText()
-                        
-                        if (AdifHelper.checkConflictingCallsigns(content)) {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                android.widget.Toast.makeText(context, "Log is invalid: Conflicting operated callsigns found.", android.widget.Toast.LENGTH_LONG).show()
-                            }
-                            return@withContext
-                        }
+                    val finalCallsign = callsign.trim().uppercase().ifBlank { "N0CALL" }
+                    val finalGridSquare = com.example.util.LocationHelper.filterGridSquare(gridSquare.trim())
+                    val profileId = repository.insertLogProfile(
+                        com.example.data.LogProfile(
+                            logName = profileName.trim(),
+                            callsign = finalCallsign,
+                            gridSquare = finalGridSquare,
+                            qrzApiKey = apiKey.trim()
+                        )
+                    )
 
-                        val callsign = AdifHelper.parseStationCallsign(content)
-                        val gridSquare = AdifHelper.parseGridSquare(content)
-                        // Create new profile
-                        val profileId = repository.insertLogProfile(com.example.data.LogProfile(logName = fileName, callsign = callsign, gridSquare = gridSquare, qrzApiKey = apiKey))
-                        
-                        // Parse QSOs
-                        var qsos = AdifHelper.parseAdif(content, profileId.toInt())
-                        val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
-                        
-                        qsos = qsos.map { qso ->
-                            if (qso.country.isBlank() || qso.operatorName.isBlank()) {
-                                val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
-                                if (response != null) {
-                                    qso.copy(
-                                        operatorName = qso.operatorName.ifBlank { response.name ?: "" },
-                                        country = qso.country.ifBlank { response.country ?: "" },
-                                        dxcc = qso.dxcc.ifBlank { response.dxcc ?: "" },
-                                        ituZone = qso.ituZone.ifBlank { response.itu ?: "" },
-                                        cqZone = qso.cqZone.ifBlank { response.cq ?: "" },
-                                        gridSquare = qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
-                                    )
-                                } else {
-                                    qso
-                                }
+                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    val qsos = qsosToImport.map { rawQso ->
+                        val baseQso = rawQso.copy(
+                            logProfileId = profileId.toInt(),
+                            myGridSquare = finalGridSquare.ifBlank { rawQso.myGridSquare }
+                        )
+                        if (baseQso.country.isBlank() || baseQso.operatorName.isBlank()) {
+                            val response = repository.lookupCallsign(baseQso.callsign, settings.qrzUsername, settings.qrzPassword)
+                            if (response != null) {
+                                baseQso.copy(
+                                    operatorName = baseQso.operatorName.ifBlank { response.name ?: "" },
+                                    country = baseQso.country.ifBlank { response.country ?: "" },
+                                    dxcc = baseQso.dxcc.ifBlank { response.dxcc ?: "" },
+                                    ituZone = baseQso.ituZone.ifBlank { response.itu ?: "" },
+                                    cqZone = baseQso.cqZone.ifBlank { response.cq ?: "" },
+                                    gridSquare = baseQso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                                )
                             } else {
-                                qso
+                                baseQso
                             }
-                        }
-                        
-                        if (qsos.isNotEmpty()) {
-                            repository.insertQsos(qsos)
-                        }
-                        if (apiKey.isNotBlank()) {
-                            val cur = repository.getOrCreateSettingsSync()
-                            repository.insertSettings(cur.copy(
-                                currentLogProfileId = profileId.toInt(),
-                                qrzApiKey = apiKey,
-                                qrzLogSyncEnabled = true
-                            ))
                         } else {
-                            repository.setCurrentLogProfileId(profileId.toInt())
+                            baseQso
                         }
+                    }
+
+                    if (qsos.isNotEmpty()) {
+                        repository.insertQsos(qsos)
+                    }
+                    if (apiKey.isNotBlank()) {
+                        val cur = repository.getOrCreateSettingsSync()
+                        repository.insertSettings(cur.copy(
+                            currentLogProfileId = profileId.toInt(),
+                            qrzApiKey = apiKey.trim(),
+                            qrzLogSyncEnabled = true
+                        ))
+                    } else {
+                        repository.setCurrentLogProfileId(profileId.toInt())
                     }
                 }
             } catch (e: Exception) {
@@ -561,6 +563,24 @@ class QsoViewModel(
             } finally {
                 _isImporting.value = false
             }
+        }
+    }
+
+    fun importAdifAsNewProfile(context: Context, uri: Uri, profileName: String? = null, apiKey: String = "") {
+        viewModelScope.launch {
+            val fileName = profileName ?: getFileName(context, uri).take(20)
+            val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+            }
+            val analysis = AdifHelper.analyzeAdif(content, 0)
+            if (analysis.validQsos.isEmpty()) return@launch
+            importValidatedQsosAsNewProfile(
+                qsosToImport = analysis.validQsos.map { it.qso },
+                profileName = fileName,
+                callsign = analysis.initialOperatorCallsign.ifBlank { "N0CALL" },
+                gridSquare = analysis.initialOperatorGridSquare,
+                apiKey = apiKey
+            )
         }
     }
 

@@ -440,17 +440,55 @@ fun SettingsScreen(
                 
                 SettingsPage.LOGS -> {
                     var profileToDelete by remember { mutableStateOf<com.example.data.LogProfile?>(null) }
-                    var pendingImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
                     var pendingImportName by remember { mutableStateOf("") }
                     var pendingImportApiKey by remember { mutableStateOf("") }
+                    var pendingAnalysis by remember { mutableStateOf<com.example.util.AdifHelper.AdifAnalysisResult?>(null) }
+                    var pendingImportQsos by remember { mutableStateOf<List<com.example.data.Qso>>(emptyList()) }
+                    var pendingOperatorCallsign by remember { mutableStateOf("") }
+                    var pendingOperatorGridSquare by remember { mutableStateOf("") }
+                    var showInvalidLogDialog by remember { mutableStateOf(false) }
+                    var showPartialValidLogDialog by remember { mutableStateOf(false) }
+                    var showOperatorConflictDialog by remember { mutableStateOf(false) }
+                    var showFinalImportDialog by remember { mutableStateOf(false) }
                     val context = LocalContext.current
+                    val scope = rememberCoroutineScope()
                     
                     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
                             val defaultName = viewModel.getFileName(context, uri).take(20)
-                            pendingImportName = defaultName
-                            pendingImportApiKey = ""
-                            pendingImportUri = uri
+                            scope.launch {
+                                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    try {
+                                        context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                                    } catch (e: Exception) {
+                                        ""
+                                    }
+                                }
+                                val analysis = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    com.example.util.AdifHelper.analyzeAdif(content, 0)
+                                }
+                                pendingAnalysis = analysis
+                                pendingImportName = defaultName
+                                pendingImportApiKey = ""
+                                pendingOperatorCallsign = analysis.initialOperatorCallsign
+                                pendingOperatorGridSquare = analysis.initialOperatorGridSquare
+                                pendingImportQsos = analysis.validQsos.map { it.qso }
+
+                                when {
+                                    analysis.validQsos.isEmpty() -> {
+                                        showInvalidLogDialog = true
+                                    }
+                                    analysis.invalidQsoCount > 0 -> {
+                                        showPartialValidLogDialog = true
+                                    }
+                                    analysis.hasOperatorConflict -> {
+                                        showOperatorConflictDialog = true
+                                    }
+                                    else -> {
+                                        showFinalImportDialog = true
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -467,11 +505,168 @@ fun SettingsScreen(
                     }
                     var showExportOptionsForProfile by remember { mutableStateOf<Int?>(null) }
 
-                    if (pendingImportUri != null) {
+                    // 1. Invalid Log Popup (0 valid QSOs)
+                    if (showInvalidLogDialog) {
+                        AlertDialog(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            onDismissRequest = {
+                                showInvalidLogDialog = false
+                                pendingAnalysis = null
+                            },
+                            title = { Text("Invalid Log") },
+                            text = { Text("This log is invalid because no valid QSOs were found.") },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showInvalidLogDialog = false
+                                    pendingAnalysis = null
+                                }) {
+                                    Text("OK")
+                                }
+                            }
+                        )
+                    }
+
+                    // 2. Partial Valid Log Popup (Valid QSOs + Invalid QSOs found)
+                    if (showPartialValidLogDialog) {
+                        AlertDialog(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            onDismissRequest = {
+                                showPartialValidLogDialog = false
+                                pendingAnalysis = null
+                            },
+                            title = { Text("Invalid QSOs Found") },
+                            text = { Text("Invalid QSOs were found in this log. All of the valid QSOs will be loaded.") },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showPartialValidLogDialog = false
+                                    val analysis = pendingAnalysis
+                                    if (analysis?.hasOperatorConflict == true) {
+                                        showOperatorConflictDialog = true
+                                    } else {
+                                        showFinalImportDialog = true
+                                    }
+                                }) {
+                                    Text("OK")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    showPartialValidLogDialog = false
+                                    pendingAnalysis = null
+                                }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        )
+                    }
+
+                    // 3. Conflicting Operator Information Popup
+                    if (showOperatorConflictDialog) {
+                        val isCallsignValid = com.example.util.CallsignHelper.isValidCallsign(pendingOperatorCallsign)
+                        val isGridValid = pendingOperatorGridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(pendingOperatorGridSquare)
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = {
+                                showOperatorConflictDialog = false
+                                pendingAnalysis = null
+                            },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(24.dp)) {
+                                        Text(
+                                            "Conflicting Operator Information",
+                                            style = MaterialTheme.typography.headlineSmall
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text(
+                                            "There is conflicting information about the operator across different QSOs in this log. Please enter the correct operator information below. Only QSOs with this operator information will be uploaded.",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        OutlinedTextField(
+                                            value = pendingOperatorCallsign,
+                                            onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
+                                            label = { Text("Callsign") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
+                                            isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
+                                            supportingText = {
+                                                if (pendingOperatorCallsign.isNotBlank() && !isCallsignValid) {
+                                                    Text("Invalid callsign", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        OutlinedTextField(
+                                            value = pendingOperatorGridSquare,
+                                            onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
+                                            label = { Text("Grid Square") },
+                                            singleLine = true,
+                                            isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
+                                            supportingText = {
+                                                if (pendingOperatorGridSquare.isNotBlank() && !isGridValid) {
+                                                    Text("Invalid grid square", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                            TextButton(onClick = {
+                                                showOperatorConflictDialog = false
+                                                pendingAnalysis = null
+                                            }) {
+                                                Text("Cancel")
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Button(
+                                                onClick = {
+                                                    val analysis = pendingAnalysis
+                                                    showOperatorConflictDialog = false
+                                                    if (analysis != null) {
+                                                        val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
+                                                            analysis = analysis,
+                                                            targetCallsign = pendingOperatorCallsign,
+                                                            targetGridSquare = pendingOperatorGridSquare
+                                                        )
+                                                        if (filtered.isEmpty()) {
+                                                            showInvalidLogDialog = true
+                                                        } else {
+                                                            pendingImportQsos = filtered
+                                                            showFinalImportDialog = true
+                                                        }
+                                                    }
+                                                },
+                                                enabled = isCallsignValid && isGridValid
+                                            ) {
+                                                Text("Continue")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Final Step: Import Log Name & Optional QRZ API Key Dialog
+                    if (showFinalImportDialog) {
                         val normalizedPendingName = pendingImportName.trim().replace(Regex("\\s+"), " ")
                         val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedPendingName, ignoreCase = true) }
                         androidx.compose.ui.window.Dialog(
-                            onDismissRequest = { pendingImportUri = null },
+                            onDismissRequest = {
+                                showFinalImportDialog = false
+                                pendingAnalysis = null
+                            },
                             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
                         ) {
                             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -526,19 +721,24 @@ fun SettingsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(24.dp))
                                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = { pendingImportUri = null }) {
+                                            TextButton(onClick = {
+                                                showFinalImportDialog = false
+                                                pendingAnalysis = null
+                                            }) {
                                                 Text("Cancel")
                                             }
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Button(
                                                 onClick = { 
-                                                    viewModel.importAdifAsNewProfile(
-                                                        context = context,
-                                                        uri = pendingImportUri!!,
+                                                    viewModel.importValidatedQsosAsNewProfile(
+                                                        qsosToImport = pendingImportQsos,
                                                         profileName = pendingImportName.trim(),
+                                                        callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
+                                                        gridSquare = pendingOperatorGridSquare.trim(),
                                                         apiKey = pendingImportApiKey.trim()
                                                     )
-                                                    pendingImportUri = null
+                                                    showFinalImportDialog = false
+                                                    pendingAnalysis = null
                                                 },
                                                 enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
                                             ) {

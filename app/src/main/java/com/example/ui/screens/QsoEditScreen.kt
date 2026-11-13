@@ -172,6 +172,17 @@ fun QsoEditForm(
         com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
     }
 
+    val showQrz = isOnline && hasQrzPage && currentQso.callsign.isNotBlank()
+    val showPrev = matchingPreviousQsos.isNotEmpty()
+    val canScroll = showMore || forceShowMore || showQrz || showPrev
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(canScroll) {
+        if (!canScroll && scrollState.value != 0) {
+            scrollState.scrollTo(0)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -184,7 +195,7 @@ fun QsoEditForm(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState, enabled = canScroll),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
                 // Callsign, Flag and Frequency
@@ -270,8 +281,6 @@ fun QsoEditForm(
                     }
                 }
 
-                val showQrz = isOnline && hasQrzPage && currentQso.callsign.isNotBlank()
-                val showPrev = matchingPreviousQsos.isNotEmpty()
                 if (showQrz || showPrev) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -400,9 +409,7 @@ fun QsoEditForm(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider()
-        Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
             value = currentQso.operatorName,
@@ -439,9 +446,7 @@ fun QsoEditForm(
             exit = if (isAnimated) androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider()
-        Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider()
                 
                 // Dates & Times
                 Text("Date & Time", style = MaterialTheme.typography.labelLarge)
@@ -602,7 +607,7 @@ fun QsoEditForm(
                 }
             }
         }
-        if (bottomSpacerHeight > 0.dp) {
+        if (canScroll && bottomSpacerHeight > 0.dp) {
             Spacer(modifier = Modifier.height(bottomSpacerHeight))
         }
     }

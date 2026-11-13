@@ -173,4 +173,98 @@ class AdifAndModeTest {
         val guestPortable = com.example.network.getPrefixData("DL/4X4HQ/P")
         assertEquals("Germany", guestPortable["country"])
     }
+
+    @Test
+    fun testAnalyzeAdifNoValidQsos() {
+        val invalidAdif = """
+            <EOH>
+            <CALL:3>123
+            <BAND:3>20m
+            <MODE:2>CW
+            <EOR>
+            <CALL:4>W1AW
+            <FREQ:5>99999
+            <MODE:3>SSB
+            <EOR>
+        """.trimIndent()
+        val analysis = AdifHelper.analyzeAdif(invalidAdif, 0)
+        assertTrue(analysis.validQsos.isEmpty())
+        assertEquals(2, analysis.invalidQsoCount)
+    }
+
+    @Test
+    fun testAnalyzeAdifValidAndInvalidQsos() {
+        val mixedAdif = """
+            <EOH>
+            <CALL:3>INVALID_CALL
+            <BAND:3>20m
+            <EOR>
+            <CALL:4>W1AW
+            <BAND:3>20m
+            <MODE:2>CW
+            <STATION_CALLSIGN:5>4X1AA
+            <MY_GRIDSQUARE:6>KM72jb
+            <EOR>
+            <CALL:5>4X4HQ
+            <BAND:3>40m
+            <MODE:7>BADMODE
+            <EOR>
+        """.trimIndent()
+        val analysis = AdifHelper.analyzeAdif(mixedAdif, 0)
+        assertEquals(1, analysis.validQsos.size)
+        assertEquals(2, analysis.invalidQsoCount)
+        assertEquals("W1AW", analysis.validQsos[0].qso.callsign)
+        assertEquals("4X1AA", analysis.initialOperatorCallsign)
+        assertEquals("KM72jb", analysis.initialOperatorGridSquare)
+        assertFalse(analysis.hasOperatorConflict)
+    }
+
+    @Test
+    fun testAnalyzeAdifConflictingOperatorInfoAndFiltering() {
+        val conflictingAdif = """
+            <EOH>
+            <CALL:4>W1AW
+            <BAND:3>20m
+            <MODE:2>CW
+            <STATION_CALLSIGN:5>4X1AA
+            <MY_GRIDSQUARE:6>KM72jb
+            <EOR>
+            <CALL:5>K1ABC
+            <BAND:3>40m
+            <MODE:3>SSB
+            <STATION_CALLSIGN:5>4X1BB
+            <MY_GRIDSQUARE:6>KM72jb
+            <EOR>
+            <CALL:5>DL1AA
+            <BAND:3>15m
+            <MODE:3>FT8
+            <STATION_CALLSIGN:5>4X1AA
+            <MY_GRIDSQUARE:6>KM71aa
+            <EOR>
+        """.trimIndent()
+        val analysis = AdifHelper.analyzeAdif(conflictingAdif, 0)
+        assertEquals(3, analysis.validQsos.size)
+        assertEquals(0, analysis.invalidQsoCount)
+        assertTrue(analysis.hasCallsignConflict)
+        assertTrue(analysis.hasGridSquareConflict)
+        assertTrue(analysis.hasOperatorConflict)
+        assertEquals("4X1AA", analysis.initialOperatorCallsign)
+        assertEquals("KM72jb", analysis.initialOperatorGridSquare)
+
+        val filteredFirst = AdifHelper.filterQsosByOperatorInfo(
+            analysis = analysis,
+            targetCallsign = analysis.initialOperatorCallsign,
+            targetGridSquare = analysis.initialOperatorGridSquare
+        )
+        assertEquals(1, filteredFirst.size)
+        assertEquals("W1AW", filteredFirst[0].callsign)
+
+        val filteredSecond = AdifHelper.filterQsosByOperatorInfo(
+            analysis = analysis,
+            targetCallsign = "4X1BB",
+            targetGridSquare = "KM72jb"
+        )
+        assertEquals(1, filteredSecond.size)
+        assertEquals("K1ABC", filteredSecond[0].callsign)
+    }
 }
