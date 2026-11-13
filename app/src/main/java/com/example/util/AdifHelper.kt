@@ -139,30 +139,14 @@ object AdifHelper {
     ): List<Qso> {
         val cleanCall = targetCallsign.trim().uppercase(Locale.US)
         val cleanGrid = LocationHelper.filterGridSquare(targetGridSquare.trim())
-        val anyHasCall = analysis.validQsos.any { it.stationCallsign.isNotBlank() }
-        val anyHasGrid = analysis.validQsos.any { it.myGridSquare.isNotBlank() }
+        if (cleanCall.isBlank() || cleanGrid.isBlank()) return emptyList()
 
         return analysis.validQsos.filter { entry ->
-            val callMatches = if (!anyHasCall && cleanCall.isBlank()) {
-                true
-            } else if (analysis.hasCallsignConflict || anyHasCall) {
-                entry.stationCallsign.equals(cleanCall, ignoreCase = true)
-            } else {
-                true
-            }
-
-            val gridMatches = if (!anyHasGrid && cleanGrid.isBlank()) {
-                true
-            } else if (analysis.hasGridSquareConflict || anyHasGrid) {
+            entry.stationCallsign.equals(cleanCall, ignoreCase = true) &&
                 entry.myGridSquare.equals(cleanGrid, ignoreCase = true)
-            } else {
-                true
-            }
-
-            callMatches && gridMatches
         }.map { entry ->
             entry.qso.copy(
-                myGridSquare = cleanGrid.ifBlank { entry.qso.myGridSquare }
+                myGridSquare = cleanGrid
             )
         }
     } 

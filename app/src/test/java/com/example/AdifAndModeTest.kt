@@ -266,5 +266,21 @@ class AdifAndModeTest {
         )
         assertEquals(1, filteredSecond.size)
         assertEquals("K1ABC", filteredSecond[0].callsign)
+
+        // Mismatched callsign + gridsquare combination returns empty
+        val filteredMismatchCombo = AdifHelper.filterQsosByOperatorInfo(
+            analysis = analysis,
+            targetCallsign = "4X1BB",
+            targetGridSquare = "KM71aa"
+        )
+        assertTrue(filteredMismatchCombo.isEmpty())
+
+        // Non-existent callsign returns empty
+        val filteredUnknownCall = AdifHelper.filterQsosByOperatorInfo(
+            analysis = analysis,
+            targetCallsign = "4X1CC",
+            targetGridSquare = "KM72jb"
+        )
+        assertTrue(filteredUnknownCall.isEmpty())
     }
 }

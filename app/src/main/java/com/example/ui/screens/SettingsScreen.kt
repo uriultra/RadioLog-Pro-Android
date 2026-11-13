@@ -447,6 +447,7 @@ fun SettingsScreen(
                     var pendingOperatorCallsign by remember { mutableStateOf("") }
                     var pendingOperatorGridSquare by remember { mutableStateOf("") }
                     var showInvalidLogDialog by remember { mutableStateOf(false) }
+                    var showNoMatchingQsosDialog by remember { mutableStateOf(false) }
                     var showPartialValidLogDialog by remember { mutableStateOf(false) }
                     var showOperatorConflictDialog by remember { mutableStateOf(false) }
                     var showFinalImportDialog by remember { mutableStateOf(false) }
@@ -527,6 +528,28 @@ fun SettingsScreen(
                         )
                     }
 
+                    // 1b. No Matching QSOs Popup (after operator conflict dialog)
+                    if (showNoMatchingQsosDialog) {
+                        AlertDialog(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            onDismissRequest = {
+                                showNoMatchingQsosDialog = false
+                                pendingAnalysis = null
+                            },
+                            title = { Text("No Matching QSOs Found") },
+                            text = { Text("No QSOs with the entered operator callsign and grid square were found in the log, so it will not be uploaded.") },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showNoMatchingQsosDialog = false
+                                    pendingAnalysis = null
+                                }) {
+                                    Text("OK")
+                                }
+                            }
+                        )
+                    }
+
                     // 2. Partial Valid Log Popup (Valid QSOs + Invalid QSOs found)
                     if (showPartialValidLogDialog) {
                         AlertDialog(
@@ -565,7 +588,7 @@ fun SettingsScreen(
                     // 3. Conflicting Operator Information Popup
                     if (showOperatorConflictDialog) {
                         val isCallsignValid = com.example.util.CallsignHelper.isValidCallsign(pendingOperatorCallsign)
-                        val isGridValid = pendingOperatorGridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(pendingOperatorGridSquare)
+                        val isGridValid = com.example.util.LocationHelper.isValidGridSquare(pendingOperatorGridSquare)
                         androidx.compose.ui.window.Dialog(
                             onDismissRequest = {
                                 showOperatorConflictDialog = false
@@ -640,7 +663,7 @@ fun SettingsScreen(
                                                             targetGridSquare = pendingOperatorGridSquare
                                                         )
                                                         if (filtered.isEmpty()) {
-                                                            showInvalidLogDialog = true
+                                                            showNoMatchingQsosDialog = true
                                                         } else {
                                                             pendingImportQsos = filtered
                                                             showFinalImportDialog = true
@@ -2471,30 +2494,10 @@ fun ProfileEditor(
     isQrzConnected: Boolean, 
     onSave: (LogProfile) -> Unit
 ) {
-    var callsign by remember(profile) { mutableStateOf(profile.callsign) }
-    var gridSquare by remember(profile) { mutableStateOf(profile.gridSquare) }
     var logName by remember(profile) { mutableStateOf(profile.logName) }
-    var isCallsignFocused by remember { mutableStateOf(false) }
-    var callsignTouched by remember { mutableStateOf(false) }
 
-    val hasChanges = callsign != profile.callsign || gridSquare != profile.gridSquare || logName.trim() != profile.logName.trim()
     val normalizedLogName = logName.trim().replace(Regex("\\s+"), " ")
     val isNameDuplicate = allProfiles.any { it.id != profile.id && it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedLogName, ignoreCase = true) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
-            scope.launch {
-                val location = LocationHelper.getCurrentLocation(context)
-                if (location != null) {
-                    gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                }
-            }
-        }
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
@@ -2517,88 +2520,31 @@ fun ProfileEditor(
                 }
             }
         )
-        OutlinedTextField(
-            value = callsign,
-            onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
-            label = { Text("Callsign") },
-            singleLine = true,
-            isError = callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                if (state.isFocused) {
-                    callsignTouched = true
-                }
-                isCallsignFocused = state.isFocused
-            }
-        )
-        if (callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign)) {
-            Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
-        }
-        OutlinedTextField(
-            value = gridSquare,
-            onValueChange = { newValue -> 
-                val f = newValue.take(6)
-                var valid = true
-                var transformed = ""
-                for (i in f.indices) {
-                    val c = f[i]
-                    if (i < 2) {
-                        if (c.isLetter()) transformed += c.uppercaseChar() else valid = false
-                    } else if (i < 4) {
-                        if (c.isDigit()) transformed += c else valid = false
-                    } else {
-                        if (c.isLetter()) transformed += c.lowercaseChar() else valid = false
-                    }
-                }
-                if (valid) {
-                    gridSquare = transformed
-                }
-            },
-            label = { Text("Grid Square") },
-            singleLine = true,
-            isError = gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare),
-            modifier = Modifier.fillMaxWidth()
-        )
-        
-        TextButton(
-            onClick = {
-                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                if (hasFine || hasCoarse) {
-                    scope.launch {
-                        val location = LocationHelper.getCurrentLocation(context)
-                        if (location != null) {
-                            gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                        }
-                    }
-                } else {
-                    locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                }
-            },
-            modifier = Modifier.align(Alignment.Start)
-        ) {
-            androidx.compose.material3.Icon(
-                Icons.Default.LocationOn, 
-                contentDescription = "Use Location",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Find using location")
-        }
-        
         Button(
             onClick = { 
-                onSave(profile.copy(callsign = callsign, gridSquare = gridSquare, logName = logName.trim())) 
+                onSave(profile.copy(logName = logName.trim())) 
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = logName.trim().isNotBlank() && !isNameDuplicate && isValidCallsign(callsign) && LocationHelper.isValidGridSquare(gridSquare)
+            enabled = logName.trim().isNotBlank() && !isNameDuplicate
         ) {
-            Text("Update Profile", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("Save", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
+        OutlinedTextField(
+            value = profile.callsign,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Callsign") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = profile.gridSquare,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Grid Square") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
