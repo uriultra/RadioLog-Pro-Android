@@ -789,12 +789,23 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 12.dp)
+                                        ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(profile.logName, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                Text(
+                                                    text = profile.logName,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
                                                 if (isLocked) Icon(Icons.Default.Lock, contentDescription = "Locked", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                             }
-                                            Text(profile.callsign, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(profile.callsign, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                             if (profile.qrzApiKey.isNotBlank()) {
                                                 Text("Logbook Sync Enabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                             }
@@ -814,7 +825,7 @@ fun SettingsScreen(
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Icon(Icons.Default.Check, contentDescription = "Current", tint = MaterialTheme.colorScheme.primary)
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Current", color = MaterialTheme.colorScheme.primary)
+                                                    Text("Current", color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
                                                 }
                                             } else {
                                                 OutlinedButton(
@@ -826,7 +837,7 @@ fun SettingsScreen(
                                                         }
                                                     }
                                                 ) {
-                                                    Text(if (isLocked) "Locked" else "Switch")
+                                                    Text(if (isLocked) "Locked" else "Switch", maxLines = 1, softWrap = false)
                                                 }
                                             }
                                         }
