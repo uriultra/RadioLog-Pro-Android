@@ -210,9 +210,15 @@ fun SettingsScreen(
 
     androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
         if (currentPage == SettingsPage.PREMIUM || isSplitView) {
+            val wasPremium = settings?.isPremium == true ||
+                viewModel.appSettings.value?.isPremium == true ||
+                (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context) &&
+                    com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
             val hasSub = billingManager.checkPurchasesAsync()
             if (hasSub == true) {
-                com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                if (!wasPremium) {
+                    com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                }
                 viewModel.unlockAllPremiumFeatures()
             }
         }
