@@ -351,26 +351,12 @@ fun QsoListScreen(
                                             (searchCriterion == QsoSearchCriterion.BAND && selectedBand.isNotBlank() && selectedBand != "All") ||
                                             (searchCriterion == QsoSearchCriterion.MODE && selectedMode.isNotBlank() && selectedMode != "All")
                                         if (!isImporting) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(50),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                                                ) {
-                                                    Text(
-                                                        text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                                            )
                                         }
                                         if (isImporting) {
                                             Box(
@@ -537,26 +523,12 @@ fun QsoListScreen(
                                             (searchCriterion == QsoSearchCriterion.BAND && selectedBand.isNotBlank() && selectedBand != "All") ||
                                             (searchCriterion == QsoSearchCriterion.MODE && selectedMode.isNotBlank() && selectedMode != "All")
                                         if (!isImporting) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(50),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                                                ) {
-                                                    Text(
-                                                        text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                                            )
                                         }
                                         if (isImporting) {
                                             Box(
