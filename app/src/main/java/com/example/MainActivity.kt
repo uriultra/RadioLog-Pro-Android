@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    if (onlineNow) {
+                    if (onlineNow || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this)) {
                         com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this)
                     }
                     viewModel.pauseSubscription()

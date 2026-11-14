@@ -154,23 +154,35 @@ fun SettingsScreen(
     
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val billingManager = remember { 
-        com.example.billing.BillingManager(context, coroutineScope, onPurchaseSuccess = {
-            if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-                viewModel.unlockAllPremiumFeatures()
-            } else if (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
-                com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(context)
-                viewModel.unlockAllPremiumFeatures()
-            } else {
-                viewModel.pauseSubscription()
+        com.example.billing.BillingManager(
+            context = context,
+            coroutineScope = coroutineScope,
+            onPurchaseSuccess = {
+                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
+                    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+                    viewModel.unlockAllPremiumFeatures()
+                } else if (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
+                    com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(context)
+                    viewModel.unlockAllPremiumFeatures()
+                } else {
+                    viewModel.pauseSubscription()
+                }
+            },
+            onSubscriptionExpired = {
+                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
+                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
+                ) {
+                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+                    viewModel.pauseSubscription()
+                }
             }
-        }) 
+        )
     }
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 if (billingManager.isBillingClientReady.value) {
-                    billingManager.queryPurchases()
+                    billingManager.queryPurchases(forceServerFetch = true)
                 }
             }
         }
@@ -214,12 +226,38 @@ fun SettingsScreen(
                 viewModel.appSettings.value?.isPremium == true ||
                 (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context) &&
                     com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
-            val hasSub = billingManager.checkPurchasesAsync()
+            val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
             if (hasSub == true) {
                 if (!wasPremium) {
                     com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
                 }
                 viewModel.unlockAllPremiumFeatures()
+            } else if (hasSub == false) {
+                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
+                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
+                ) {
+                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+                    viewModel.pauseSubscription()
+                }
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(purchaseTime, isAutoRenewing, settings?.isPremium) {
+        val expTime = purchaseTime
+        if (settings?.isPremium == true && expTime != null) {
+            val remainingMs = expTime - System.currentTimeMillis()
+            if (remainingMs > 0L) {
+                kotlinx.coroutines.delay(remainingMs.coerceAtMost(24 * 60 * 60 * 1000L) + 1500L)
+            }
+            val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+            if (hasSub == false || (isAutoRenewing == false && System.currentTimeMillis() >= expTime)) {
+                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
+                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
+                ) {
+                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+                    viewModel.pauseSubscription()
+                }
             }
         }
     }
@@ -1919,9 +1957,6 @@ fun SettingsScreen(
                         if (purchaseTime != null) {
                             val calendar = java.util.Calendar.getInstance()
                             calendar.timeInMillis = purchaseTime!!
-                            while(calendar.timeInMillis < System.currentTimeMillis()) {
-                                calendar.add(java.util.Calendar.YEAR, 1)
-                            }
                             val dateFormat = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
                             dateFormat.format(calendar.time)
                         } else {

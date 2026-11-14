@@ -45,6 +45,8 @@ object SubscriptionFailsafeManager {
     private const val KEY_SHOWN_DAY_7_PAUSED_ALERT = "shown_day_7_paused_alert"
     private const val KEY_IS_PAUSED_BY_FAILSAFE = "is_paused_by_failsafe"
     private const val KEY_HAD_PREMIUM_BEFORE_PAUSE = "had_premium_before_pause"
+    private const val KEY_SUBSCRIPTION_EXPIRATION_MS = "subscription_expiration_ms"
+    private const val KEY_SUBSCRIPTION_WILL_RENEW = "subscription_will_renew"
 
     private const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
     private const val TWO_DAYS_MS = 2 * ONE_DAY_MS
@@ -127,6 +129,49 @@ object SubscriptionFailsafeManager {
         editor.commit()
     }
 
+    fun recordEntitlementMetadata(context: Context, expirationTimeMs: Long?, willRenew: Boolean?) {
+        val prefs = getPrefs(context)
+        val editor = prefs.edit()
+        var changed = false
+        if (expirationTimeMs != null && expirationTimeMs > 0L) {
+            if (prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L) != expirationTimeMs) {
+                editor.putLong(KEY_SUBSCRIPTION_EXPIRATION_MS, expirationTimeMs)
+                changed = true
+            }
+        }
+        if (willRenew != null) {
+            if (!prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW) || prefs.getBoolean(KEY_SUBSCRIPTION_WILL_RENEW, true) != willRenew) {
+                editor.putBoolean(KEY_SUBSCRIPTION_WILL_RENEW, willRenew)
+                changed = true
+            }
+        }
+        if (changed) {
+            editor.apply()
+        }
+    }
+
+    fun isCanceledAndExpired(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = getPrefs(context)
+        val hasWillRenew = prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW)
+        val willRenew = prefs.getBoolean(KEY_SUBSCRIPTION_WILL_RENEW, true)
+        val expMs = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
+        return hasWillRenew && !willRenew && expMs in 1..nowMs
+    }
+
+    fun isPastKnownExpiration(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = getPrefs(context)
+        val expMs = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
+        return expMs in 1..nowMs
+    }
+
+    fun shouldForceServerRefresh(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = getPrefs(context)
+        val hasWillRenew = prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW)
+        val willRenew = prefs.getBoolean(KEY_SUBSCRIPTION_WILL_RENEW, true)
+        val expMs = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
+        return (hasWillRenew && !willRenew) || (expMs in 1..nowMs)
+    }
+
     fun hasActiveOrGraceEntitlement(
         context: Context,
         customerInfo: com.revenuecat.purchases.CustomerInfo,
@@ -136,9 +181,23 @@ object SubscriptionFailsafeManager {
             Log.e("SubscriptionFailsafe", "App tampering detected! Disabling offline premium entitlement.")
             return false
         }
+        val now = System.currentTimeMillis()
         val entitlement = customerInfo.entitlements[BillingManager.ENTITLEMENT_ID]
-        if (entitlement?.isActive == true) return true
-        if (!isOnline && !isPausedByOfflineFailsafe(context)) {
+        val expTime = entitlement?.expirationDate?.time
+            ?: customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID]?.time
+        val willRenew = entitlement?.willRenew
+        recordEntitlementMetadata(context, expTime, willRenew)
+
+        if (willRenew == false && expTime != null && expTime <= now) {
+            return false
+        }
+        if (isOnline && expTime != null && expTime <= now) {
+            return false
+        }
+        if (entitlement?.isActive == true && (expTime == null || expTime > now)) {
+            return true
+        }
+        if (!isOnline && !isPausedByOfflineFailsafe(context) && !isCanceledAndExpired(context, now)) {
             val hasEntitlementRecord = entitlement != null ||
                 customerInfo.allPurchasedProductIds.contains(BillingManager.PRODUCT_ID)
             if (hasEntitlementRecord && hadPremiumBeforePause(context)) {
@@ -289,6 +348,21 @@ object SubscriptionFailsafeManager {
             return
         }
 
+        if (isCanceledAndExpired(appContext)) {
+            markUserHasNoActiveSubscription(appContext)
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val database = AppDatabase.getDatabase(appContext)
+                    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
+                    if (repository.getIsPremiumSync() == true) {
+                        repository.setPremiumStatus(false)
+                        database.invalidationTracker.refreshVersionsAsync()
+                    }
+                } catch (_: Exception) {}
+            }
+            return
+        }
+
         val wasPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         val offlineDurationMs = computeOfflineDurationMs(appContext, updateState = true)
         _offlineDaysState.value = (offlineDurationMs / ONE_DAY_MS).toInt()
@@ -403,8 +477,8 @@ object SubscriptionFailsafeManager {
         _offlineDaysState.value = 0
     }
 
-    fun markUserHasNoActiveSubscription(context: Context) {
-        if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) return
+    fun markUserHasNoActiveSubscription(context: Context, forceClear: Boolean = false) {
+        if (!forceClear && !com.example.util.NetworkMonitor.isCurrentlyOnline(context) && !isCanceledAndExpired(context)) return
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
         val editor = prefs.edit()
@@ -417,6 +491,8 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
+            .remove(KEY_SUBSCRIPTION_EXPIRATION_MS)
+            .remove(KEY_SUBSCRIPTION_WILL_RENEW)
         signState(editor, context, hadPremium = false, isPaused = false, lastOnline = now, lastCheck = now)
         editor.apply()
         _isPaused.value = false
@@ -430,6 +506,21 @@ object SubscriptionFailsafeManager {
         onUnlock: (() -> Unit)? = null
     ) {
         val prefs = getPrefs(context)
+        if (isCanceledAndExpired(context)) {
+            val hadPremiumBefore = prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) || isPremium
+            markUserHasNoActiveSubscription(context)
+            onPause()
+            if (hadPremiumBefore) {
+                _popupState.value = FailsafePopup(
+                    title = "Subscription Ended",
+                    message = "Your premium subscription is no longer active. Premium features have been turned off.",
+                    isPausedAlert = true,
+                    isReactivatedAlert = false,
+                    popupType = PopupType.ENDED
+                )
+            }
+            return
+        }
         val wasPausedBeforeCheck = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         val offlineDurationMs = computeOfflineDurationMs(context, updateState = true)
         val offlineDays = (offlineDurationMs / ONE_DAY_MS).toInt()
@@ -612,6 +703,8 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                                .remove(KEY_SUBSCRIPTION_EXPIRATION_MS)
+                                .remove(KEY_SUBSCRIPTION_WILL_RENEW)
                             signState(editor, context, hadPremium = false, isPaused = false, lastOnline = checkTime, lastCheck = checkTime)
                             editor.apply()
                             _isPaused.value = false
@@ -661,7 +754,7 @@ object SubscriptionFailsafeManager {
             val lastSubCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, 0L)
             val isWeeklyCheckDue = (lastSubCheck == 0L) || ((now - lastSubCheck) >= SEVEN_DAYS_MS)
 
-            if (wasPaused || !isPremiumCurrent || (isPremiumCurrent && isWeeklyCheckDue)) {
+            if (wasPaused || !isPremiumCurrent || (isPremiumCurrent && (isWeeklyCheckDue || isPastKnownExpiration(context, now)))) {
                 onDeviceOnline(
                     context = context,
                     coroutineScope = coroutineScope,
@@ -764,9 +857,20 @@ object SubscriptionFailsafeManager {
                             onSetPremiumStatus(true)
                         }
                     } else {
+                        val hadPremiumBefore = hadPremiumBeforePause(context)
+                        markUserHasNoActiveSubscription(context, forceClear = isOnline)
                         if (currentDbIsPremium) {
                             Log.w("SubscriptionFailsafe", "isPremium in DB was 1 without active subscription; resetting to 0")
                             onSetPremiumStatus(false)
+                            if (hadPremiumBefore) {
+                                _popupState.value = FailsafePopup(
+                                    title = "Subscription Ended",
+                                    message = "Your premium subscription is no longer active. Premium features have been turned off.",
+                                    isPausedAlert = true,
+                                    isReactivatedAlert = false,
+                                    popupType = PopupType.ENDED
+                                )
+                            }
                         }
                     }
                 }
@@ -905,6 +1009,7 @@ object SubscriptionFailsafeManager {
         lifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var lastVerifiedDbIsPremium: Boolean? = null
+                var lastExpirationCheckAttemptMs = 0L
 
                 suspend fun checkAndEnforce(forceCheck: Boolean = false) {
                     evaluateOfflineOrOnlineTimeState()
@@ -912,8 +1017,13 @@ object SubscriptionFailsafeManager {
                     val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(appContext)
                     val currentDbIsPremium = repository.getIsPremiumSync() ?: return
                     val pausedNow = !isOnline && isPausedByOfflineFailsafe(appContext)
-                    if (!forceCheck && currentDbIsPremium == lastVerifiedDbIsPremium && !(pausedNow && currentDbIsPremium)) {
+                    val now = System.currentTimeMillis()
+                    val expiredNow = currentDbIsPremium && isPastKnownExpiration(appContext, now) && (now - lastExpirationCheckAttemptMs >= 5_000L)
+                    if (!forceCheck && !expiredNow && currentDbIsPremium == lastVerifiedDbIsPremium && !(pausedNow && currentDbIsPremium)) {
                         return
+                    }
+                    if (expiredNow) {
+                        lastExpirationCheckAttemptMs = now
                     }
 
                     database.invalidationTracker.refreshVersionsAsync()

@@ -19,7 +19,8 @@ import kotlin.coroutines.resume
 class BillingManager(
     private val context: Context,
     private val coroutineScope: CoroutineScope,
-    private val onPurchaseSuccess: () -> Unit
+    private val onPurchaseSuccess: () -> Unit,
+    private val onSubscriptionExpired: () -> Unit = {}
 ) {
 
     private val _isSubscriptionActive = MutableStateFlow(false)
@@ -174,13 +175,20 @@ class BillingManager(
         return candidateOfferings.firstNotNullOfOrNull { it.availablePackages.firstOrNull() }
     }
 
-    fun queryPurchases() {
+    fun queryPurchases(forceServerFetch: Boolean = false) {
         if (!Purchases.isConfigured) {
             _hasQueriedPurchases.value = true
             return
         }
+        val shouldForceServer = forceServerFetch || SubscriptionFailsafeManager.shouldForceServerRefresh(context)
+        val fetchPolicy = if (shouldForceServer) {
+            Purchases.sharedInstance.invalidateCustomerInfoCache()
+            CacheFetchPolicy.FETCH_CURRENT
+        } else {
+            CacheFetchPolicy.CACHED_OR_FETCHED
+        }
         Purchases.sharedInstance.getCustomerInfoWith(
-            fetchPolicy = CacheFetchPolicy.CACHED_OR_FETCHED,
+            fetchPolicy = fetchPolicy,
             onError = { error ->
                 Log.w("BillingManager", "Error querying customer info: ${error.message}")
                 _hasQueriedPurchases.value = true
@@ -202,15 +210,31 @@ class BillingManager(
             _isSubscriptionActive.value = false
             return false
         }
+        if (!isOnline && SubscriptionFailsafeManager.isCanceledAndExpired(context)) {
+            _hasQueriedPurchases.value = true
+            _isSubscriptionActive.value = false
+            SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+            return false
+        }
 
         if (!Purchases.isConfigured) {
             ensureConfigured()
         }
         if (!Purchases.isConfigured) {
+            if (SubscriptionFailsafeManager.isCanceledAndExpired(context)) {
+                SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+                withContext(Dispatchers.Main) {
+                    onSubscriptionExpired()
+                }
+                return false
+            }
             return null
         }
 
-        val fetchPolicy = if (forceServerFetch) {
+        val effectiveForceServer = allowCacheFallback &&
+            (forceServerFetch || SubscriptionFailsafeManager.shouldForceServerRefresh(context))
+        val fetchPolicy = if (effectiveForceServer) {
+            Purchases.sharedInstance.invalidateCustomerInfoCache()
             CacheFetchPolicy.FETCH_CURRENT
         } else {
             CacheFetchPolicy.CACHED_OR_FETCHED
@@ -247,8 +271,15 @@ class BillingManager(
             }
         }
 
-        if (result == null && forceServerFetch && allowCacheFallback) {
+        if (result == null && effectiveForceServer && allowCacheFallback) {
             return checkPurchasesAsync(forceServerFetch = false, allowCacheFallback = false)
+        }
+        if (result == null && SubscriptionFailsafeManager.isCanceledAndExpired(context)) {
+            SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+            withContext(Dispatchers.Main) {
+                onSubscriptionExpired()
+            }
+            return false
         }
         return result
     }
@@ -407,6 +438,13 @@ class BillingManager(
             coroutineScope.launch {
                 withContext(Dispatchers.Main) {
                     onPurchaseSuccess()
+                }
+            }
+        } else if (isOnline || SubscriptionFailsafeManager.isCanceledAndExpired(context)) {
+            SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+            coroutineScope.launch {
+                withContext(Dispatchers.Main) {
+                    onSubscriptionExpired()
                 }
             }
         }
