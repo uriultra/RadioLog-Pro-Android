@@ -478,7 +478,6 @@ fun QsoListScreen(
                                             viewModel.resetCurrentQso()
                                             scope.launch {
                                                 listState.animateScrollToItem(0)
-                                                pagerState.animateScrollToPage(0)
                                             }
                                         }
                                     )
