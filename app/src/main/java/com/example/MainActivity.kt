@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
@@ -82,35 +83,57 @@ class MainActivity : ComponentActivity() {
     if (com.revenuecat.purchases.Purchases.isConfigured) {
         com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
             com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
-                val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this)
-                val isPremium = com.example.billing.SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
-                    context = this,
-                    customerInfo = customerInfo,
-                    isOnline = onlineNow
-                )
-                if (isPremium) {
-                    if (onlineNow) {
-                        com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this)
-                        viewModel.unlockAllPremiumFeatures()
-                    } else {
-                        com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(this)
-                        com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                            context = this,
-                            isPremium = true,
-                            onPause = { viewModel.pauseSubscription() },
-                            onUnlock = { viewModel.unlockAllPremiumFeatures() }
+                lifecycleScope.launch {
+                    val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
+                    val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
+                    val entitlement = customerInfo.entitlements[com.example.billing.BillingManager.ENTITLEMENT_ID]
+                    val expTime = entitlement?.expirationDate?.time
+                        ?: customerInfo.allExpirationDatesByProduct[com.example.billing.BillingManager.PRODUCT_ID]?.time
+                    com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+                        context = this@MainActivity,
+                        expirationTimeMs = expTime,
+                        willRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
+                    )
+                    val playStoreSaysExpired = playStoreStatus != null &&
+                        !playStoreStatus.hasActivePurchase &&
+                        (onlineNow || com.example.billing.SubscriptionFailsafeManager.isCanceledOrExpiredInPlayStore(this@MainActivity))
+                    val isPremium = !playStoreSaysExpired &&
+                        com.example.billing.SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
+                            context = this@MainActivity,
+                            customerInfo = customerInfo,
+                            isOnline = onlineNow
                         )
-                        if (com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(this)) {
-                            viewModel.pauseSubscription()
-                        } else {
-                            viewModel.unlockAllPremiumFeatures()
+                    if (isPremium) {
+                        if (playStoreStatus?.isAutoRenewing != null) {
+                            com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+                                context = this@MainActivity,
+                                expirationTimeMs = expTime,
+                                willRenew = playStoreStatus.isAutoRenewing
+                            )
                         }
+                        if (onlineNow) {
+                            com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this@MainActivity)
+                            viewModel.unlockAllPremiumFeatures()
+                        } else {
+                            com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(this@MainActivity)
+                            com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                                context = this@MainActivity,
+                                isPremium = true,
+                                onPause = { viewModel.pauseSubscription() },
+                                onUnlock = { viewModel.unlockAllPremiumFeatures() }
+                            )
+                            if (com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(this@MainActivity)) {
+                                viewModel.pauseSubscription()
+                            } else {
+                                viewModel.unlockAllPremiumFeatures()
+                            }
+                        }
+                    } else {
+                        if (onlineNow || playStoreSaysExpired || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this@MainActivity)) {
+                            com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this@MainActivity, forceClear = playStoreSaysExpired)
+                        }
+                        viewModel.pauseSubscription()
                     }
-                } else {
-                    if (onlineNow || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this)) {
-                        com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this)
-                    }
-                    viewModel.pauseSubscription()
                 }
             }
     }
