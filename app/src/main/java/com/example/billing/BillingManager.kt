@@ -38,13 +38,13 @@ class BillingManager(
     private val _expirationDate = MutableStateFlow<Long?>(null)
     val expirationDate: StateFlow<Long?> = _expirationDate.asStateFlow()
 
-    private val _monthlyPrice = MutableStateFlow("$3.00")
+    private val _monthlyPrice = MutableStateFlow(cachedMonthlyPrice)
     val monthlyPrice: StateFlow<String> = _monthlyPrice.asStateFlow()
 
-    private val _yearlyPrice = MutableStateFlow("$24.90")
+    private val _yearlyPrice = MutableStateFlow(cachedYearlyPrice)
     val yearlyPrice: StateFlow<String> = _yearlyPrice.asStateFlow()
 
-    private val _hasFreeTrial = MutableStateFlow(true)
+    private val _hasFreeTrial = MutableStateFlow(SubscriptionFailsafeManager.isEligibleForFreeTrial(context))
     val hasFreeTrial: StateFlow<Boolean> = _hasFreeTrial.asStateFlow()
 
     private val _freeTrialDays = MutableStateFlow(7)
@@ -56,13 +56,22 @@ class BillingManager(
     private val _isBillingClientReady = MutableStateFlow(false)
     val isBillingClientReady: StateFlow<Boolean> = _isBillingClientReady.asStateFlow()
 
-    private var cachedOfferings: Offerings? = null
+    private var cachedOfferings: Offerings? = sharedCachedOfferings
 
     companion object {
         const val PRODUCT_ID = "premium_version1"
         const val PLAN_MONTHLY = "monthly-plan"
         const val PLAN_YEARLY = "yearly-plan"
         const val ENTITLEMENT_ID = "premium"
+
+        @Volatile
+        private var cachedMonthlyPrice: String = "$3.00"
+
+        @Volatile
+        private var cachedYearlyPrice: String = "$24.90"
+
+        @Volatile
+        private var sharedCachedOfferings: Offerings? = null
 
         fun openPlayStoreSubscriptions(context: Context) {
             val subscriptionUri = android.net.Uri.parse(
@@ -137,6 +146,7 @@ class BillingManager(
                                                 (purchase.products.contains(PRODUCT_ID) || purchase.products.isNotEmpty())
                                         }
                                         if (activePurchase != null) {
+                                            SubscriptionFailsafeManager.markUserHasEverHadSubscription(appContext)
                                             complete(
                                                 PlayStoreSubscriptionStatus(
                                                     hasActivePurchase = true,
@@ -219,24 +229,38 @@ class BillingManager(
 
     private fun updateOfferingsMetadata(offerings: Offerings) {
         cachedOfferings = offerings
+        sharedCachedOfferings = offerings
         val monthlyPkg = findPackage(offerings, isYearly = false)
         val annualPkg = findPackage(offerings, isYearly = true)
 
-        monthlyPkg?.product?.price?.formatted?.let { _monthlyPrice.value = it }
-        annualPkg?.product?.price?.formatted?.let { _yearlyPrice.value = it }
+        monthlyPkg?.product?.price?.formatted?.let {
+            _monthlyPrice.value = it
+            cachedMonthlyPrice = it
+        }
+        annualPkg?.product?.price?.formatted?.let {
+            _yearlyPrice.value = it
+            cachedYearlyPrice = it
+        }
 
         val freeTrialOpt = annualPkg?.product?.subscriptionOptions?.freeTrial
             ?: monthlyPkg?.product?.subscriptionOptions?.freeTrial
             ?: annualPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
             ?: monthlyPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
 
-        if (freeTrialOpt != null) {
+        val hasEverSubscribed = SubscriptionFailsafeManager.hasEverHadSubscription(context)
+        val isEligible = freeTrialOpt != null && !hasEverSubscribed
+        SubscriptionFailsafeManager.setCachedFreeTrialEligibility(context, isEligible)
+
+        if (isEligible) {
             _hasFreeTrial.value = true
-            freeTrialOpt.freePhase?.billingPeriod?.let { period ->
+            val period = freeTrialOpt?.freePhase?.billingPeriod
+                ?: freeTrialOpt?.pricingPhases?.firstOrNull { it.price.amountMicros == 0L }?.billingPeriod
+            if (period != null) {
                 val days = when (period.unit) {
                     com.revenuecat.purchases.models.Period.Unit.DAY -> period.value
                     com.revenuecat.purchases.models.Period.Unit.WEEK -> period.value * 7
                     com.revenuecat.purchases.models.Period.Unit.MONTH -> period.value * 30
+                    com.revenuecat.purchases.models.Period.Unit.YEAR -> period.value * 365
                     else -> 7
                 }
                 if (days > 0) {
@@ -282,6 +306,9 @@ class BillingManager(
         forceServerFetch: Boolean = false,
         allowCacheFallback: Boolean = true
     ): Boolean? {
+        if (SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
+            _hasFreeTrial.value = false
+        }
         val isOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
         if (!isOnline && SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
             _hasQueriedPurchases.value = true
@@ -300,6 +327,18 @@ class BillingManager(
             if (!playStoreStatus.hasActivePurchase) {
                 val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
                 if (onlineNow || SubscriptionFailsafeManager.isCanceledOrExpiredInPlayStore(context)) {
+                    if (Purchases.isConfigured && !SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
+                        Purchases.sharedInstance.getCustomerInfoWith(
+                            fetchPolicy = CacheFetchPolicy.CACHED_OR_FETCHED,
+                            onError = {},
+                            onSuccess = { customerInfo ->
+                                if (SubscriptionFailsafeManager.hasCustomerEverSubscribed(customerInfo)) {
+                                    SubscriptionFailsafeManager.markUserHasEverHadSubscription(context)
+                                    _hasFreeTrial.value = false
+                                }
+                            }
+                        )
+                    }
                     _hasQueriedPurchases.value = true
                     _isSubscriptionActive.value = false
                     _isAutoRenewing.value = false
@@ -311,6 +350,8 @@ class BillingManager(
                     return false
                 }
             } else {
+                SubscriptionFailsafeManager.markUserHasEverHadSubscription(context)
+                _hasFreeTrial.value = false
                 _isAutoRenewing.value = playStoreStatus.isAutoRenewing
                 SubscriptionFailsafeManager.recordEntitlementMetadata(
                     context = context,
@@ -392,15 +433,24 @@ class BillingManager(
     }
 
     private fun executePurchase(activity: Activity, packageToBuy: Package) {
-        val freeTrialOption = packageToBuy.product.subscriptionOptions?.freeTrial
+        val eligibleForTrial = _hasFreeTrial.value && !SubscriptionFailsafeManager.hasEverHadSubscription(context)
+        val freeTrialOption = if (eligibleForTrial) {
+            packageToBuy.product.subscriptionOptions?.freeTrial
+                ?: packageToBuy.product.subscriptionOptions?.find { opt ->
+                    opt.pricingPhases.any { it.price.amountMicros == 0L }
+                }
+        } else {
+            null
+        }
+        val basePlanOption = packageToBuy.product.subscriptionOptions?.basePlan
             ?: packageToBuy.product.subscriptionOptions?.find { opt ->
-                opt.pricingPhases.any { it.price.amountMicros == 0L }
+                opt.pricingPhases.none { it.price.amountMicros == 0L }
             }
 
-        val purchaseParams = if (freeTrialOption != null) {
-            PurchaseParams.Builder(activity, freeTrialOption).build()
-        } else {
-            PurchaseParams.Builder(activity, packageToBuy).build()
+        val purchaseParams = when {
+            freeTrialOption != null -> PurchaseParams.Builder(activity, freeTrialOption).build()
+            basePlanOption != null -> PurchaseParams.Builder(activity, basePlanOption).build()
+            else -> PurchaseParams.Builder(activity, packageToBuy).build()
         }
 
         purchasePackageWithCallbacks(
@@ -591,6 +641,11 @@ class BillingManager(
         _isSubscriptionActive.value = isActive
         _isAutoRenewing.value = if (playStoreExpired) false else resolvedWillRenew
         _expirationDate.value = if (playStoreExpired) null else expTime
+
+        if (isActive || SubscriptionFailsafeManager.hasCustomerEverSubscribed(customerInfo)) {
+            SubscriptionFailsafeManager.markUserHasEverHadSubscription(context)
+            _hasFreeTrial.value = false
+        }
 
         if (isActive) {
             if (resolvedWillRenew != null) {

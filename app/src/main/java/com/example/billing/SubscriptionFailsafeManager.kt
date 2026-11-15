@@ -47,6 +47,8 @@ object SubscriptionFailsafeManager {
     private const val KEY_HAD_PREMIUM_BEFORE_PAUSE = "had_premium_before_pause"
     private const val KEY_SUBSCRIPTION_EXPIRATION_MS = "subscription_expiration_ms"
     private const val KEY_SUBSCRIPTION_WILL_RENEW = "subscription_will_renew"
+    private const val KEY_HAS_EVER_HAD_SUBSCRIPTION = "has_ever_had_subscription"
+    private const val KEY_FREE_TRIAL_ELIGIBLE_CACHE = "free_trial_eligible_cache"
 
     private const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
     private const val TWO_DAYS_MS = 2 * ONE_DAY_MS
@@ -129,6 +131,51 @@ object SubscriptionFailsafeManager {
         editor.commit()
     }
 
+    fun hasEverHadSubscription(context: Context): Boolean {
+        val prefs = getPrefs(context)
+        if (prefs.getBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, false)) {
+            return true
+        }
+        val inferredFromExistingMetadata =
+            prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) ||
+                prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L) > 0L ||
+                prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW)
+        if (inferredFromExistingMetadata) {
+            prefs.edit()
+                .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
+                .apply()
+            return true
+        }
+        return false
+    }
+
+    fun markUserHasEverHadSubscription(context: Context) {
+        getPrefs(context).edit()
+            .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+            .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
+            .apply()
+    }
+
+    fun setCachedFreeTrialEligibility(context: Context, eligible: Boolean) {
+        val finalEligible = eligible && !hasEverHadSubscription(context)
+        getPrefs(context).edit()
+            .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, finalEligible)
+            .apply()
+    }
+
+    fun isEligibleForFreeTrial(context: Context): Boolean {
+        if (hasEverHadSubscription(context)) return false
+        return getPrefs(context).getBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, true)
+    }
+
+    fun hasCustomerEverSubscribed(customerInfo: com.revenuecat.purchases.CustomerInfo): Boolean {
+        return customerInfo.entitlements.all[BillingManager.ENTITLEMENT_ID] != null ||
+            customerInfo.allPurchasedProductIds.contains(BillingManager.PRODUCT_ID) ||
+            customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID] != null ||
+            customerInfo.allPurchaseDatesByProduct[BillingManager.PRODUCT_ID] != null
+    }
+
     fun recordEntitlementMetadata(context: Context, expirationTimeMs: Long?, willRenew: Boolean?) {
         val prefs = getPrefs(context)
         val editor = prefs.edit()
@@ -142,6 +189,15 @@ object SubscriptionFailsafeManager {
         if (willRenew != null) {
             if (!prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW) || prefs.getBoolean(KEY_SUBSCRIPTION_WILL_RENEW, true) != willRenew) {
                 editor.putBoolean(KEY_SUBSCRIPTION_WILL_RENEW, willRenew)
+                changed = true
+            }
+        }
+        if ((expirationTimeMs != null && expirationTimeMs > 0L) || willRenew != null) {
+            if (!prefs.getBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, false) ||
+                prefs.getBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, true)
+            ) {
+                editor.putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                editor.putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
                 changed = true
             }
         }
@@ -193,6 +249,9 @@ object SubscriptionFailsafeManager {
         val expTime = entitlement?.expirationDate?.time
             ?: customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID]?.time
         val willRenew = entitlement?.willRenew
+        if (hasCustomerEverSubscribed(customerInfo)) {
+            markUserHasEverHadSubscription(context)
+        }
         recordEntitlementMetadata(context, expTime, willRenew)
 
         if (willRenew == false && expTime != null && expTime <= now) {
@@ -450,8 +509,13 @@ object SubscriptionFailsafeManager {
 
     fun recordActiveEntitlementSeenOffline(context: Context) {
         val prefs = getPrefs(context)
-        if (!prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)) {
-            val editor = prefs.edit().putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
+        if (!prefs.getBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false) ||
+            !prefs.getBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, false)
+        ) {
+            val editor = prefs.edit()
+                .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
+                .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
             val isPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             val lastOnline = prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, System.currentTimeMillis())
             val lastCheck = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, System.currentTimeMillis())
@@ -478,6 +542,8 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
+            .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+            .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
         signState(editor, context, hadPremium = true, isPaused = false, lastOnline = now, lastCheck = now)
         editor.apply()
         _isPaused.value = false
@@ -487,6 +553,7 @@ object SubscriptionFailsafeManager {
     fun markUserHasNoActiveSubscription(context: Context, forceClear: Boolean = false) {
         if (!forceClear && !com.example.util.NetworkMonitor.isCurrentlyOnline(context) && !isCanceledAndExpired(context)) return
         val prefs = getPrefs(context)
+        val hadSubEver = hasEverHadSubscription(context)
         val now = System.currentTimeMillis()
         val editor = prefs.edit()
             .putLong(KEY_LAST_ONLINE_TIMESTAMP, now)
@@ -500,6 +567,11 @@ object SubscriptionFailsafeManager {
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, false)
             .remove(KEY_SUBSCRIPTION_EXPIRATION_MS)
             .remove(KEY_SUBSCRIPTION_WILL_RENEW)
+        if (hadSubEver) {
+            editor
+                .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
+        }
         signState(editor, context, hadPremium = false, isPaused = false, lastOnline = now, lastCheck = now)
         editor.apply()
         _isPaused.value = false
@@ -679,6 +751,8 @@ object SubscriptionFailsafeManager {
                                 .putLong(KEY_OFFLINE_START_ELAPSED_MS, -1L)
                                 .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
                                 .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, true)
+                                .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                                .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
                                 .putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
@@ -700,6 +774,7 @@ object SubscriptionFailsafeManager {
                                 _popupState.value = null
                             }
                         } else if (hasActiveSub == false) {
+                            val hadSubEver = hadPremiumBefore || hasEverHadSubscription(context)
                             val editor = prefs.edit()
                                 .putLong(KEY_LAST_ONLINE_TIMESTAMP, checkTime)
                                 .putLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, checkTime)
@@ -712,6 +787,11 @@ object SubscriptionFailsafeManager {
                                 .putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                                 .remove(KEY_SUBSCRIPTION_EXPIRATION_MS)
                                 .remove(KEY_SUBSCRIPTION_WILL_RENEW)
+                            if (hadSubEver) {
+                                editor
+                                    .putBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, true)
+                                    .putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
+                            }
                             signState(editor, context, hadPremium = false, isPaused = false, lastOnline = checkTime, lastCheck = checkTime)
                             editor.apply()
                             _isPaused.value = false

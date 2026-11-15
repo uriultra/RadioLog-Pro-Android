@@ -452,4 +452,51 @@ class ExampleRobolectricTest {
 
     com.example.security.AppIntegrityChecker.setTamperedForTesting(null)
   }
+
+  @Test
+  fun `returning subscribers who had a subscription in the past are not eligible for free trial`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+    try {
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+
+      // 1. Brand new user: never had a subscription -> eligible by default
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context))
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.isEligibleForFreeTrial(context))
+      val newUserBilling = com.example.billing.BillingManager(context, scope, onPurchaseSuccess = {})
+      assertTrue(newUserBilling.hasFreeTrial.value)
+      newUserBilling.endConnection()
+
+      // 2. User activates a subscription -> marked as having had a subscription
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context))
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.isEligibleForFreeTrial(context))
+
+      // 3. Subscription cancels and expires -> active/grace status cleared, but past subscription history persists
+      com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+        context = context,
+        expirationTimeMs = System.currentTimeMillis() - 60_000L,
+        willRenew = false
+      )
+      com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context, forceClear = true)
+
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context))
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.isEligibleForFreeTrial(context))
+
+      // Even if Play Store offering metadata attempts to cache eligible = true, past subscriber remains ineligible
+      com.example.billing.SubscriptionFailsafeManager.setCachedFreeTrialEligibility(context, true)
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.isEligibleForFreeTrial(context))
+
+      val returningUserBilling = com.example.billing.BillingManager(context, scope, onPurchaseSuccess = {})
+      assertFalse(returningUserBilling.hasFreeTrial.value)
+      returningUserBilling.endConnection()
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      prefs.edit().clear().commit()
+    }
+  }
 }
