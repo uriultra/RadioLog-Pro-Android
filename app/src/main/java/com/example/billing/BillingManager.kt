@@ -212,34 +212,40 @@ class BillingManager(
                 Log.w("BillingManager", "Failed to fetch offerings: ${error.message}")
             },
             onSuccess = { offerings ->
-                cachedOfferings = offerings
-                val monthlyPkg = findPackage(offerings, isYearly = false)
-                val annualPkg = findPackage(offerings, isYearly = true)
-
-                monthlyPkg?.product?.price?.formatted?.let { _monthlyPrice.value = it }
-                annualPkg?.product?.price?.formatted?.let { _yearlyPrice.value = it }
-
-                val freeTrialOpt = annualPkg?.product?.subscriptionOptions?.freeTrial
-                    ?: monthlyPkg?.product?.subscriptionOptions?.freeTrial
-                    ?: annualPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
-                    ?: monthlyPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
-
-                if (freeTrialOpt != null) {
-                    _hasFreeTrial.value = true
-                    freeTrialOpt.freePhase?.billingPeriod?.let { period ->
-                        val days = when (period.unit) {
-                            com.revenuecat.purchases.models.Period.Unit.DAY -> period.value
-                            com.revenuecat.purchases.models.Period.Unit.WEEK -> period.value * 7
-                            com.revenuecat.purchases.models.Period.Unit.MONTH -> period.value * 30
-                            else -> 7
-                        }
-                        if (days > 0) {
-                            _freeTrialDays.value = days
-                        }
-                    }
-                }
+                updateOfferingsMetadata(offerings)
             }
         )
+    }
+
+    private fun updateOfferingsMetadata(offerings: Offerings) {
+        cachedOfferings = offerings
+        val monthlyPkg = findPackage(offerings, isYearly = false)
+        val annualPkg = findPackage(offerings, isYearly = true)
+
+        monthlyPkg?.product?.price?.formatted?.let { _monthlyPrice.value = it }
+        annualPkg?.product?.price?.formatted?.let { _yearlyPrice.value = it }
+
+        val freeTrialOpt = annualPkg?.product?.subscriptionOptions?.freeTrial
+            ?: monthlyPkg?.product?.subscriptionOptions?.freeTrial
+            ?: annualPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+            ?: monthlyPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+
+        if (freeTrialOpt != null) {
+            _hasFreeTrial.value = true
+            freeTrialOpt.freePhase?.billingPeriod?.let { period ->
+                val days = when (period.unit) {
+                    com.revenuecat.purchases.models.Period.Unit.DAY -> period.value
+                    com.revenuecat.purchases.models.Period.Unit.WEEK -> period.value * 7
+                    com.revenuecat.purchases.models.Period.Unit.MONTH -> period.value * 30
+                    else -> 7
+                }
+                if (days > 0) {
+                    _freeTrialDays.value = days
+                }
+            }
+        } else {
+            _hasFreeTrial.value = false
+        }
     }
 
     private fun findPackage(offerings: Offerings, isYearly: Boolean): Package? {
@@ -385,6 +391,76 @@ class BillingManager(
         return result
     }
 
+    private fun executePurchase(activity: Activity, packageToBuy: Package) {
+        val freeTrialOption = packageToBuy.product.subscriptionOptions?.freeTrial
+            ?: packageToBuy.product.subscriptionOptions?.find { opt ->
+                opt.pricingPhases.any { it.price.amountMicros == 0L }
+            }
+
+        val purchaseParams = if (freeTrialOption != null) {
+            PurchaseParams.Builder(activity, freeTrialOption).build()
+        } else {
+            PurchaseParams.Builder(activity, packageToBuy).build()
+        }
+
+        purchasePackageWithCallbacks(
+            activity = activity,
+            purchaseParams = purchaseParams,
+            fallbackPackage = if (freeTrialOption != null) packageToBuy else null
+        )
+    }
+
+    private fun purchasePackageWithCallbacks(
+        activity: Activity,
+        purchaseParams: PurchaseParams,
+        fallbackPackage: Package?
+    ) {
+        Purchases.sharedInstance.purchaseWith(
+            purchaseParams,
+            onError = { error, userCancelled ->
+                if (userCancelled) {
+                    Log.i("BillingManager", "User cancelled purchase flow")
+                } else if (error.code == PurchasesErrorCode.ProductAlreadyPurchasedError) {
+                    Log.i("BillingManager", "Product already purchased, restoring subscription")
+                    SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+                    restorePurchases { _ ->
+                        coroutineScope.launch(Dispatchers.Main) {
+                            onPurchaseSuccess()
+                        }
+                    }
+                } else if (fallbackPackage != null) {
+                    Log.w("BillingManager", "Trial option purchase failed (${error.message}), retrying base plan")
+                    purchasePackageWithCallbacks(
+                        activity = activity,
+                        purchaseParams = PurchaseParams.Builder(activity, fallbackPackage).build(),
+                        fallbackPackage = null
+                    )
+                } else {
+                    Log.e("BillingManager", "Purchase failed: ${error.message}")
+                    coroutineScope.launch(Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Purchase error: ${error.message}",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onSuccess = { _, customerInfo ->
+                fetchOfferings()
+                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                if (hasActive) {
+                    handleCustomerInfo(customerInfo)
+                    coroutineScope.launch {
+                        withContext(Dispatchers.Main) {
+                            onPurchaseSuccess()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     fun launchBillingFlow(activity: Activity, basePlanId: String) {
         if (!Purchases.isConfigured) {
             Log.e("BillingManager", "launchBillingFlow: RevenueCat is not configured")
@@ -405,76 +481,30 @@ class BillingManager(
                     ).show()
                 }
             } else {
-                val freeTrialOption = packageToBuy.product.subscriptionOptions?.freeTrial
-                    ?: packageToBuy.product.subscriptionOptions?.find { opt ->
-                        opt.pricingPhases.any { it.price.amountMicros == 0L }
-                    }
-
-                val purchaseParams = if (freeTrialOption != null) {
-                    PurchaseParams.Builder(activity, freeTrialOption).build()
-                } else {
-                    PurchaseParams.Builder(activity, packageToBuy).build()
-                }
-
-                Purchases.sharedInstance.purchaseWith(
-                    purchaseParams,
-                    onError = { error, userCancelled ->
-                        if (userCancelled) {
-                            Log.i("BillingManager", "User cancelled purchase flow")
-                        } else if (error.code == PurchasesErrorCode.ProductAlreadyPurchasedError) {
-                            Log.i("BillingManager", "Product already purchased, restoring subscription")
-                            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-                            restorePurchases { _ ->
-                                coroutineScope.launch(Dispatchers.Main) {
-                                    onPurchaseSuccess()
-                                }
-                            }
-                        } else {
-                            Log.e("BillingManager", "Purchase failed: ${error.message}")
-                            coroutineScope.launch(Dispatchers.Main) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Purchase error: ${error.message}",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    },
-                    onSuccess = { _, customerInfo ->
-                        val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
-                        if (hasActive) {
-                            handleCustomerInfo(customerInfo)
-                            coroutineScope.launch {
-                                withContext(Dispatchers.Main) {
-                                    onPurchaseSuccess()
-                                }
-                            }
-                        }
-                    }
-                )
-            }
-        }
-
-        cachedOfferings?.let {
-            if (it.current?.availablePackages?.isNotEmpty() == true) {
-                launchWithOfferings(it)
-                return
+                executePurchase(activity, packageToBuy)
             }
         }
 
         Purchases.sharedInstance.getOfferingsWith(
             onError = { error ->
                 Log.e("BillingManager", "Failed to fetch offerings during purchase: ${error.message}")
-                coroutineScope.launch(Dispatchers.Main) {
-                    android.widget.Toast.makeText(
-                        context,
-                        "Unable to load subscription options: ${error.message}",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                val fallback = cachedOfferings
+                if (fallback != null && (findPackage(fallback, isYearly = (basePlanId == PLAN_YEARLY)) != null ||
+                        fallback.current?.availablePackages?.isNotEmpty() == true)
+                ) {
+                    launchWithOfferings(fallback)
+                } else {
+                    coroutineScope.launch(Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Unable to load subscription options: ${error.message}",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             },
             onSuccess = { offerings ->
-                cachedOfferings = offerings
+                updateOfferingsMetadata(offerings)
                 launchWithOfferings(offerings)
             }
         )

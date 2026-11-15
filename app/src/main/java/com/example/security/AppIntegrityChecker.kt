@@ -47,14 +47,17 @@ object AppIntegrityChecker {
                 return true
             }
 
-            // 3. Verify signing certificate against official developer key
-            val signatureSha256 = getSignatureSha256(context)
-            if (signatureSha256 != null) {
-                val matchesRelease = signatureSha256.equals(OFFICIAL_RELEASE_SHA256, ignoreCase = true)
-                val matchesDebug = signatureSha256.equals(OFFICIAL_DEBUG_SHA256, ignoreCase = true)
-                if (!matchesRelease && !matchesDebug) {
-                    Log.e("AppIntegrityChecker", "Integrity check failed: APK signature $signatureSha256 does not match official release certificate")
-                    return true
+            // 3. Verify signing certificate against official developer key unless installed via Google Play
+            // (Google Play App Signing re-signs AABs with Play's distribution certificate)
+            if (!isInstalledFromGooglePlay(context)) {
+                val signatureSha256 = getSignatureSha256(context)
+                if (signatureSha256 != null) {
+                    val matchesRelease = signatureSha256.equals(OFFICIAL_RELEASE_SHA256, ignoreCase = true)
+                    val matchesDebug = signatureSha256.equals(OFFICIAL_DEBUG_SHA256, ignoreCase = true)
+                    if (!matchesRelease && !matchesDebug) {
+                        Log.e("AppIntegrityChecker", "Integrity check failed: APK signature $signatureSha256 does not match official release certificate")
+                        return true
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -62,6 +65,27 @@ object AppIntegrityChecker {
         }
 
         return false
+    }
+
+    /**
+     * Returns true if the package installer or initiating source is Google Play Store.
+     */
+    fun isInstalledFromGooglePlay(context: Context): Boolean {
+        return try {
+            val pm = context.packageManager
+            val packageName = context.packageName
+            val googlePlayInstallers = setOf("com.android.vending", "com.google.android.feedback")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val installSource = pm.getInstallSourceInfo(packageName)
+                installSource.installingPackageName in googlePlayInstallers ||
+                    installSource.initiatingPackageName in googlePlayInstallers
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(packageName) in googlePlayInstallers
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun getSignatureSha256(context: Context): String? {
