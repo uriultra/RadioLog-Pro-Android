@@ -164,6 +164,7 @@ fun WebViewPopupDialog(
                         AndroidView(
                             factory = { ctx ->
                                 WebView(ctx).apply {
+                                    layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
                                     webViewRef = this
                                     layoutParams = ViewGroup.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
