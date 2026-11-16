@@ -101,7 +101,8 @@ class MainActivity : ComponentActivity() {
                         com.example.billing.SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
                             context = this@MainActivity,
                             customerInfo = customerInfo,
-                            isOnline = onlineNow
+                            isOnline = onlineNow,
+                            playStoreStatus = playStoreStatus
                         )
                     if (isPremium) {
                         if (playStoreStatus?.isAutoRenewing != null) {

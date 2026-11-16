@@ -228,7 +228,7 @@ fun SettingsScreen(
                     com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
             val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
             if (hasSub == true) {
-                if (!wasPremium) {
+                if (!wasPremium && !com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
                     com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
                 }
                 viewModel.unlockAllPremiumFeatures()
@@ -250,7 +250,16 @@ fun SettingsScreen(
             if (remainingMs > 0L) {
                 kotlinx.coroutines.delay(remainingMs.coerceAtMost(24 * 60 * 60 * 1000L) + 1500L)
             }
-            val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+            var hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+            if (isAutoRenewing != false && hasSub != false) {
+                var attempts = 0
+                while (attempts < 20 && (billingManager.expirationDate.value ?: expTime) <= expTime) {
+                    kotlinx.coroutines.delay(3000L)
+                    hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+                    if (hasSub == false) break
+                    attempts++
+                }
+            }
             if (hasSub == false || (isAutoRenewing == false && System.currentTimeMillis() >= expTime)) {
                 if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
                     com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)

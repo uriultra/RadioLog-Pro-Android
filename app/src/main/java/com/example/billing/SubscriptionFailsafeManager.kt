@@ -238,7 +238,8 @@ object SubscriptionFailsafeManager {
     fun hasActiveOrGraceEntitlement(
         context: Context,
         customerInfo: com.revenuecat.purchases.CustomerInfo,
-        isOnline: Boolean
+        isOnline: Boolean,
+        playStoreStatus: PlayStoreSubscriptionStatus? = null
     ): Boolean {
         if (com.example.security.AppIntegrityChecker.isAppTampered(context)) {
             Log.e("SubscriptionFailsafe", "App tampering detected! Disabling offline premium entitlement.")
@@ -248,20 +249,29 @@ object SubscriptionFailsafeManager {
         val entitlement = customerInfo.entitlements[BillingManager.ENTITLEMENT_ID]
         val expTime = entitlement?.expirationDate?.time
             ?: customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID]?.time
-        val willRenew = entitlement?.willRenew
+        val effectiveWillRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
         if (hasCustomerEverSubscribed(customerInfo)) {
             markUserHasEverHadSubscription(context)
         }
-        recordEntitlementMetadata(context, expTime, willRenew)
+        recordEntitlementMetadata(context, expTime, effectiveWillRenew)
 
-        if (willRenew == false && expTime != null && expTime <= now) {
+        if (effectiveWillRenew == false && expTime != null && expTime <= now) {
             return false
         }
-        if (isOnline && expTime != null && expTime <= now) {
+        if (playStoreStatus != null && !playStoreStatus.hasActivePurchase && isOnline) {
             return false
+        }
+        if (playStoreStatus?.hasActivePurchase == true && effectiveWillRenew != false) {
+            return true
         }
         if (entitlement?.isActive == true && (expTime == null || expTime > now)) {
             return true
+        }
+        if (entitlement?.isActive == true && effectiveWillRenew == true && expTime != null && (now - expTime) <= 3 * 60 * 1000L) {
+            return true
+        }
+        if (isOnline && expTime != null && expTime <= now) {
+            return false
         }
         if (!isOnline && !isPausedByOfflineFailsafe(context) && !isCanceledAndExpired(context, now)) {
             val hasEntitlementRecord = entitlement != null ||

@@ -407,7 +407,8 @@ class BillingManager(
                         val hasActive = !playStoreExpired && SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
                             context = context,
                             customerInfo = customerInfo,
-                            isOnline = onlineNow
+                            isOnline = onlineNow,
+                            playStoreStatus = playStoreStatus
                         )
                         handleCustomerInfo(customerInfo, playStoreStatus)
                         if (!isCompleted && continuation.isActive) {
@@ -602,7 +603,8 @@ class BillingManager(
                     val hasActive = !playStoreExpired && SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
                         context = context,
                         customerInfo = customerInfo,
-                        isOnline = onlineNow
+                        isOnline = onlineNow,
+                        playStoreStatus = playStoreStatus
                     )
                     handleCustomerInfo(customerInfo, playStoreStatus)
                     if (hasActive && (onlineNow || !SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))) {
@@ -631,7 +633,8 @@ class BillingManager(
         val isActive = !playStoreExpired && SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
             context = context,
             customerInfo = customerInfo,
-            isOnline = isOnline
+            isOnline = isOnline,
+            playStoreStatus = playStoreStatus
         ) && !pausedOffline
 
         val resolvedWillRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
