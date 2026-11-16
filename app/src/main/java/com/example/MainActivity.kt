@@ -60,8 +60,22 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalFocusManager
 
 class MainActivity : ComponentActivity() {
+  override fun attachBaseContext(newBase: android.content.Context) {
+    val config = android.content.res.Configuration(newBase.resources.configuration).apply {
+      setLayoutDirection(java.util.Locale.ENGLISH)
+    }
+    super.attachBaseContext(newBase.createConfigurationContext(config))
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    newConfig.setLayoutDirection(java.util.Locale.ENGLISH)
+    super.onConfigurationChanged(newConfig)
+    window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
     enableEdgeToEdge()
     com.example.util.NetworkMonitor.init(this)
     com.example.billing.SubscriptionFailsafeManager.init(this)
