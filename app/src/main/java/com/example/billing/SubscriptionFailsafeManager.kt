@@ -212,10 +212,11 @@ object SubscriptionFailsafeManager {
     }
 
     fun hasCustomerEverSubscribed(customerInfo: com.revenuecat.purchases.CustomerInfo): Boolean {
+        val productPrefix = "${BillingManager.PRODUCT_ID}:"
         return customerInfo.entitlements.all[BillingManager.ENTITLEMENT_ID] != null ||
-            customerInfo.allPurchasedProductIds.contains(BillingManager.PRODUCT_ID) ||
-            customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID] != null ||
-            customerInfo.allPurchaseDatesByProduct[BillingManager.PRODUCT_ID] != null
+            customerInfo.allPurchasedProductIds.any { it == BillingManager.PRODUCT_ID || it.startsWith(productPrefix) } ||
+            customerInfo.allExpirationDatesByProduct.any { (k, v) -> v != null && (k == BillingManager.PRODUCT_ID || k.startsWith(productPrefix)) } ||
+            customerInfo.allPurchaseDatesByProduct.any { (k, v) -> v != null && (k == BillingManager.PRODUCT_ID || k.startsWith(productPrefix)) }
     }
 
     fun recordEntitlementMetadata(context: Context, expirationTimeMs: Long?, willRenew: Boolean?) {
@@ -289,9 +290,8 @@ object SubscriptionFailsafeManager {
         }
         val now = System.currentTimeMillis()
         val entitlement = customerInfo.entitlements[BillingManager.ENTITLEMENT_ID]
-        val expTime = entitlement?.expirationDate?.time
-            ?: customerInfo.allExpirationDatesByProduct[BillingManager.PRODUCT_ID]?.time
-        val effectiveWillRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
+        val expTime = BillingManager.resolveExpirationTimeMs(customerInfo)
+        val effectiveWillRenew = BillingManager.resolveWillRenew(customerInfo, playStoreStatus)
         if (hasCustomerEverSubscribed(customerInfo)) {
             markUserHasEverHadSubscription(context)
         }

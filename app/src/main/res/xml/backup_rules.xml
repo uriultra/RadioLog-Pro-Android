@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude sensitive offline subscription entitlement tokens and failsafe preferences from auto-backup -->
+    <!-- Exclude sensitive offline subscription entitlement tokens and cached RevenueCat identity/info from auto-backup -->
     <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
+    <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
 </full-backup-content>

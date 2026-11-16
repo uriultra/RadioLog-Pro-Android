@@ -174,6 +174,7 @@ fun SettingsScreen(
         com.example.billing.BillingManager(
             context = context,
             coroutineScope = coroutineScope,
+            autoQueryPurchasesOnInit = false,
             onPurchaseSuccess = {
                 if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
                     com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)

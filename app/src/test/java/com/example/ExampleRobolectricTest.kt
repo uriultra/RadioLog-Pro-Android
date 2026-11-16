@@ -588,4 +588,52 @@ class ExampleRobolectricTest {
       java.util.Locale.setDefault(originalLocale)
     }
   }
+
+  @Test
+  fun `resolveExpirationTimeMs prefers active entitlement over stale product expiration`() {
+    val staleDate = java.util.Date(1795737600000L) // Nov 27, 2026
+    val freshGoogleDate = java.util.Date(1800000000000L)
+    val now = java.util.Date()
+    val validJson = org.json.JSONObject().put(
+      "subscriber",
+      org.json.JSONObject().put("subscriptions", org.json.JSONObject())
+    )
+    val activeEntitlement = com.revenuecat.purchases.EntitlementInfo(
+      identifier = com.example.billing.BillingManager.ENTITLEMENT_ID,
+      isActive = true,
+      willRenew = true,
+      periodType = com.revenuecat.purchases.PeriodType.NORMAL,
+      latestPurchaseDate = now,
+      originalPurchaseDate = now,
+      expirationDate = freshGoogleDate,
+      store = com.revenuecat.purchases.Store.PLAY_STORE,
+      productIdentifier = com.example.billing.BillingManager.PRODUCT_ID,
+      productPlanIdentifier = com.example.billing.BillingManager.PLAN_YEARLY,
+      isSandbox = false,
+      unsubscribeDetectedAt = null,
+      billingIssueDetectedAt = null,
+      ownershipType = com.revenuecat.purchases.OwnershipType.PURCHASED,
+      jsonObject = org.json.JSONObject(),
+      verification = com.revenuecat.purchases.VerificationResult.NOT_REQUESTED
+    )
+    val entitlements = com.revenuecat.purchases.EntitlementInfos(
+      all = mapOf(com.example.billing.BillingManager.ENTITLEMENT_ID to activeEntitlement),
+      verification = com.revenuecat.purchases.VerificationResult.NOT_REQUESTED
+    )
+    val customerInfo = com.revenuecat.purchases.CustomerInfo(
+      entitlements = entitlements,
+      allExpirationDatesByProduct = mapOf(com.example.billing.BillingManager.PRODUCT_ID to staleDate),
+      allPurchaseDatesByProduct = mapOf(com.example.billing.BillingManager.PRODUCT_ID to now),
+      requestDate = now,
+      schemaVersion = 3,
+      firstSeen = now,
+      originalAppUserId = "test_user",
+      managementURL = null,
+      originalPurchaseDate = now,
+      jsonObject = validJson
+    )
+
+    val resolved = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
+    assertEquals(freshGoogleDate.time, resolved)
+  }
 }

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude failsafe billing preferences from cloud backups -->
+        <!-- Exclude failsafe billing and RevenueCat cache preferences from cloud backups -->
         <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
+        <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
     </cloud-backup>
     <device-transfer>
-        <!-- Exclude failsafe billing preferences from device-to-device transfers to prevent cloning offline entitlements -->
+        <!-- Exclude failsafe billing and RevenueCat cache preferences from device-to-device transfers -->
         <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
+        <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
     </device-transfer>
 </data-extraction-rules>

@@ -100,13 +100,12 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
                     val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
-                    val entitlement = customerInfo.entitlements[com.example.billing.BillingManager.ENTITLEMENT_ID]
-                    val expTime = entitlement?.expirationDate?.time
-                        ?: customerInfo.allExpirationDatesByProduct[com.example.billing.BillingManager.PRODUCT_ID]?.time
+                    val expTime = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
+                    val resolvedWillRenew = com.example.billing.BillingManager.resolveWillRenew(customerInfo, playStoreStatus)
                     com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
                         context = this@MainActivity,
                         expirationTimeMs = expTime,
-                        willRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
+                        willRenew = resolvedWillRenew
                     )
                     val playStoreSaysExpired = playStoreStatus != null &&
                         !playStoreStatus.hasActivePurchase &&

@@ -104,15 +104,6 @@ fun EmbeddedDxClusterScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000)
-            if (com.example.util.NetworkMonitor.isOnline.value) {
-                viewModel.refreshSpotsEvery5Seconds()
-            }
-        }
-    }
-
     val spots by viewModel.spots.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
