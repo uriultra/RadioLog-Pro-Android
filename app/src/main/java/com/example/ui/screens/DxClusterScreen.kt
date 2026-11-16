@@ -80,6 +80,16 @@ fun EmbeddedDxClusterScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
 
+    LaunchedEffect(Unit) {
+        viewModel.ensureTelnetSessionActive()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopTelnetSession()
+        }
+    }
+
     LaunchedEffect(operatorCallsign) {
         if (operatorCallsign.isNotBlank()) {
             viewModel.setOperatorCallsign(operatorCallsign)
@@ -91,15 +101,6 @@ fun EmbeddedDxClusterScreen(
     LaunchedEffect(isOnline) {
         if (isOnline) {
             viewModel.refreshSpots()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000)
-            if (com.example.util.NetworkMonitor.isOnline.value) {
-                viewModel.refreshSpotsEvery5Seconds()
-            }
         }
     }
 
@@ -126,15 +127,19 @@ fun EmbeddedDxClusterScreen(
 
     // Apply filters
     val filteredSpots = remember(spots, filterCountry, filterItu, filterCq, filterContinent, filterBand, filterMode) {
+        val filterDxccCode = if (filterCountry != "All") com.example.network.getDxccCodeForEntity(filterCountry) else null
         spots.filter { spot ->
-            val matchCountry = if (filterCountry != "All") spot.dxCountry?.equals(filterCountry, ignoreCase = true) == true else true
-            
             val baseCall = spot.dxCall?.let { CallsignHelper.extractBaseCallsign(it) } ?: ""
             val prefixInfo = if (baseCall.isNotEmpty()) com.example.network.getPrefixData(baseCall) else emptyMap()
 
             val spotItu = prefixInfo["itu"] ?: ""
             val spotCq = prefixInfo["cq"] ?: ""
             val spotCountry = spot.dxCountry?.takeIf { it.isNotBlank() } ?: prefixInfo["country"] ?: ""
+
+            val matchCountry = if (filterCountry != "All") {
+                spotCountry.equals(filterCountry, ignoreCase = true) ||
+                    (filterDxccCode != null && prefixInfo["dxcc"] == filterDxccCode)
+            } else true
 
             val matchItu = if (filterItu != "All") {
                 spotItu.toIntOrNull() == filterItu.toIntOrNull()
@@ -397,9 +402,7 @@ fun FilterDialog(
     val bandOptions = listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm", "submm")
     val modeOptions = listOf("All", "SSB", "CW", "DIGI")
     val countryOptions = remember {
-        val iso = java.util.Locale.getISOCountries().map { java.util.Locale.Builder().setRegion(it).build().displayCountry }.sorted()
-        val extra = listOf("Asiatic Russia", "European Russia", "Canary Islands", "Fed. Rep. of Germany", "Taiwan", "Republic of Korea", "Bosnia-Herzegovina", "England", "Wales", "Scotland", "Northern Ireland", "Alaska", "Hawaii")
-        listOf("All") + (iso + extra).distinct().sorted()
+        listOf("All") + com.example.network.getAllDxccEntityNames()
     }
 
     AlertDialog(
@@ -706,39 +709,40 @@ fun DxSpotLogPage(
 
     var isLookupLoading by remember { mutableStateOf(false) }
     var hasQrzPage by remember { mutableStateOf(false) }
+    var isCallsignChangedByUser by remember(spot) { mutableStateOf(false) }
+    var isNameManuallyEntered by remember(spot) { mutableStateOf(false) }
+    var isGridManuallyEntered by remember(spot) { mutableStateOf(false) }
+    var isModeOrRstManuallyEdited by remember(spot) { mutableStateOf(false) }
 
     LaunchedEffect(qso.callsign, isQrzConnected, isOnline) {
         val call = qso.callsign.trim()
         hasQrzPage = false
         if (call.isNotBlank()) {
+            if (isCallsignChangedByUser) {
+                delay(500)
+            }
             val prefix = com.example.network.getPrefixData(call)
-            if (qso.country.isBlank() && prefix["country"] != null) {
-                qso = qso.copy(country = prefix["country"] ?: "")
-            }
-            if (qso.dxcc.isBlank() && prefix["dxcc"] != null) {
-                qso = qso.copy(dxcc = prefix["dxcc"] ?: "")
-            }
-            if (qso.ituZone.isBlank() && prefix["itu"] != null) {
-                qso = qso.copy(ituZone = prefix["itu"] ?: "")
-            }
-            if (qso.cqZone.isBlank() && prefix["cq"] != null) {
-                qso = qso.copy(cqZone = prefix["cq"] ?: "")
-            }
+            qso = qso.copy(
+                country = if (isCallsignChangedByUser) (prefix["country"] ?: "") else qso.country.ifBlank { prefix["country"] ?: "" },
+                dxcc = if (isCallsignChangedByUser) (prefix["dxcc"] ?: "") else qso.dxcc.ifBlank { prefix["dxcc"] ?: "" },
+                ituZone = if (isCallsignChangedByUser) (prefix["itu"] ?: "") else qso.ituZone.ifBlank { prefix["itu"] ?: "" },
+                cqZone = if (isCallsignChangedByUser) (prefix["cq"] ?: "") else qso.cqZone.ifBlank { prefix["cq"] ?: "" }
+            )
 
             if (isOnline && CallsignHelper.isValidCallsign(call)) {
                 if (isQrzConnected) {
                     isLookupLoading = true
                     try {
                         val response = viewModel.lookupCallsignDirect(call)
-                        if (response != null) {
+                        if (response != null && qso.callsign.trim() == call) {
                             val currentCountry = qso.country
                             qso = qso.copy(
-                                operatorName = response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName,
+                                operatorName = if (isNameManuallyEntered) qso.operatorName else (response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName),
                                 country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
                                 dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
                                 ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
                                 cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone,
-                                gridSquare = qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                                gridSquare = if (isGridManuallyEntered) qso.gridSquare else qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
                             )
                             if (!response.callsign.isNullOrBlank()) {
                                 hasQrzPage = true
@@ -750,7 +754,10 @@ fun DxSpotLogPage(
                 if (!hasQrzPage) {
                     launch {
                         try {
-                            hasQrzPage = viewModel.checkQrzPageExists(call)
+                            val exists = viewModel.checkQrzPageExists(call)
+                            if (qso.callsign.trim() == call) {
+                                hasQrzPage = exists
+                            }
                         } catch (_: Exception) {}
                     }
                 }
@@ -773,12 +780,14 @@ fun DxSpotLogPage(
     val isModeValid = com.example.util.ModeUtils.isValidMode(qso.mode)
     val isValidRstSent = com.example.util.ModeUtils.isValidRstForMode(qso.rstSent, qso.mode)
     val isValidRstRecv = com.example.util.ModeUtils.isValidRstForMode(qso.rstReceived, qso.mode)
+    val isDateRangeValid = qso.endDate >= qso.startDate
 
     val isValid = isValidCallsign(qso.callsign) && qso.frequency.isNotBlank() &&
             qso.band.isNotBlank() && isModeValid &&
             isValidRstSent && isValidRstRecv &&
             isValidZone(qso.dxcc, 999) && isValidZone(qso.ituZone, 90) && isValidZone(qso.cqZone, 40) &&
-            (qso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare))
+            (qso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare)) &&
+            isDateRangeValid
 
     val rstOptions = remember(qso.mode) {
         com.example.util.ModeUtils.getReportOptionsForMode(qso.mode)
@@ -814,7 +823,20 @@ fun DxSpotLogPage(
                 value = qso.callsign,
                 onValueChange = {
                     val f = CallsignHelper.filterCallsign(it, maxLength = 30)
-                    qso = qso.copy(callsign = f)
+                    if (f != qso.callsign) {
+                        isCallsignChangedByUser = true
+                        isNameManuallyEntered = false
+                        isGridManuallyEntered = false
+                        qso = qso.copy(
+                            callsign = f,
+                            operatorName = "",
+                            country = "",
+                            dxcc = "",
+                            ituZone = "",
+                            cqZone = "",
+                            gridSquare = ""
+                        )
+                    }
                 },
                 label = { Text("Callsign") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -913,9 +935,13 @@ fun DxSpotLogPage(
                         if (filtered.count { it == '.' } <= 1) {
                             if (filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
                                 val b = getBandFromFreq(filtered)
-                                val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), qso.comment)
-                                val newRst = com.example.util.ModeUtils.detectRst(detectedMode, qso.comment)
-                                qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
+                                if (!isModeOrRstManuallyEdited) {
+                                    val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), qso.comment)
+                                    val newRst = com.example.util.ModeUtils.detectRst(detectedMode, qso.comment)
+                                    qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
+                                } else {
+                                    qso = qso.copy(frequency = filtered, band = b)
+                                }
                             }
                         }
                     },
@@ -979,6 +1005,7 @@ fun DxSpotLogPage(
                             DropdownMenuItem(
                                 text = { Text(modeOption) },
                                 onClick = {
+                                    isModeOrRstManuallyEdited = true
                                     val oldMode = qso.mode
                                     val newRstSent = com.example.util.ModeUtils.convertRstForMode(qso.rstSent, modeOption, oldMode)
                                     val newRstRecv = com.example.util.ModeUtils.convertRstForMode(qso.rstReceived, modeOption, oldMode)
@@ -997,7 +1024,10 @@ fun DxSpotLogPage(
                 RstInput(
                     label = "RST Sent",
                     rstValue = qso.rstSent,
-                    onValueChange = { qso = qso.copy(rstSent = it) },
+                    onValueChange = {
+                        isModeOrRstManuallyEdited = true
+                        qso = qso.copy(rstSent = it)
+                    },
                     mode = qso.mode,
                     isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
                     animationsEnabled = isAnimated,
@@ -1006,7 +1036,10 @@ fun DxSpotLogPage(
                 RstInput(
                     label = "RST Recv",
                     rstValue = qso.rstReceived,
-                    onValueChange = { qso = qso.copy(rstReceived = it) },
+                    onValueChange = {
+                        isModeOrRstManuallyEdited = true
+                        qso = qso.copy(rstReceived = it)
+                    },
                     mode = qso.mode,
                     isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
                     animationsEnabled = isAnimated,
@@ -1018,7 +1051,10 @@ fun DxSpotLogPage(
 
             OutlinedTextField(
                 value = qso.operatorName,
-                onValueChange = { qso = qso.copy(operatorName = it) },
+                onValueChange = {
+                    isNameManuallyEntered = true
+                    qso = qso.copy(operatorName = it)
+                },
                 label = { Text("Operator Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -1087,6 +1123,14 @@ fun DxSpotLogPage(
                             Text(timeFormat.format(java.util.Date(qso.endDate)))
                         }
                     }
+                    if (!isDateRangeValid) {
+                        Text(
+                            text = "End date/time cannot be before start date/time",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -1113,7 +1157,10 @@ fun DxSpotLogPage(
 
                     OutlinedTextField(
                         value = qso.gridSquare,
-                        onValueChange = { qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it)) },
+                        onValueChange = {
+                            isGridManuallyEntered = true
+                            qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it))
+                        },
                         label = { Text("Grid Square") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),

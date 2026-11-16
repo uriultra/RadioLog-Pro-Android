@@ -69,4 +69,32 @@ class SettingsScreenTest {
 
         composeTestRule.waitForIdle()
     }
+
+    @Test
+    @Config(qualifiers = "he-rIL-ldrtl")
+    fun testRtlLocaleForcesLtrInThemeAndMainActivity() {
+        var resolvedThemeDirection: androidx.compose.ui.unit.LayoutDirection? = null
+        composeTestRule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl
+            ) {
+                com.example.ui.theme.MyApplicationTheme {
+                    resolvedThemeDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertEquals(androidx.compose.ui.unit.LayoutDirection.Ltr, resolvedThemeDirection)
+
+        val controller = org.robolectric.Robolectric.buildActivity(com.example.MainActivity::class.java).create()
+        val activity = controller.get()
+        org.junit.Assert.assertEquals(
+            android.view.View.LAYOUT_DIRECTION_LTR,
+            activity.resources.configuration.layoutDirection
+        )
+        org.junit.Assert.assertEquals(
+            android.view.View.LAYOUT_DIRECTION_LTR,
+            activity.window.decorView.layoutDirection
+        )
+    }
 }

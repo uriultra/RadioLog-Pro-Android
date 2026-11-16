@@ -58,8 +58,22 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalFocusManager
 
 class MainActivity : ComponentActivity() {
+  override fun attachBaseContext(newBase: android.content.Context) {
+    val config = android.content.res.Configuration(newBase.resources.configuration).apply {
+      setLayoutDirection(java.util.Locale.ENGLISH)
+    }
+    super.attachBaseContext(newBase.createConfigurationContext(config))
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    newConfig.setLayoutDirection(java.util.Locale.ENGLISH)
+    super.onConfigurationChanged(newConfig)
+    window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
     enableEdgeToEdge()
     com.example.util.NetworkMonitor.init(this)
     
@@ -119,7 +133,7 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    lifecycleOwner.lifecycleScope.launch {
                         try {
                             val result = AppUpdateChecker.checkForUpdate(context)
                             if (result.isUpdateAvailable) {
@@ -305,7 +319,7 @@ class MainActivity : ComponentActivity() {
                     com.example.network.PolicyUpdateChecker.markSetupCompleted(context)
                     showPolicyUpdate = false
                     policyUpdateResult = null
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    lifecycleScope.launch(Dispatchers.IO) {
                       try {
                         com.example.network.PolicyUpdateChecker.recordCurrentBaseline(context)
                       } catch (_: Exception) {}
@@ -365,7 +379,7 @@ class MainActivity : ComponentActivity() {
                     )
                   },
                   onSimulateUpdate = {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    lifecycleScope.launch {
                       val res = AppUpdateChecker.checkForUpdate(context)
                       if (res.isUpdateAvailable) {
                         appUpdateResult = res

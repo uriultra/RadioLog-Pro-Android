@@ -82,4 +82,19 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `grid square poles and country flags across locales behave validly`() {
+    val edgeGrid = com.example.util.LocationHelper.getGridSquare(90.0, 180.0)
+    assertTrue("Expected valid grid square at +90/+180, got $edgeGrid", com.example.util.LocationHelper.isValidGridSquare(edgeGrid))
+
+    val originalLocale = java.util.Locale.getDefault()
+    try {
+      java.util.Locale.setDefault(java.util.Locale.forLanguageTag("he-IL"))
+      assertEquals("🇮🇱", com.example.ui.screens.getFlagEmojiForCountry("Israel"))
+      assertEquals("🇮🇨", com.example.ui.screens.getFlagEmojiForCountry("Canary Is."))
+    } finally {
+      java.util.Locale.setDefault(originalLocale)
+    }
+  }
 }

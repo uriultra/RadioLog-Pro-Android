@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,7 +26,9 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-class DxClusterViewModel : ViewModel() {
+class DxClusterViewModel @JvmOverloads constructor(
+    autoStart: Boolean = true
+) : ViewModel() {
     companion object {
         var isAppLaunchConnection = true
     }
@@ -49,9 +52,13 @@ class DxClusterViewModel : ViewModel() {
     private var activeSocket: Socket? = null
     private var activeWriter: PrintWriter? = null
     private var operatorCallsign: String = "N0CALL"
+    private val stagedSpotsLock = Any()
+    private val stagedSpots = mutableListOf<DxSpot>()
 
     init {
-        startTelnetSession()
+        if (autoStart) {
+            startTelnetSession()
+        }
     }
 
     private fun getEffectiveCallsign(): String {
@@ -70,12 +77,42 @@ class DxClusterViewModel : ViewModel() {
         }
     }
 
+    fun stopTelnetSession() {
+        streamJob?.cancel()
+        streamJob = null
+        activeWriter = null
+        synchronized(stagedSpotsLock) {
+            stagedSpots.clear()
+        }
+        val oldSocket = activeSocket
+        activeSocket = null
+        if (oldSocket != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    oldSocket.close()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun ensureTelnetSessionActive() {
+        if (streamJob?.isActive != true) {
+            startTelnetSession()
+        }
+    }
+
     fun startTelnetSession() {
         streamJob?.cancel()
-        try {
-            activeWriter = null
-            activeSocket?.close()
-        } catch (ignored: Exception) {}
+        activeWriter = null
+        val oldSocket = activeSocket
+        activeSocket = null
+        if (oldSocket != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    oldSocket.close()
+                } catch (_: Exception) {}
+            }
+        }
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -159,10 +196,22 @@ class DxClusterViewModel : ViewModel() {
                         // Generous idle timeout; catch SocketTimeoutException so idle doesn't disconnect
                         socket.soTimeout = 30000
 
-                        // Automatic periodic refresh to supplement real-time stream every 10 seconds
+                        // Single periodic refresh cycle: initial load once if empty, then batch refresh strictly every 5 seconds
                         autoRefreshJob = launch {
+                            if (_spots.value.isEmpty()) {
+                                val initialWaitStart = System.currentTimeMillis()
+                                while (isActive && _spots.value.isEmpty() && System.currentTimeMillis() - initialWaitStart < 1500L) {
+                                    delay(150L)
+                                    val hasBuffered = synchronized(stagedSpotsLock) { stagedSpots.isNotEmpty() }
+                                    if (hasBuffered) {
+                                        delay(350L)
+                                        flushStagedSpots()
+                                        break
+                                    }
+                                }
+                            }
                             while (isActive) {
-                                delay(10000)
+                                delay(4500L)
                                 try {
                                     val currentWriter = activeWriter
                                     if (currentWriter != null && _isConnected.value) {
@@ -174,16 +223,18 @@ class DxClusterViewModel : ViewModel() {
                                 } catch (e: Exception) {
                                     Log.w("DxClusterViewModel", "Auto-refresh tick error: ${e.message}")
                                 }
+                                delay(500L)
+                                flushStagedSpots()
                             }
                         }
 
-                        // Read incoming spots continuously
+                        // Buffer incoming spots instead of refreshing UI on every individual report
                         while (isActive) {
                             try {
                                 val line = reader.readLine() ?: break
                                 val spot = DxClusterService.parseSpotLine(line)
                                 if (spot != null) {
-                                    addSpot(spot)
+                                    addIncomingSpot(spot)
                                 }
                             } catch (e: java.net.SocketTimeoutException) {
                                 // Idle timeout reached while listening; keep streaming
@@ -227,14 +278,12 @@ class DxClusterViewModel : ViewModel() {
         }
     }
 
-    private fun addSpot(newSpot: DxSpot) {
-        val current = _spots.value
+    private fun isDuplicateSpot(newSpot: DxSpot, existingSpots: List<DxSpot>): Boolean {
         val cleanDx = newSpot.dxCall?.uppercase()?.trim() ?: ""
         val cleanDeBase = com.example.util.CallsignHelper.extractBaseCallsign(newSpot.deCall ?: "").uppercase()
         val freqRounded = String.format(Locale.US, "%.1f", newSpot.frequency)
 
-        // Deduplicate if spot with same DX callsign and frequency already exists
-        val isDuplicate = current.any { existing ->
+        return existingSpots.any { existing ->
             val existingDx = existing.dxCall?.uppercase()?.trim() ?: ""
             val existingDeBase = com.example.util.CallsignHelper.extractBaseCallsign(existing.deCall ?: "").uppercase()
             val existingFreq = String.format(Locale.US, "%.1f", existing.frequency)
@@ -243,18 +292,60 @@ class DxClusterViewModel : ViewModel() {
             val newSpotDoubleFreq = newSpot.frequency ?: 0.0
 
             (existingDx == cleanDx && existingFreq == freqRounded) ||
-            (existingDx == cleanDx && Math.abs(existingDoubleFreq - newSpotDoubleFreq) < 0.2 &&
-                (existingDeBase == cleanDeBase || cleanDeBase.isBlank() || existingDeBase.isBlank()))
-        }
-
-        if (!isDuplicate) {
-            _spots.value = (listOf(newSpot) + current).take(200)
+                (existingDx == cleanDx && Math.abs(existingDoubleFreq - newSpotDoubleFreq) < 0.2 &&
+                    (existingDeBase == cleanDeBase || cleanDeBase.isBlank() || existingDeBase.isBlank()))
         }
     }
 
+    private fun mergeSpotBatch(current: List<DxSpot>, incoming: List<DxSpot>): List<DxSpot> {
+        if (incoming.isEmpty()) return current
+        val accepted = mutableListOf<DxSpot>()
+        for (spot in incoming) {
+            if (!isDuplicateSpot(spot, accepted) && !isDuplicateSpot(spot, current)) {
+                accepted.add(spot)
+            }
+        }
+        if (accepted.isEmpty()) return current
+        return (accepted + current).take(200)
+    }
+
+    fun addIncomingSpot(newSpot: DxSpot) {
+        synchronized(stagedSpotsLock) {
+            if (!isDuplicateSpot(newSpot, stagedSpots)) {
+                stagedSpots.add(0, newSpot)
+                if (stagedSpots.size > 200) {
+                    stagedSpots.removeAt(stagedSpots.lastIndex)
+                }
+            }
+        }
+    }
+
+    fun flushStagedSpots() {
+        val batch = synchronized(stagedSpotsLock) {
+            if (stagedSpots.isEmpty()) return
+            val copy = stagedSpots.toList()
+            stagedSpots.clear()
+            copy
+        }
+        _spots.update { current ->
+            mergeSpotBatch(current, batch)
+        }
+    }
+
+    private fun addSpotImmediate(newSpot: DxSpot) {
+        synchronized(stagedSpotsLock) {
+            if (!isDuplicateSpot(newSpot, stagedSpots)) {
+                stagedSpots.add(0, newSpot)
+            }
+        }
+        flushStagedSpots()
+    }
+
     fun refreshSpotsEvery5Seconds() {
-        val writer = activeWriter
-        if (_isConnected.value && writer != null) {
+        flushStagedSpots()
+        val writer = activeWriter ?: return
+        if (!_isConnected.value) return
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 synchronized(writer) {
                     writer.print("SH/DX 60\r\n")
@@ -300,12 +391,10 @@ class DxClusterViewModel : ViewModel() {
                 }
                 val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign, timeoutMs = timeoutMs)
                 if (fetched.isNotEmpty()) {
-                    val combined = (fetched + _spots.value).distinctBy {
-                        val cleanDx = it.dxCall?.uppercase()?.trim() ?: ""
-                        val freqRounded = String.format(Locale.US, "%.1f", it.frequency)
-                        "${cleanDx}_${freqRounded}"
-                    }.take(200)
-                    _spots.value = combined
+                    _spots.update { current ->
+                        mergeSpotBatch(current, fetched)
+                    }
+                    flushStagedSpots()
                     _error.value = null
                 } else if (_spots.value.isEmpty() && !_isConnected.value) {
                     _error.value = "There is a problem with the connection. Please try again later."
@@ -374,7 +463,7 @@ class DxClusterViewModel : ViewModel() {
                         info = info,
                         dxCountry = country
                     )
-                    addSpot(newSpot)
+                    addSpotImmediate(newSpot)
                     withContext(Dispatchers.Main) {
                         onSuccess()
                     }

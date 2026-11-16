@@ -283,4 +283,71 @@ class AdifAndModeTest {
         )
         assertTrue(filteredUnknownCall.isEmpty())
     }
+
+    @Test
+    fun testShfAndEhfAdifFrequencyRoundTrip() {
+        val qso3cm = com.example.data.Qso(
+            callsign = "W1AW",
+            band = "3cm",
+            mode = "SSB",
+            frequency = "10368000",
+            startDate = 1700000000000L,
+            endDate = 1700000060000L
+        )
+        val qso9cmMhz = com.example.data.Qso(
+            callsign = "K1ABC",
+            band = "9cm",
+            mode = "CW",
+            frequency = "3400.0",
+            startDate = 1700000100000L,
+            endDate = 1700000160000L
+        )
+        val exported = AdifHelper.exportToAdif(listOf(qso3cm, qso9cmMhz), stationCallsign = "4X1AA")
+        assertTrue(exported.contains("<FREQ:7>10368.0"))
+        assertTrue(exported.contains("<FREQ:6>3400.0"))
+
+        val reimported = AdifHelper.parseAdif(exported, logProfileId = 1)
+        assertEquals(2, reimported.size)
+        assertEquals("10368000", reimported[0].frequency)
+        assertEquals("3cm", reimported[0].band)
+        assertEquals("3400000", reimported[1].frequency)
+        assertEquals("9cm", reimported[1].band)
+    }
+
+    @Test
+    fun testNonAsciiAdifRoundTripPreservesFollowingFields() {
+        val qso = com.example.data.Qso(
+            callsign = "EA1AA",
+            band = "20m",
+            mode = "SSB",
+            frequency = "14200",
+            operatorName = "José",
+            comment = "שלום 73",
+            country = "Spain",
+            startDate = 1700000000000L,
+            endDate = 1700000060000L
+        )
+        val exported = AdifHelper.exportToAdif(listOf(qso), stationCallsign = "4X1AA")
+        assertTrue(exported.contains("<NAME:4>José"))
+        val reimported = AdifHelper.parseAdif(exported, logProfileId = 1)
+        assertEquals(1, reimported.size)
+        assertEquals("José", reimported[0].operatorName)
+        assertEquals("שלום 73", reimported[0].comment)
+        assertEquals("14200", reimported[0].frequency)
+    }
+
+    @Test
+    fun testPrefixLookupDisambiguationAndSpecialPrefixes() {
+        val kh6 = com.example.network.getPrefixData("N6AA/KH6")
+        assertEquals("110", kh6["dxcc"])
+        assertEquals("Hawaii", kh6["country"])
+
+        val asiaticRussia = com.example.network.getPrefixData("RW9AB")
+        assertEquals("15", asiaticRussia["dxcc"])
+        assertEquals("Asiatic Russia", asiaticRussia["country"])
+
+        val alaska = com.example.network.getPrefixData("KL1AA")
+        assertEquals("6", alaska["dxcc"])
+        assertEquals("Alaska", alaska["country"])
+    }
 }
