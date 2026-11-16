@@ -1,5 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude sensitive offline subscription entitlement tokens and failsafe preferences from auto-backup -->
-    <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
 </full-backup-content>

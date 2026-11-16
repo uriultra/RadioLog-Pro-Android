@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "RadioLog Pro Android"
+rootProject.name = "RadioLog Pro Android (Free Version)"
 
 include(":app")

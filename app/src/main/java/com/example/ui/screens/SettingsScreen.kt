@@ -84,8 +84,6 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import android.content.Intent
 import android.net.Uri
@@ -100,17 +98,12 @@ import com.example.util.LocationHelper
 import com.example.ui.QsoViewModel
 import androidx.activity.compose.BackHandler
 
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.shape.CircleShape
-import com.example.ui.components.PremiumUpgradeDialog
-import com.example.ui.components.PremiumUpgradeContent
-import com.example.ui.components.PremiumLockedContainer
 
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage {
-    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, ABOUT, PREMIUM
+    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, ABOUT
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,84 +124,10 @@ fun SettingsScreen(
     val isQrzConnected = (!settings?.qrzUsername.isNullOrBlank() && !settings?.qrzPassword.isNullOrBlank())
 
     var showNewProfileDialog by remember { mutableStateOf(false) }
-    var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
-    var showCancelSubscriptionDialog by remember { mutableStateOf(false) }
     var activeWebPopup by remember { mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
     var currentPage by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver(save = { it.name }, restore = { SettingsPage.valueOf(it) })) { mutableStateOf(SettingsPage.MAIN) }
 
-    androidx.compose.runtime.LaunchedEffect(currentPage, settings?.isPremium) {
-        if (settings?.isPremium != true) {
-            if (currentPage == SettingsPage.DISPLAY) {
-                currentPage = SettingsPage.MAIN
-                showPremiumDialogForFeature = "Display and Style Settings"
-            } else if (currentPage == SettingsPage.QRZ) {
-                currentPage = SettingsPage.MAIN
-                showPremiumDialogForFeature = "QRZ.com Integration"
-            }
-        }
-    }
-
     val coroutineScope = rememberCoroutineScope()
-    var isAutoRenewing by remember { mutableStateOf<Boolean?>(null) }
-    var purchaseTime by remember { mutableStateOf<Long?>(null) }
-    
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val billingManager = remember { 
-        com.example.billing.BillingManager(
-            context = context,
-            coroutineScope = coroutineScope,
-            onPurchaseSuccess = {
-                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-                    viewModel.unlockAllPremiumFeatures()
-                } else if (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context)) {
-                    com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(context)
-                    viewModel.unlockAllPremiumFeatures()
-                } else {
-                    viewModel.pauseSubscription()
-                }
-            },
-            onSubscriptionExpired = {
-                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
-                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
-                ) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
-                    viewModel.pauseSubscription()
-                }
-            }
-        )
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                if (billingManager.isBillingClientReady.value) {
-                    billingManager.queryPurchases(forceServerFetch = true)
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-
-        val job1 = coroutineScope.launch {
-            billingManager.isAutoRenewing.collect { renewing ->
-                if (renewing != null) {
-                    isAutoRenewing = renewing
-                }
-            }
-        }
-        val job2 = coroutineScope.launch {
-            billingManager.expirationDate.collect { exp ->
-                if (exp != null) {
-                    purchaseTime = exp
-                }
-            }
-        }
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            job1.cancel()
-            job2.cancel()
-            billingManager.endConnection()
-        }
-    }
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val widthDp = configuration.screenWidthDp
@@ -219,57 +138,6 @@ fun SettingsScreen(
     val isFoldableLargeScreen = minDimension >= 500 && (maxDimension < 1000 || (maxDimension.toFloat() / minDimension.toFloat()) <= 1.45f)
     val isTablet = configuration.smallestScreenWidthDp >= 600 || widthDp >= 840 || isFoldableLargeScreen
     val isSplitView = isFoldableLargeScreen || (isTablet && isLandscape)
-
-    androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
-        if (currentPage == SettingsPage.PREMIUM || isSplitView) {
-            val wasPremium = settings?.isPremium == true ||
-                viewModel.appSettings.value?.isPremium == true ||
-                (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context) &&
-                    com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
-            val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
-            if (hasSub == true) {
-                if (!wasPremium && !com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
-                    com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
-                }
-                viewModel.unlockAllPremiumFeatures()
-            } else if (hasSub == false) {
-                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
-                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
-                ) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
-                    viewModel.pauseSubscription()
-                }
-            }
-        }
-    }
-
-    androidx.compose.runtime.LaunchedEffect(purchaseTime, isAutoRenewing, settings?.isPremium) {
-        val expTime = purchaseTime
-        if (settings?.isPremium == true && expTime != null) {
-            val remainingMs = expTime - System.currentTimeMillis()
-            if (remainingMs > 0L) {
-                kotlinx.coroutines.delay(remainingMs.coerceAtMost(24 * 60 * 60 * 1000L) + 1500L)
-            }
-            var hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
-            if (isAutoRenewing != false && hasSub != false) {
-                var attempts = 0
-                while (attempts < 20 && (billingManager.expirationDate.value ?: expTime) <= expTime) {
-                    kotlinx.coroutines.delay(3000L)
-                    hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
-                    if (hasSub == false) break
-                    attempts++
-                }
-            }
-            if (hasSub == false || (isAutoRenewing == false && System.currentTimeMillis() >= expTime)) {
-                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
-                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
-                ) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
-                    viewModel.pauseSubscription()
-                }
-            }
-        }
-    }
 
     androidx.compose.runtime.LaunchedEffect(isSplitView) {
         if (isSplitView && currentPage == SettingsPage.MAIN) {
@@ -285,18 +153,6 @@ fun SettingsScreen(
     fun SettingsLeftMenuList(isSplitViewMode: Boolean) {
         val menuContent = @Composable {
             ListItem(
-                headlineContent = { Text("Premium Subscription") },
-                supportingContent = { Text(if (settings?.isPremium == true) "Manage your subscription" else "Upgrade to Premium for exclusive features") },
-                leadingContent = { Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable { currentPage = SettingsPage.PREMIUM },
-                colors = ListItemDefaults.colors(
-                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.PREMIUM) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                )
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            
-            ListItem(
                 headlineContent = { Text("Personal Information") },
                 supportingContent = { Text("Change your callsign, name, and grid square") },
                 leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
@@ -309,29 +165,11 @@ fun SettingsScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             
             ListItem(
-                headlineContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Display and Style")
-                        if (settings?.isPremium != true) {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = "Locked",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                },
-                supportingContent = { Text(if (settings?.isPremium == true) "App theme and colors" else "App theme and colors (Premium Feature)") },
+                headlineContent = { Text("Display and Style") },
+                supportingContent = { Text("App theme and colors") },
                 leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    if (settings?.isPremium != true) {
-                        showPremiumDialogForFeature = "Display and Style Settings"
-                    } else {
-                        currentPage = SettingsPage.DISPLAY
-                    }
-                },
+                modifier = Modifier.clickable { currentPage = SettingsPage.DISPLAY },
                 colors = ListItemDefaults.colors(
                     containerColor = if (isSplitViewMode && currentPage == SettingsPage.DISPLAY) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                 )
@@ -366,29 +204,11 @@ fun SettingsScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             
             ListItem(
-                headlineContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("QRZ.com Integration")
-                        if (settings?.isPremium != true) {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = "Locked",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                },
-                supportingContent = { Text(if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)") },
+                headlineContent = { Text("QRZ.com Integration") },
+                supportingContent = { Text("Callsign lookups and logbook synchronization") },
                 leadingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    if (settings?.isPremium != true) {
-                        showPremiumDialogForFeature = "QRZ.com Integration"
-                    } else {
-                        currentPage = SettingsPage.QRZ
-                    }
-                },
+                modifier = Modifier.clickable { currentPage = SettingsPage.QRZ },
                 colors = ListItemDefaults.colors(
                     containerColor = if (isSplitViewMode && currentPage == SettingsPage.QRZ) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                 )
@@ -829,11 +649,10 @@ fun SettingsScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Log Profiles", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        profiles.forEachIndexed { index, profile ->
-                            val isLocked = index >= 2 && settings?.isPremium != true
+                        profiles.forEach { profile ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = if (isLocked) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
@@ -847,17 +666,13 @@ fun SettingsScreen(
                                                 .weight(1f)
                                                 .padding(end = 12.dp)
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    text = profile.logName,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                if (isLocked) Icon(Icons.Default.Lock, contentDescription = "Locked", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                            }
+                                            Text(
+                                                text = profile.logName,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
                                             Text(profile.callsign, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                             if (profile.qrzApiKey.isNotBlank()) {
                                                 Text("Logbook Sync Enabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -882,15 +697,9 @@ fun SettingsScreen(
                                                 }
                                             } else {
                                                 OutlinedButton(
-                                                    onClick = {
-                                                        if (isLocked) {
-                                                            showPremiumDialogForFeature = "Unlock more Log Profiles"
-                                                        } else {
-                                                            viewModel.switchProfile(profile.id)
-                                                        }
-                                                    }
+                                                    onClick = { viewModel.switchProfile(profile.id) }
                                                 ) {
-                                                    Text(if (isLocked) "Locked" else "Switch", maxLines = 1, softWrap = false)
+                                                    Text("Switch", maxLines = 1, softWrap = false)
                                                 }
                                             }
                                         }
@@ -900,24 +709,10 @@ fun SettingsScreen(
                                                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                             Button(
-                                                onClick = {
-                                                    if (settings?.isPremium == true) {
-                                                        showExportOptionsForProfile = profile.id
-                                                    } else {
-                                                        showPremiumDialogForFeature = "Exporting Logs"
-                                                    }
-                                                },
+                                                onClick = { showExportOptionsForProfile = profile.id },
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    if (settings?.isPremium != true) {
-                                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Text("Export")
-                                                }
+                                                Text("Export")
                                             }
                                             DropdownMenu(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
                                                 expanded = showExportOptionsForProfile == profile.id,
@@ -960,38 +755,16 @@ fun SettingsScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
-                                onClick = {
-                                    if (profiles.size >= 2 && settings?.isPremium != true) {
-                                        showPremiumDialogForFeature = "Create More Than 2 Logs"
-                                    } else {
-                                        showNewProfileDialog = true
-                                    }
-                                },
+                                onClick = { showNewProfileDialog = true },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (profiles.size >= 2 && settings?.isPremium != true) {
-                                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
-                                    }
-                                    Text("Create New")
-                                }
+                                Text("Create New")
                             }
                             TextButton(
-                                onClick = {
-                                    if (settings?.isPremium == true) {
-                                        importLauncher.launch("*/*")
-                                    } else {
-                                        showPremiumDialogForFeature = "Importing Logs"
-                                    }
-                                },
+                                onClick = { importLauncher.launch("*/*") },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (settings?.isPremium != true) {
-                                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
-                                    }
-                                    Text("Upload Log")
-                                }
+                                Text("Upload Log")
                             }
                         }
                     }
@@ -1019,17 +792,12 @@ fun SettingsScreen(
                 }
                 SettingsPage.QRZ -> {
                     val isAnimated = settings?.animationsEnabled != false
-                    PremiumLockedContainer(
-                        isLocked = settings?.isPremium != true,
-                        featureTitle = "QRZ.com Integration",
-                        onUpgradeClick = { showPremiumDialogForFeature = "QRZ.com Integration" }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
                         val currentProfile = profiles.firstOrNull { it.id == settings?.currentLogProfileId }
                         val scope = rememberCoroutineScope()
 
@@ -1302,7 +1070,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "Requires a QRZ XML subscription.",
+                                "Syncs QSOs using your QRZ.com Logbook API key.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1664,15 +1432,9 @@ fun SettingsScreen(
                         }
                     }
                 }
-                }
                 
                 SettingsPage.DISPLAY -> {
-                    PremiumLockedContainer(
-                        isLocked = settings?.isPremium != true,
-                        featureTitle = "Display and Style Settings",
-                        onUpgradeClick = { showPremiumDialogForFeature = "Display and Style Settings" }
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Theme Mode", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         
                         val themeMode = settings?.themeMode ?: 0
@@ -1892,7 +1654,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                }
                 
                 SettingsPage.ABOUT -> {
                     Column(
@@ -1960,253 +1721,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                
-                SettingsPage.PREMIUM -> {
-                    val formattedDate = remember(purchaseTime) {
-                        if (purchaseTime != null) {
-                            val calendar = java.util.Calendar.getInstance()
-                            calendar.timeInMillis = purchaseTime!!
-                            val dateFormat = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
-                            dateFormat.format(calendar.time)
-                        } else {
-                            "Unknown"
-                        }
-                    }
-
-                    val isSubscriptionPaused by com.example.billing.SubscriptionFailsafeManager.isPaused.collectAsStateWithLifecycle()
-                    val offlineDays by com.example.billing.SubscriptionFailsafeManager.offlineDaysState.collectAsStateWithLifecycle()
-                    val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (isSubscriptionPaused) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Icon(Icons.Default.PauseCircle, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                        Text(
-                                            text = "Subscription Paused (Offline Failsafe)",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    }
-                                    val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
-                                    Text(
-                                        text = "Your subscription was paused because this device hasn't had an internet connection for $durationText. Connect to the internet to verify your subscription and immediately restore all premium features.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Button(
-                                        onClick = {
-                                            if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Still offline. Please connect to the internet to verify and reactivate your subscription.",
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
-                                            } else {
-                                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                                    context = context,
-                                                    coroutineScope = coroutineScope,
-                                                    isPremiumCurrent = false,
-                                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                                    onLock = { viewModel.pauseSubscription() }
-                                                )
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Verify Subscription & Reactivate")
-                                    }
-                                }
-                            }
-                        }
-
-                        if (settings?.isPremium == true) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "Premium Subscription Active ✓",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    if (isAutoRenewing == false) {
-                                        Text(
-                                            text = "Cancels at the end of your current billing cycle\nEnds on: $formattedDate",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                        OutlinedButton(
-                                            onClick = {
-                                                com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
-                                            },
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text("Renew Subscription")
-                                        }
-                                    } else {
-                                        Text(
-                                            text = "Your subscription is currently active.\nNext charge: $formattedDate",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        OutlinedButton(
-                                            onClick = { showCancelSubscriptionDialog = true },
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text("Cancel Subscription")
-                                        }
-                                    }
-                                }
-                            }
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "Included with Your Subscription:",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "Built-In DX Cluster",
-                                            description = "Real-time cluster spots & filter by band"
-                                        )
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "Display and Style Settings",
-                                            description = "App themes, primary colors & animation toggles"
-                                        )
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "QRZ.com integration:",
-                                            description = "Callsign lookups and logbook synchronization"
-                                        )
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "Unlimited Log Profiles",
-                                            description = "Create and manage more than 2 logs"
-                                        )
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "Export Logs",
-                                            description = "Export your QSOs to ADIF (.adi) or CSV formats"
-                                        )
-                                        com.example.ui.components.PremiumFeatureItem(
-                                            title = "Import Logs",
-                                            description = "Upload and import external ADIF log files"
-                                        )
-                                    }
-                                }
-                            }
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Info,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = "Offline Protection & Failsafe",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Text(
-                                        text = if (isOnline) "Device is online. An automatic weekly background check verifies active subscription status. If offline for >7 days, subscription is paused until reconnected."
-                                               else "Device is currently offline ($offlineDays day(s)). Connect within 7 days to verify subscription status and keep premium active.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            PremiumUpgradeContent(
-                                featureTitle = null,
-                                onDismissRequest = null,
-                                onUpgradeSuccess = {
-                                    viewModel.unlockAllPremiumFeatures()
-                                },
-                                billingManager = billingManager,
-                                showDismissButtons = false,
-                                bottomContent = {
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    HorizontalDivider()
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                billingManager.restorePurchases { hasSub ->
-                                                    if (hasSub) {
-                                                        com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
-                                                        viewModel.unlockAllPremiumFeatures()
-                                                    } else {
-                                                        android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Text("Restore Purchases")
-                                    }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "If you already have the subscription on other devices / from previous uses of the app, make sure that the account that you have made the purchase on is set as the account for the Play Store, and click \"Restore Purchases\" or \"Subscribe.\"",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
         }
     }
 
@@ -2222,7 +1736,6 @@ fun SettingsScreen(
                             SettingsPage.QRZ -> "QRZ.com Integration"
                             SettingsPage.DISPLAY -> "Display and Style"
                             SettingsPage.ABOUT -> "About"
-                            SettingsPage.PREMIUM -> "Premium Subscription"
                         },
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     ) 
@@ -2499,43 +2012,6 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-
-        if (showPremiumDialogForFeature != null) {
-            PremiumUpgradeDialog(
-                onDismissRequest = { showPremiumDialogForFeature = null },
-                onUpgradeSuccess = {
-                    viewModel.unlockAllPremiumFeatures()
-                    android.widget.Toast.makeText(context, "Welcome to RadioLog Pro Premium! All features unlocked.", android.widget.Toast.LENGTH_LONG).show()
-                    showPremiumDialogForFeature = null
-                },
-                featureTitle = showPremiumDialogForFeature
-            )
-        }
-
-        if (showCancelSubscriptionDialog) {
-            AlertDialog(
-                onDismissRequest = { showCancelSubscriptionDialog = false },
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                title = { Text("Cancel Premium Subscription", style = MaterialTheme.typography.headlineSmall) },
-                text = { Text("To cancel your Premium subscription, you need to manage your subscriptions in the Google Play Store.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showCancelSubscriptionDialog = false
-                            com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
-                        }
-                    ) {
-                        Text("Open Play Store", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCancelSubscriptionDialog = false }) {
-                        Text("Close")
-                    }
-                }
-            )
         }
 
     activeWebPopup?.let { popup ->

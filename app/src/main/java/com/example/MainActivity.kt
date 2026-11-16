@@ -40,8 +40,6 @@ import com.example.ui.theme.MyApplicationTheme
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +62,6 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     com.example.util.NetworkMonitor.init(this)
-    com.example.billing.SubscriptionFailsafeManager.init(this)
     
     val database = AppDatabase.getDatabase(this)
     val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
@@ -73,76 +70,9 @@ class MainActivity : ComponentActivity() {
     val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs, wasSetupCompleted)
     val viewModel = ViewModelProvider(this, viewModelFactory)[QsoViewModel::class.java]
 
-    com.example.billing.SubscriptionFailsafeManager.startDatabasePremiumMonitor(
-        context = this,
-        lifecycleOwner = this,
-        database = database,
-        repository = repository
-    )
-
-    if (com.revenuecat.purchases.Purchases.isConfigured) {
-        com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
-            com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
-                lifecycleScope.launch {
-                    val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
-                    val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
-                    val entitlement = customerInfo.entitlements[com.example.billing.BillingManager.ENTITLEMENT_ID]
-                    val expTime = entitlement?.expirationDate?.time
-                        ?: customerInfo.allExpirationDatesByProduct[com.example.billing.BillingManager.PRODUCT_ID]?.time
-                    com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
-                        context = this@MainActivity,
-                        expirationTimeMs = expTime,
-                        willRenew = playStoreStatus?.isAutoRenewing ?: entitlement?.willRenew
-                    )
-                    val playStoreSaysExpired = playStoreStatus != null &&
-                        !playStoreStatus.hasActivePurchase &&
-                        (onlineNow || com.example.billing.SubscriptionFailsafeManager.isCanceledOrExpiredInPlayStore(this@MainActivity))
-                    val isPremium = !playStoreSaysExpired &&
-                        com.example.billing.SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(
-                            context = this@MainActivity,
-                            customerInfo = customerInfo,
-                            isOnline = onlineNow,
-                            playStoreStatus = playStoreStatus
-                        )
-                    if (isPremium) {
-                        if (playStoreStatus?.isAutoRenewing != null) {
-                            com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
-                                context = this@MainActivity,
-                                expirationTimeMs = expTime,
-                                willRenew = playStoreStatus.isAutoRenewing
-                            )
-                        }
-                        if (onlineNow) {
-                            com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(this@MainActivity)
-                            viewModel.unlockAllPremiumFeatures()
-                        } else {
-                            com.example.billing.SubscriptionFailsafeManager.recordActiveEntitlementSeenOffline(this@MainActivity)
-                            com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                                context = this@MainActivity,
-                                isPremium = true,
-                                onPause = { viewModel.pauseSubscription() },
-                                onUnlock = { viewModel.unlockAllPremiumFeatures() }
-                            )
-                            if (com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(this@MainActivity)) {
-                                viewModel.pauseSubscription()
-                            } else {
-                                viewModel.unlockAllPremiumFeatures()
-                            }
-                        }
-                    } else {
-                        if (onlineNow || playStoreSaysExpired || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this@MainActivity)) {
-                            com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this@MainActivity, forceClear = playStoreSaysExpired)
-                        }
-                        viewModel.pauseSubscription()
-                    }
-                }
-            }
-    }
-
     setContent {
       val settings by viewModel.appSettings.collectAsStateWithLifecycle()
       val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
-      val failsafePopup by com.example.billing.SubscriptionFailsafeManager.popupState.collectAsStateWithLifecycle()
       val isDarkTheme = when (settings?.themeMode) {
           1 -> false
           2 -> true
@@ -162,72 +92,8 @@ class MainActivity : ComponentActivity() {
         val context = androidx.compose.ui.platform.LocalContext.current
         var showNoInternetDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
 
-        if (failsafePopup != null && showNoInternetDialog) {
-            showNoInternetDialog = false
-        }
-
         androidx.compose.runtime.LaunchedEffect(isOnline) {
-            if (!isOnline) {
-                val currentIsPremium = settings?.isPremium
-                    ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
-                    ?: false
-                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                    context = context,
-                    isPremium = currentIsPremium,
-                    onPause = { viewModel.pauseSubscription() },
-                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
-                )
-                showNoInternetDialog = com.example.billing.SubscriptionFailsafeManager.popupState.value == null
-            } else {
-                showNoInternetDialog = false
-            }
-        }
-
-        androidx.compose.runtime.LaunchedEffect(failsafePopup) {
-            if (failsafePopup != null) {
-                showNoInternetDialog = false
-            }
-        }
-
-        androidx.compose.runtime.LaunchedEffect(isOnline, settings?.isPremium) {
-            val s = settings ?: return@LaunchedEffect
-            if (!isOnline) {
-                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                    context = context,
-                    isPremium = s.isPremium,
-                    onPause = { viewModel.pauseSubscription() },
-                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
-                )
-                if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
-                    showNoInternetDialog = false
-                }
-            } else {
-                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                    context = context,
-                    coroutineScope = this,
-                    isPremiumCurrent = s.isPremium,
-                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                    onLock = { viewModel.pauseSubscription() }
-                )
-            }
-        }
-
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            while (true) {
-                kotlinx.coroutines.delay(15 * 60 * 1000L)
-                try {
-                    val currentOnline = com.example.util.NetworkMonitor.isOnline.value
-                    val currentSettings = viewModel.appSettings.value
-                    com.example.billing.SubscriptionFailsafeManager.checkPeriodicStatus(
-                        context = context,
-                        coroutineScope = this,
-                        isOnline = currentOnline,
-                        isPremiumCurrent = currentSettings?.isPremium == true,
-                        onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                        onPause = { viewModel.pauseSubscription() }
-                    )
-                } catch (_: Exception) {}
-            }
+            showNoInternetDialog = !isOnline
         }
 
         var showPolicyUpdate by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -254,32 +120,6 @@ class MainActivity : ComponentActivity() {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-                        try {
-                            val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
-                            val currentIsPremium = viewModel.appSettings.value?.isPremium
-                                ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
-                                ?: false
-                            if (currentOnline) {
-                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                    context = context,
-                                    coroutineScope = this,
-                                    isPremiumCurrent = currentIsPremium,
-                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                    onLock = { viewModel.pauseSubscription() }
-                                )
-                            } else {
-                                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
-                                    context = context,
-                                    isPremium = currentIsPremium,
-                                    onPause = { viewModel.pauseSubscription() },
-                                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
-                                )
-                                if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
-                                    showNoInternetDialog = false
-                                }
-                            }
-                        } catch (_: Exception) {}
-
                         try {
                             val result = AppUpdateChecker.checkForUpdate(context)
                             if (result.isUpdateAvailable) {
@@ -354,56 +194,7 @@ class MainActivity : ComponentActivity() {
           },
           color = MaterialTheme.colorScheme.background
         ) {
-          if (failsafePopup != null) {
-            val popup = failsafePopup!!
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
-                properties = androidx.compose.ui.window.DialogProperties(
-                    dismissOnBackPress = false,
-                    dismissOnClickOutside = false
-                ),
-                icon = {
-                    androidx.compose.material3.Icon(
-                        imageVector = if (popup.isReactivatedAlert) androidx.compose.material.icons.Icons.Default.CheckCircle
-                                      else if (popup.isPausedAlert) androidx.compose.material.icons.Icons.Default.PauseCircle
-                                      else androidx.compose.material.icons.Icons.Default.WifiOff,
-                        contentDescription = null,
-                        tint = if (popup.isReactivatedAlert) MaterialTheme.colorScheme.primary 
-                               else MaterialTheme.colorScheme.error
-                    )
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                title = { 
-                    androidx.compose.material3.Text(
-                        popup.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ) 
-                },
-                text = { 
-                    androidx.compose.material3.Text(
-                        popup.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ) 
-                },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(
-                        onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) }
-                    ) {
-                        androidx.compose.material3.Text(
-                            "OK",
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            )
-          }
-
-          if (showNoInternetDialog && !isOnline && failsafePopup == null) {
+          if (showNoInternetDialog && !isOnline) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showNoInternetDialog = false },
                 icon = {

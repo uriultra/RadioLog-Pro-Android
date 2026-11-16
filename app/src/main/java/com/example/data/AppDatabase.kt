@@ -23,7 +23,6 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE app_settings ADD COLUMN isPremium INTEGER NOT NULL DEFAULT 0")
             }
         }
 

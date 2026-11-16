@@ -45,7 +45,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import com.example.network.PolicyUpdateChecker
 import com.example.ui.components.WebPopupData
 import com.example.ui.components.WebViewPopupDialog
-import com.example.ui.components.PremiumUpgradeDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,7 +87,6 @@ fun OnboardingScreen(
                         0 -> ""
                         1 -> "Profile Setup"
                         2 -> "Privacy & Terms"
-                        3 -> "Premium Upgrade"
                         else -> ""
                     },
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
@@ -405,7 +403,7 @@ fun OnboardingScreen(
                                         PolicyUpdateChecker.recordCurrentBaseline(context)
                                     } catch (_: Exception) {}
                                 }
-                                step = 3
+                                onComplete()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -417,15 +415,6 @@ fun OnboardingScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
                     }
-                }
-                3 -> {
-                    PremiumUpgradeDialog(
-                        onDismissRequest = { onComplete() },
-                        onUpgradeSuccess = {
-                            viewModel.unlockAllPremiumFeatures()
-                            onComplete()
-                        }
-                    )
                 }
             }
             }

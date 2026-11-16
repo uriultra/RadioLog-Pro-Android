@@ -16,6 +16,5 @@ data class AppSettings(
     val defaultMode: String = "USB",
     val animationsEnabled: Boolean = true,
     val saveCurrentSession: Boolean = true,
-    val isPremium: Boolean = false,
     val hasAcceptedPrivacyPolicy: Boolean = false
 )

@@ -17,7 +17,7 @@ android {
     applicationId = "com.aistudio.qrolog.xbk1mz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 267
+    versionCode = 268
     versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -123,7 +123,6 @@ dependencies {
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
-  implementation(libs.revenuecat.purchases)
   implementation(libs.play.app.update)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

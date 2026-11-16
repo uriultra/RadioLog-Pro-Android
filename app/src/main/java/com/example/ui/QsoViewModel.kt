@@ -815,18 +815,6 @@ class QsoViewModel(
         }
     }
 
-    fun unlockAllPremiumFeatures() {
-        viewModelScope.launch {
-            repository.setPremiumStatus(true)
-        }
-    }
-
-    fun pauseSubscription() {
-        viewModelScope.launch {
-            repository.setPremiumStatus(false)
-        }
-    }
-
     fun acceptPrivacyPolicy() {
         viewModelScope.launch {
             repository.setHasAcceptedPrivacyPolicy(true)

@@ -47,11 +47,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.runtime.saveable.rememberSaveable
 
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.example.ui.components.PremiumUpgradeDialog
-import com.example.ui.components.PremiumLockedContainer
 import com.example.data.AppSettings
 import androidx.activity.compose.BackHandler
 
@@ -68,7 +64,6 @@ fun QsoListScreen(
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
-    val isPremium = settings?.isPremium == true
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val scope = rememberCoroutineScope()
     var spotToLog by remember { mutableStateOf<com.example.network.DxSpot?>(null) }
@@ -85,7 +80,6 @@ fun QsoListScreen(
     var selectedItuZone by rememberSaveable { mutableStateOf("All") }
     var selectedBand by rememberSaveable { mutableStateOf("All") }
     var selectedMode by rememberSaveable { mutableStateOf("All") }
-    var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
     
     val isAnimated = settings?.animationsEnabled != false
 
@@ -300,19 +294,7 @@ fun QsoListScreen(
                                     onClick = {
                                         scope.launch { rightPagerState.animateScrollToPage(1) }
                                     },
-                                    text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("Cluster")
-                                            if (!isPremium) {
-                                                Icon(
-                                                    Icons.Default.Lock,
-                                                    contentDescription = "Locked",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    text = { Text("Cluster") }
                                 )
                             }
                             HorizontalPager(state = rightPagerState, modifier = Modifier.fillMaxSize().weight(1f)) { page ->
@@ -425,48 +407,14 @@ fun QsoListScreen(
                                     }
                                 } else if (page == 1) {
                                     // Cluster
-                                    if (isPremium) {
-                                        EmbeddedDxClusterScreen(
-                                            viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
-                                            operatorCallsign = currentProfile?.callsign ?: "",
-                                            animationsEnabled = settings?.animationsEnabled != false,
-                                            onSpotClick = { spot ->
-                                                spotToLog = spot
-                                            }
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Button(
-                                                onClick = { showPremiumDialogForFeature = "DX Cluster" },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .widthIn(max = 320.dp)
-                                                    .height(52.dp),
-                                                shape = RoundedCornerShape(16.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primary,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Star,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Text(
-                                                    text = "Upgrade to Premium",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                    EmbeddedDxClusterScreen(
+                                        viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+                                        operatorCallsign = currentProfile?.callsign ?: "",
+                                        animationsEnabled = settings?.animationsEnabled != false,
+                                        onSpotClick = { spot ->
+                                            spotToLog = spot
                                         }
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -591,48 +539,14 @@ fun QsoListScreen(
                                         }
                                     }
                                 } else if (page == 2) {
-                                    if (isPremium) {
-                                        EmbeddedDxClusterScreen(
-                                            viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
-                                            operatorCallsign = currentProfile?.callsign ?: "",
-                                            animationsEnabled = settings?.animationsEnabled != false,
-                                            onSpotClick = { spot ->
-                                                spotToLog = spot
-                                            }
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Button(
-                                                onClick = { showPremiumDialogForFeature = "DX Cluster" },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .widthIn(max = 320.dp)
-                                                    .height(52.dp),
-                                                shape = RoundedCornerShape(16.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primary,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Star,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Text(
-                                                    text = "Upgrade to Premium",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                    EmbeddedDxClusterScreen(
+                                        viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+                                        operatorCallsign = currentProfile?.callsign ?: "",
+                                        animationsEnabled = settings?.animationsEnabled != false,
+                                        onSpotClick = { spot ->
+                                            spotToLog = spot
                                         }
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -703,8 +617,7 @@ fun QsoListScreen(
                                     icon = Icons.Default.Language,
                                     label = "Cluster",
                                     modifier = Modifier.width(48.dp),
-                                    isAnimated = isAnimated,
-                                    isLocked = !isPremium
+                                    isAnimated = isAnimated
                                 )
                             }
                         }
@@ -714,18 +627,6 @@ fun QsoListScreen(
         }
 
         // Overlays over the whole scaffold content but inside Scaffold
-        if (showPremiumDialogForFeature != null) {
-                PremiumUpgradeDialog(
-                    onDismissRequest = { showPremiumDialogForFeature = null },
-                    onUpgradeSuccess = {
-                        viewModel.unlockAllPremiumFeatures()
-                        android.widget.Toast.makeText(context, "Welcome to RadioLog Pro Premium! All features unlocked.", android.widget.Toast.LENGTH_LONG).show()
-                        showPremiumDialogForFeature = null
-                    },
-                    featureTitle = showPremiumDialogForFeature
-                )
-            }
-            
             if (!isSplitScreen) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = spotToLog != null,
@@ -918,8 +819,7 @@ fun DockItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     modifier: Modifier = Modifier,
-    isAnimated: Boolean = true,
-    isLocked: Boolean = false
+    isAnimated: Boolean = true
 ) {
     val targetContentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     val contentColor by if (isAnimated) {
@@ -938,17 +838,7 @@ fun DockItem(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.TopEnd) {
-            Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(24.dp))
-            if (isLocked) {
-                Icon(
-                    Icons.Default.Lock,
-                    contentDescription = "Locked",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(12.dp).offset(x = 6.dp, y = (-2).dp)
-                )
-            }
-        }
+        Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(24.dp))
     }
 }
 
