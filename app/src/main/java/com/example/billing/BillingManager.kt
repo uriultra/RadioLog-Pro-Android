@@ -26,16 +26,17 @@ class BillingManager(
     private val context: Context,
     private val coroutineScope: CoroutineScope,
     private val onPurchaseSuccess: () -> Unit,
-    private val onSubscriptionExpired: () -> Unit = {}
+    private val onSubscriptionExpired: () -> Unit = {},
+    private val autoQueryPurchasesOnInit: Boolean = true
 ) {
 
     private val _isSubscriptionActive = MutableStateFlow(false)
     val isSubscriptionActive: StateFlow<Boolean> = _isSubscriptionActive.asStateFlow()
 
-    private val _isAutoRenewing = MutableStateFlow<Boolean?>(null)
+    private val _isAutoRenewing = MutableStateFlow(SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context))
     val isAutoRenewing: StateFlow<Boolean?> = _isAutoRenewing.asStateFlow()
 
-    private val _expirationDate = MutableStateFlow<Long?>(null)
+    private val _expirationDate = MutableStateFlow(SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context))
     val expirationDate: StateFlow<Long?> = _expirationDate.asStateFlow()
 
     private val _monthlyPrice = MutableStateFlow(cachedMonthlyPrice)
@@ -191,7 +192,9 @@ class BillingManager(
         if (Purchases.isConfigured) {
             _isBillingClientReady.value = true
             fetchOfferings()
-            queryPurchases()
+            if (autoQueryPurchasesOnInit) {
+                queryPurchases()
+            }
         }
     }
 

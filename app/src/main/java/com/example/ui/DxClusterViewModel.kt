@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,12 +71,39 @@ class DxClusterViewModel : ViewModel() {
         }
     }
 
+    fun stopTelnetSession() {
+        streamJob?.cancel()
+        streamJob = null
+        activeWriter = null
+        val oldSocket = activeSocket
+        activeSocket = null
+        if (oldSocket != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    oldSocket.close()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun ensureTelnetSessionActive() {
+        if (streamJob?.isActive != true) {
+            startTelnetSession()
+        }
+    }
+
     fun startTelnetSession() {
         streamJob?.cancel()
-        try {
-            activeWriter = null
-            activeSocket?.close()
-        } catch (ignored: Exception) {}
+        activeWriter = null
+        val oldSocket = activeSocket
+        activeSocket = null
+        if (oldSocket != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    oldSocket.close()
+                } catch (_: Exception) {}
+            }
+        }
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -228,33 +256,32 @@ class DxClusterViewModel : ViewModel() {
     }
 
     private fun addSpot(newSpot: DxSpot) {
-        val current = _spots.value
         val cleanDx = newSpot.dxCall?.uppercase()?.trim() ?: ""
         val cleanDeBase = com.example.util.CallsignHelper.extractBaseCallsign(newSpot.deCall ?: "").uppercase()
         val freqRounded = String.format(Locale.US, "%.1f", newSpot.frequency)
 
-        // Deduplicate if spot with same DX callsign and frequency already exists
-        val isDuplicate = current.any { existing ->
-            val existingDx = existing.dxCall?.uppercase()?.trim() ?: ""
-            val existingDeBase = com.example.util.CallsignHelper.extractBaseCallsign(existing.deCall ?: "").uppercase()
-            val existingFreq = String.format(Locale.US, "%.1f", existing.frequency)
+        _spots.update { current ->
+            val isDuplicate = current.any { existing ->
+                val existingDx = existing.dxCall?.uppercase()?.trim() ?: ""
+                val existingDeBase = com.example.util.CallsignHelper.extractBaseCallsign(existing.deCall ?: "").uppercase()
+                val existingFreq = String.format(Locale.US, "%.1f", existing.frequency)
 
-            val existingDoubleFreq = existing.frequency ?: 0.0
-            val newSpotDoubleFreq = newSpot.frequency ?: 0.0
+                val existingDoubleFreq = existing.frequency ?: 0.0
+                val newSpotDoubleFreq = newSpot.frequency ?: 0.0
 
-            (existingDx == cleanDx && existingFreq == freqRounded) ||
-            (existingDx == cleanDx && Math.abs(existingDoubleFreq - newSpotDoubleFreq) < 0.2 &&
-                (existingDeBase == cleanDeBase || cleanDeBase.isBlank() || existingDeBase.isBlank()))
-        }
+                (existingDx == cleanDx && existingFreq == freqRounded) ||
+                (existingDx == cleanDx && Math.abs(existingDoubleFreq - newSpotDoubleFreq) < 0.2 &&
+                    (existingDeBase == cleanDeBase || cleanDeBase.isBlank() || existingDeBase.isBlank()))
+            }
 
-        if (!isDuplicate) {
-            _spots.value = (listOf(newSpot) + current).take(200)
+            if (isDuplicate) current else (listOf(newSpot) + current).take(200)
         }
     }
 
     fun refreshSpotsEvery5Seconds() {
-        val writer = activeWriter
-        if (_isConnected.value && writer != null) {
+        val writer = activeWriter ?: return
+        if (!_isConnected.value) return
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 synchronized(writer) {
                     writer.print("SH/DX 60\r\n")
@@ -300,12 +327,13 @@ class DxClusterViewModel : ViewModel() {
                 }
                 val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign, timeoutMs = timeoutMs)
                 if (fetched.isNotEmpty()) {
-                    val combined = (fetched + _spots.value).distinctBy {
-                        val cleanDx = it.dxCall?.uppercase()?.trim() ?: ""
-                        val freqRounded = String.format(Locale.US, "%.1f", it.frequency)
-                        "${cleanDx}_${freqRounded}"
-                    }.take(200)
-                    _spots.value = combined
+                    _spots.update { current ->
+                        (fetched + current).distinctBy {
+                            val cleanDx = it.dxCall?.uppercase()?.trim() ?: ""
+                            val freqRounded = String.format(Locale.US, "%.1f", it.frequency)
+                            "${cleanDx}_${freqRounded}"
+                        }.take(200)
+                    }
                     _error.value = null
                 } else if (_spots.value.isEmpty() && !_isConnected.value) {
                     _error.value = "There is a problem with the connection. Please try again later."

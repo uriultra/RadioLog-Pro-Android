@@ -149,8 +149,25 @@ fun SettingsScreen(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    var isAutoRenewing by remember { mutableStateOf<Boolean?>(null) }
-    var purchaseTime by remember { mutableStateOf<Long?>(null) }
+    var isAutoRenewing by remember {
+        mutableStateOf(com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context))
+    }
+    var purchaseTime by remember {
+        mutableStateOf(com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context))
+    }
+    LaunchedEffect(settings?.isPremium) {
+        if (settings?.isPremium == false) {
+            isAutoRenewing = null
+            purchaseTime = null
+        } else if (settings?.isPremium == true) {
+            if (isAutoRenewing == null) {
+                isAutoRenewing = com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context)
+            }
+            if (purchaseTime == null) {
+                purchaseTime = com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context)
+            }
+        }
+    }
     
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val billingManager = remember { 
@@ -192,6 +209,8 @@ fun SettingsScreen(
             billingManager.isAutoRenewing.collect { renewing ->
                 if (renewing != null) {
                     isAutoRenewing = renewing
+                } else if (viewModel.appSettings.value?.isPremium != true) {
+                    isAutoRenewing = null
                 }
             }
         }
@@ -199,6 +218,8 @@ fun SettingsScreen(
             billingManager.expirationDate.collect { exp ->
                 if (exp != null) {
                     purchaseTime = exp
+                } else if (viewModel.appSettings.value?.isPremium != true) {
+                    purchaseTime = null
                 }
             }
         }
@@ -1552,7 +1573,7 @@ fun SettingsScreen(
                                                                 viewModel.updateProfile(prof.copy(qrzApiKey = key, qrzSyncCallsign = chosenCallsign))
                                                             }
                                                             settings?.let { s ->
-                                                                viewModel.updateSettings(s.copy(qrzApiKey = key, qrzLogSyncEnabled = true))
+                                                                viewModel.updateSettings(s.copy(qrzApiKey = "", qrzLogSyncEnabled = true))
                                                             }
                                                             isEditingLogbook = false
                                                         } else {
@@ -1647,8 +1668,9 @@ fun SettingsScreen(
                                         currentProfile?.let { prof ->
                                             viewModel.updateProfile(prof.copy(qrzApiKey = ""))
                                         }
+                                        val hasOtherProfileApiKey = profiles.any { it.id != currentProfile?.id && it.qrzApiKey.isNotBlank() }
                                         settings?.let { s ->
-                                            viewModel.updateSettings(s.copy(qrzApiKey = "", qrzLogSyncEnabled = false))
+                                            viewModel.updateSettings(s.copy(qrzApiKey = "", qrzLogSyncEnabled = hasOtherProfileApiKey))
                                         }
                                         showDisconnectLogbookDialog = false
                                     }) {
@@ -2405,24 +2427,7 @@ fun SettingsScreen(
                             }
                             OutlinedTextField(
                                 value = newGrid,
-                                onValueChange = { newValue -> 
-                                    val f = newValue.take(6)
-                                    var valid = true
-                                    var transformed = ""
-                                    for (i in f.indices) {
-                                        val c = f[i]
-                                        if (i < 2) {
-                                            if (c.isLetter()) transformed += c.uppercaseChar() else valid = false
-                                        } else if (i < 4) {
-                                            if (c.isDigit()) transformed += c else valid = false
-                                        } else {
-                                            if (c.isLetter()) transformed += c.lowercaseChar() else valid = false
-                                        }
-                                    }
-                                    if (valid) {
-                                        newGrid = transformed
-                                    }
-                                },
+                                onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
                                 label = { Text("Grid Square") },
                                 singleLine = true,
                                 isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
@@ -2435,9 +2440,15 @@ fun SettingsScreen(
                                     val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                     if (hasFine || hasCoarse) {
                                         scope.launch {
-                                            val location = LocationHelper.getCurrentLocation(context)
+                                            val location = LocationHelper.requestCurrentLocation(context)
                                             if (location != null) {
                                                 newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                            } else {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Could not get current location. Make sure GPS/Location is enabled.",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }
                                     } else {
@@ -2462,9 +2473,15 @@ fun SettingsScreen(
                             if (pendingLocationRequest) {
                                 LaunchedEffect(Unit) {
                                     scope.launch {
-                                        val location = LocationHelper.getCurrentLocation(context)
+                                        val location = LocationHelper.requestCurrentLocation(context)
                                         if (location != null) {
                                             newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Could not get current location. Make sure GPS/Location is enabled.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
                                         }
                                         pendingLocationRequest = false
                                     }
@@ -2506,7 +2523,7 @@ fun SettingsScreen(
                 onDismissRequest = { showPremiumDialogForFeature = null },
                 onUpgradeSuccess = {
                     viewModel.unlockAllPremiumFeatures()
-                    android.widget.Toast.makeText(context, "Welcome to RadioLog Pro Premium! All features unlocked.", android.widget.Toast.LENGTH_LONG).show()
+                    com.example.ui.components.PremiumToastHelper.showWelcomePremium(context)
                     showPremiumDialogForFeature = null
                 },
                 featureTitle = showPremiumDialogForFeature

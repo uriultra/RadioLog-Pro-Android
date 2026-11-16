@@ -12,22 +12,27 @@ fun getPrefixData(callsign: String): Map<String, String> {
     val cleanCall = if (call.contains("/")) {
         val parts = call.split("/").map { it.trim() }.filter { it.isNotEmpty() }
         val commonModifiers = setOf("P", "M", "MM", "AM", "QRP", "A", "B", "R", "LGT", "PORTABLE", "MOBILE")
+        val nonModifiers = parts.filter { it !in commonModifiers && !it.matches(Regex("^[0-9]$")) }
+        fun isPurePrefixToken(token: String): Boolean {
+            return token.isNotEmpty() && (token.last().isDigit() || token.none { it.isDigit() })
+        }
+        fun isFullCallsignToken(token: String): Boolean {
+            return token.any { it.isDigit() } && token.last().isLetter() &&
+                token.matches(Regex("^[A-Z0-9]{1,4}[0-9]+[A-Z0-9]+$"))
+        }
         when {
-            parts.isEmpty() -> call
-            parts.size == 1 -> parts[0]
+            nonModifiers.isEmpty() -> parts.firstOrNull() ?: call
+            nonModifiers.size == 1 -> nonModifiers[0]
             else -> {
-                val first = parts[0]
-                val last = parts.last()
-                if (first !in commonModifiers && !first.matches(Regex("^[0-9]$")) && (first.length <= 4 && parts.size >= 2 && parts[1].any { it.isDigit() })) {
-                    first
-                } else if (last !in commonModifiers && !last.matches(Regex("^[0-9]$")) && (last.length <= 4 && first.any { it.isDigit() })) {
-                    last
-                } else {
-                    if (first.length <= 4 && parts.size >= 3 && first !in commonModifiers) {
-                        first
-                    } else {
-                        com.example.util.CallsignHelper.extractBaseCallsign(call)
-                    }
+                val first = nonModifiers.first()
+                val last = nonModifiers.last()
+                when {
+                    isPurePrefixToken(first) -> first
+                    isFullCallsignToken(first) && isPurePrefixToken(last) -> last
+                    !isFullCallsignToken(first) && first.length <= 4 -> first
+                    !isFullCallsignToken(last) && last.length <= 4 -> last
+                    first.length <= 4 && nonModifiers.size >= 2 && isFullCallsignToken(nonModifiers[1]) -> first
+                    else -> com.example.util.CallsignHelper.extractBaseCallsign(call)
                 }
             }
         }
@@ -86,6 +91,10 @@ fun getPrefixData(callsign: String): Map<String, String> {
             "KH8S" -> return infoForCode("515")
         }
     }
+
+    if (cleanCall.matches(Regex("^[AKNW]L[0-9].*"))) return infoForCode("6")
+    if (cleanCall.matches(Regex("^[AKNW]H[67][A-Z0-9].*"))) return infoForCode("110")
+    if (cleanCall.matches(Regex("^(?:R[A-Z]?|U[A-I])[09].*"))) return infoForCode("15")
 
     if (cleanCall.length >= 3) {
         val p3 = cleanCall.substring(0, 3)

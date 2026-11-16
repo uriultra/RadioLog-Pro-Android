@@ -499,4 +499,93 @@ class ExampleRobolectricTest {
       prefs.edit().clear().commit()
     }
   }
+
+  @Test
+  fun `online init and checkPeriodicStatus preserve failsafe HMAC signature`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+    try {
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+
+      com.example.billing.SubscriptionFailsafeManager.init(context)
+      assertTrue(
+        "Online init must re-sign timestamps instead of invalidating HMAC",
+        com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context)
+      )
+
+      com.example.billing.SubscriptionFailsafeManager.checkPeriodicStatus(
+        context = context,
+        coroutineScope = scope,
+        isOnline = true,
+        isPremiumCurrent = true,
+        onUnlock = {},
+        onPause = {}
+      )
+      assertTrue(
+        "Online periodic check must re-sign timestamps instead of invalidating HMAC",
+        com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context)
+      )
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      prefs.edit().clear().commit()
+    }
+  }
+
+  @Test
+  fun `background expiration persists Subscription Ended popup across restart`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    try {
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+        context = context,
+        expirationTimeMs = System.currentTimeMillis() - 60_000L,
+        willRenew = false
+      )
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+
+      com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(context)
+      assertEquals(
+        com.example.billing.SubscriptionFailsafeManager.PopupType.ENDED,
+        com.example.billing.SubscriptionFailsafeManager.popupState.value?.popupType
+      )
+      assertTrue(prefs.getBoolean("pending_subscription_ended_popup", false))
+
+      com.example.billing.SubscriptionFailsafeManager.init(context)
+      assertEquals(
+        com.example.billing.SubscriptionFailsafeManager.PopupType.ENDED,
+        com.example.billing.SubscriptionFailsafeManager.popupState.value?.popupType
+      )
+
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      assertNull(com.example.billing.SubscriptionFailsafeManager.popupState.value)
+      assertFalse(prefs.getBoolean("pending_subscription_ended_popup", false))
+    } finally {
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      prefs.edit().clear().commit()
+    }
+  }
+
+  @Test
+  fun `grid square poles and country flags across locales behave validly`() {
+    val edgeGrid = com.example.util.LocationHelper.getGridSquare(90.0, 180.0)
+    assertTrue("Expected valid grid square at +90/+180, got $edgeGrid", com.example.util.LocationHelper.isValidGridSquare(edgeGrid))
+
+    val originalLocale = java.util.Locale.getDefault()
+    try {
+      java.util.Locale.setDefault(java.util.Locale.forLanguageTag("he-IL"))
+      assertEquals("🇮🇱", com.example.ui.screens.getFlagEmojiForCountry("Israel"))
+      assertEquals("🇮🇨", com.example.ui.screens.getFlagEmojiForCountry("Canary Is."))
+    } finally {
+      java.util.Locale.setDefault(originalLocale)
+    }
+  }
 }

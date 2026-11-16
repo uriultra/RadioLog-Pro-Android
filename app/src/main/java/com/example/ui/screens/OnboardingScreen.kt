@@ -72,9 +72,11 @@ fun OnboardingScreen(
         if (permissions.getOrDefault(Manifest.permission.ACCESS_FINE_LOCATION, false) ||
             permissions.getOrDefault(Manifest.permission.ACCESS_COARSE_LOCATION, false)) {
             scope.launch {
-                val location = LocationHelper.getCurrentLocation(context)
+                val location = LocationHelper.requestCurrentLocation(context)
                 if (location != null) {
                     gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                } else {
+                    android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -247,9 +249,11 @@ fun OnboardingScreen(
                             val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             if (hasFine || hasCoarse) {
                                 scope.launch {
-                                    val location = LocationHelper.getCurrentLocation(context)
+                                    val location = LocationHelper.requestCurrentLocation(context)
                                     if (location != null) {
                                         gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                    } else {
+                                        android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             } else {
@@ -400,7 +404,7 @@ fun OnboardingScreen(
                             onClick = { 
                                 viewModel.acceptPrivacyPolicy()
                                 PolicyUpdateChecker.recordDefaultBaseline(context)
-                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                     try {
                                         PolicyUpdateChecker.recordCurrentBaseline(context)
                                     } catch (_: Exception) {}

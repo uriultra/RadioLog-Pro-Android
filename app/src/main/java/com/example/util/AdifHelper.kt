@@ -85,8 +85,7 @@ object AdifHelper {
 
     private fun formatTag(tag: String, value: String): String {
         if (value.isBlank()) return ""
-        val bytes = value.toByteArray(Charsets.UTF_8)
-        return "<${tag.uppercase(Locale.US)}:${bytes.size}>$value "
+        return "<${tag.uppercase(Locale.US)}:${value.length}>$value "
     }
 
     data class ParsedAdifQso(
@@ -153,12 +152,23 @@ object AdifHelper {
 
     fun formatFrequencyForAdif(freqStr: String, band: String = ""): String {
         val d = freqStr.toDoubleOrNull() ?: return freqStr
-        val mhz = if (d >= 3000.0 || (d >= 100.0 && !band.equals("2200m", true) && !band.equals("630m", true))) {
-            d / 1000.0
-        } else if (d >= 1.0 && (band.equals("2200m", true) || band.equals("630m", true))) {
-            d / 1000.0
-        } else {
-            d
+        val bandTrim = band.trim()
+        val asMhzBand = com.example.ui.screens.getBandFromFreq((d * 1000.0).toString())
+        val asKhzBand = com.example.ui.screens.getBandFromFreq(d.toString())
+        val mhz = when {
+            bandTrim.isNotEmpty() -> when {
+                asKhzBand.equals(bandTrim, ignoreCase = true) -> d / 1000.0
+                asMhzBand.equals(bandTrim, ignoreCase = true) -> d
+                d >= 3000.0 || (d >= 100.0 && !bandTrim.equals("2200m", true) && !bandTrim.equals("630m", true)) -> d / 1000.0
+                d >= 1.0 && (bandTrim.equals("2200m", true) || bandTrim.equals("630m", true)) -> d / 1000.0
+                else -> d
+            }
+            else -> when {
+                asKhzBand.isNotEmpty() && asMhzBand.isEmpty() -> d / 1000.0
+                asMhzBand.isNotEmpty() && asKhzBand.isEmpty() -> d
+                d >= 3000.0 || d >= 100.0 -> d / 1000.0
+                else -> d
+            }
         }
         return if (Math.abs(mhz - Math.round(mhz)) < 0.000001) {
             String.format(Locale.US, "%.1f", mhz)
@@ -205,11 +215,25 @@ object AdifHelper {
 
     fun formatFrequency(freqStr: String, band: String): String {
         val d = freqStr.toDoubleOrNull() ?: return freqStr
-        var khz = d
-        if (d < 3000.0 && !band.equals("2200m", true) && !band.equals("630m", true)) {
-            khz = d * 1000.0
-        } else if (d < 1.0 && (band.equals("2200m", true) || band.equals("630m", true))) {
-            khz = d * 1000.0
+        val bandTrim = band.trim()
+        val khzCandidate = d * 1000.0
+        val asMhzBand = com.example.ui.screens.getBandFromFreq(khzCandidate.toString())
+        val asKhzBand = com.example.ui.screens.getBandFromFreq(d.toString())
+
+        val khz = when {
+            bandTrim.isNotEmpty() -> when {
+                asMhzBand.equals(bandTrim, ignoreCase = true) -> khzCandidate
+                asKhzBand.equals(bandTrim, ignoreCase = true) -> d
+                d < 3000.0 && !bandTrim.equals("2200m", true) && !bandTrim.equals("630m", true) -> khzCandidate
+                d < 1.0 && (bandTrim.equals("2200m", true) || bandTrim.equals("630m", true)) -> khzCandidate
+                else -> d
+            }
+            else -> when {
+                asMhzBand.isNotEmpty() && asKhzBand.isEmpty() -> khzCandidate
+                asKhzBand.isNotEmpty() && asMhzBand.isEmpty() -> d
+                d < 3000.0 -> khzCandidate
+                else -> d
+            }
         }
         return if (Math.abs(khz - Math.round(khz)) < 0.001) {
             Math.round(khz).toString()

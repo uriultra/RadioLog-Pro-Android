@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    lifecycleOwner.lifecycleScope.launch {
                         try {
                             val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
                             val currentIsPremium = viewModel.appSettings.value?.isPremium
@@ -514,7 +514,7 @@ class MainActivity : ComponentActivity() {
                     com.example.network.PolicyUpdateChecker.markSetupCompleted(context)
                     showPolicyUpdate = false
                     policyUpdateResult = null
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    lifecycleScope.launch(Dispatchers.IO) {
                       try {
                         com.example.network.PolicyUpdateChecker.recordCurrentBaseline(context)
                       } catch (_: Exception) {}
@@ -574,7 +574,7 @@ class MainActivity : ComponentActivity() {
                     )
                   },
                   onSimulateUpdate = {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    lifecycleScope.launch {
                       val res = AppUpdateChecker.checkForUpdate(context)
                       if (res.isUpdateAvailable) {
                         appUpdateResult = res

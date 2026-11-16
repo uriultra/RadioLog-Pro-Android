@@ -165,8 +165,16 @@ fun QsoEditForm(
     val isValidCallsignState = remember(currentQso.callsign) {
         isValidCallsign(currentQso.callsign)
     }
+    val isBandValid = currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isNotBlank()
+    val isDateRangeValid = currentQso.endDate >= currentQso.startDate
 
-    val isValid = isValidCallsignState && currentQso.frequency.isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare))
+    val isValid = isValidCallsignState && isBandValid && isModeValid &&
+        isValidRstSent && isValidRstRecv &&
+        isValidZone(currentQso.dxcc, 999) &&
+        isValidZone(currentQso.ituZone, 90) &&
+        isValidZone(currentQso.cqZone, 40) &&
+        (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare)) &&
+        isDateRangeValid
     
     val rstOptions = remember(currentQso.mode) {
         com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
@@ -482,6 +490,14 @@ fun QsoEditForm(
                     ) {
                         Text(timeFormat.format(Date(currentQso.endDate)))
                     }
+                }
+                if (!isDateRangeValid) {
+                    Text(
+                        text = "End date/time cannot be before start date/time",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                 }
                 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -863,7 +879,13 @@ fun QsoEditScreen(qsoId: Int,
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
 
-    val isValid = isValidCallsign(currentQso.callsign) && currentQso.frequency.isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare))
+    LaunchedEffect(qsoId) {
+        if (qsoId != 0 && currentQso.id != qsoId) {
+            viewModel.loadQsoByIdIfNeeded(qsoId)
+        }
+    }
+
+    val isValid = isValidCallsign(currentQso.callsign) && currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isNotBlank() && (currentQso.gridSquare.isBlank() || com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare)) && currentQso.endDate >= currentQso.startDate
 
     androidx.activity.compose.BackHandler {
         viewModel.resetCurrentQso()

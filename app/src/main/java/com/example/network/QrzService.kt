@@ -3,7 +3,10 @@ package com.example.network
 import android.util.Log
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
@@ -26,8 +29,11 @@ class QrzService {
         .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         .build()
+    private val authMutex = Mutex()
+    @Volatile
     private var sessionKey: String? = null
 
+    @Volatile
     private var currentUsername: String? = null
 
     suspend fun checkQrzConnection(username: String, password: String): Boolean = withContext(Dispatchers.IO) {
@@ -75,17 +81,21 @@ class QrzService {
 
     suspend fun lookupCallsign(callsign: String, username: String, password: String): QrzResponse? = withContext(Dispatchers.IO) {
         try {
-            if (sessionKey == null || currentUsername != username) {
-                currentUsername = username
-                sessionKey = authenticate(username, password)
-                if (sessionKey == null) return@withContext null
-            }
+            var activeKey = authMutex.withLock {
+                if (sessionKey == null || currentUsername != username) {
+                    currentUsername = username
+                    sessionKey = authenticate(username, password)
+                }
+                sessionKey
+            } ?: return@withContext null
 
-            var response = fetchCallsignData(callsign, sessionKey!!)
-            if (response == null || response.contains("<error>Session Timeout</error>") || response.contains("<error>Invalid session key</error>")) {
-                sessionKey = authenticate(username, password)
-                if (sessionKey == null) return@withContext null
-                response = fetchCallsignData(callsign, sessionKey!!)
+            var response = fetchCallsignData(callsign, activeKey)
+            if (response == null || response.contains("<error>Session Timeout</error>", ignoreCase = true) || response.contains("<error>Invalid session key</error>", ignoreCase = true)) {
+                activeKey = authMutex.withLock {
+                    sessionKey = authenticate(username, password)
+                    sessionKey
+                } ?: return@withContext null
+                response = fetchCallsignData(callsign, activeKey)
             }
 
             response?.let { parseQrzResponse(it) }
@@ -101,7 +111,12 @@ class QrzService {
             return null
         }
 
-        val url = "https://xmldata.qrz.com/xml/current/?username=$username&password=$password"
+        val url = "https://xmldata.qrz.com/xml/current/".toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("username", username)
+            ?.addQueryParameter("password", password)
+            ?.build()
+            ?: return null
         val request = Request.Builder().url(url).build()
         try {
             client.newCall(request).execute().use { response ->
@@ -115,7 +130,12 @@ class QrzService {
     }
 
     private fun fetchCallsignData(callsign: String, sessionKey: String): String? {
-        val url = "https://xmldata.qrz.com/xml/current/?s=$sessionKey&callsign=$callsign"
+        val url = "https://xmldata.qrz.com/xml/current/".toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("s", sessionKey)
+            ?.addQueryParameter("callsign", callsign)
+            ?.build()
+            ?: return null
         val request = Request.Builder().url(url).build()
         try {
             client.newCall(request).execute().use { response ->

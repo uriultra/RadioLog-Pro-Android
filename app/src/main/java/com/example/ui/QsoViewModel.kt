@@ -83,6 +83,7 @@ class QsoViewModel(
     fun stopAutoUpdate() { autoUpdateTime = false }
 
     val currentQso: StateFlow<Qso> = _currentQso
+    private var hasUserEditedNewQsoFields = false
 
     private val _isLookupLoading = MutableStateFlow(false)
     val isLookupLoading: StateFlow<Boolean> = _isLookupLoading
@@ -107,7 +108,7 @@ class QsoViewModel(
             repository.appSettings.collect { settings ->
                 if (settings == null) {
                     repository.insertSettingsIgnore(AppSettings())
-                } else if (_currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty()) {
+                } else if (!hasUserEditedNewQsoFields && _currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty() && _currentQso.value.band.isEmpty()) {
                     val currentMode = sessionMode ?: settings.defaultMode
                     val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
                         com.example.util.ModeType.DB -> "00"
@@ -133,10 +134,23 @@ class QsoViewModel(
 
     fun setCurrentQso(qso: Qso) {
         autoUpdateTime = false
+        hasUserEditedNewQsoFields = false
         isCallsignChangedByUser = false
         isNameManuallyEntered = qso.operatorName.isNotBlank()
         isGridManuallyEntered = qso.gridSquare.isNotBlank()
         _currentQso.value = qso
+    }
+
+    suspend fun loadQsoByIdIfNeeded(qsoId: Int) {
+        if (qsoId == 0 || _currentQso.value.id == qsoId) return
+        val profileId = appSettings.value?.currentLogProfileId
+            ?: repository.getSettingsSync()?.currentLogProfileId
+            ?: return
+        if (profileId == -1) return
+        val match = repository.getQsosForProfileSync(profileId).firstOrNull { it.id == qsoId }
+        if (match != null) {
+            setCurrentQso(match)
+        }
     }
 
     fun setOperatorNameManually(name: String) {
@@ -183,6 +197,9 @@ class QsoViewModel(
         gridSquare: String? = null
     ) {
         val newModeToSet = mode
+        if (_currentQso.value.id == 0 && (mode != null || rstSent != null || rstReceived != null || band != null || frequency != null)) {
+            hasUserEditedNewQsoFields = true
+        }
         
         _currentQso.update { current ->
             var finalMode = newModeToSet ?: current.mode
@@ -193,7 +210,27 @@ class QsoViewModel(
             }
             
             if (band != null && band != current.band && newModeToSet == null) {
-                finalMode = sharedPreferences.getString("mode_for_band_$band", "USB") ?: "USB"
+                finalMode = if (band.isNotBlank()) {
+                    sharedPreferences.getString("mode_for_band_$band", current.mode.ifBlank { "USB" }) ?: "USB"
+                } else {
+                    current.mode.ifBlank { "USB" }
+                }
+            }
+
+            val resolvedRstSent = if (rstSent != null) {
+                rstSent
+            } else if (finalMode != current.mode) {
+                com.example.util.ModeUtils.convertRstForMode(current.rstSent, finalMode, current.mode)
+            } else {
+                current.rstSent
+            }
+
+            val resolvedRstRecv = if (rstReceived != null) {
+                rstReceived
+            } else if (finalMode != current.mode) {
+                com.example.util.ModeUtils.convertRstForMode(current.rstReceived, finalMode, current.mode)
+            } else {
+                current.rstReceived
             }
 
             if (callsign != null && callsign != current.callsign) {
@@ -207,8 +244,8 @@ class QsoViewModel(
                 band = finalBand,
                 mode = finalMode,
                 frequency = frequency ?: current.frequency,
-                rstSent = rstSent ?: current.rstSent,
-                rstReceived = rstReceived ?: current.rstReceived,
+                rstSent = resolvedRstSent,
+                rstReceived = resolvedRstRecv,
                 dxcc = dxcc ?: current.dxcc,
                 country = country ?: current.country,
                 operatorName = operatorName ?: current.operatorName,
@@ -346,14 +383,18 @@ class QsoViewModel(
         val grid = currentLogProfile.value?.gridSquare ?: ""
         val qsoToSave = _currentQso.value.copy(
             logProfileId = profileId,
-            myGridSquare = grid
+            myGridSquare = if (_currentQso.value.id == 0) grid else _currentQso.value.myGridSquare.ifBlank { grid }
         )
         
         viewModelScope.launch {
             if (qsoToSave.id == 0) {
                 var finalQso = qsoToSave
-                if (finalQso.country.isBlank() && appSettings.value?.qrzUsername?.isNotBlank() == true) {
-                    val response = repository.lookupCallsign(finalQso.callsign, appSettings.value!!.qrzUsername, appSettings.value!!.qrzPassword)
+                val currentSettings = appSettings.value
+                val qrzConnected = currentSettings?.qrzUsername?.isNotBlank() == true &&
+                    currentSettings.qrzPassword.isNotBlank() &&
+                    com.example.util.NetworkMonitor.isOnline.value
+                if ((finalQso.country.isBlank() || finalQso.dxcc.isBlank()) && qrzConnected) {
+                    val response = repository.lookupCallsign(finalQso.callsign, currentSettings!!.qrzUsername, currentSettings.qrzPassword)
                     if (response != null) {
                         finalQso = finalQso.copy(
                             operatorName = finalQso.operatorName.ifBlank { response.name ?: "" },
@@ -365,11 +406,22 @@ class QsoViewModel(
                         )
                     }
                 }
+                if (finalQso.country.isBlank() || finalQso.dxcc.isBlank()) {
+                    val prefixData = com.example.network.getPrefixData(finalQso.callsign)
+                    if (prefixData.isNotEmpty()) {
+                        finalQso = finalQso.copy(
+                            country = finalQso.country.ifBlank { prefixData["country"] ?: "" },
+                            dxcc = finalQso.dxcc.ifBlank { prefixData["dxcc"] ?: "" },
+                            ituZone = finalQso.ituZone.ifBlank { prefixData["itu"] ?: "" },
+                            cqZone = finalQso.cqZone.ifBlank { prefixData["cq"] ?: "" }
+                        )
+                    }
+                }
                 repository.insert(finalQso)
                 
                 val settings = appSettings.value
                 val profile = currentLogProfile.value
-                val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+                val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
                 if (settings?.qrzLogSyncEnabled == true && syncKey.isNotBlank() && profile != null) {
                     val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                         com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
@@ -551,7 +603,6 @@ class QsoViewModel(
                         val cur = repository.getOrCreateSettingsSync()
                         repository.insertSettings(cur.copy(
                             currentLogProfileId = profileId.toInt(),
-                            qrzApiKey = apiKey.trim(),
                             qrzLogSyncEnabled = true
                         ))
                     } else {
@@ -586,6 +637,7 @@ class QsoViewModel(
 
     fun resetCurrentQso() {
         autoUpdateTime = true
+        hasUserEditedNewQsoFields = false
         isCallsignChangedByUser = false
         isNameManuallyEntered = false
         isGridManuallyEntered = false
@@ -626,25 +678,25 @@ class QsoViewModel(
             var finalGrid = gridSquare
             val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
             
+            val cleanCall = callsign.trim().uppercase()
             val user = qrzUser ?: settings.qrzUsername
             val pass = qrzPass ?: settings.qrzPassword
-            val apiKey = qrzApiKey ?: settings.qrzApiKey
+            val apiKey = qrzApiKey ?: ""
             
-            if (user.isNotBlank() && pass.isNotBlank()) {
-                val response = repository.lookupCallsign(callsign.trim(), user, pass)
+            if (user.isNotBlank() && pass.isNotBlank() && com.example.util.NetworkMonitor.isOnline.value) {
+                val response = repository.lookupCallsign(cleanCall, user, pass)
                 if (response != null) {
                     if (finalName.isBlank() && !response.name.isNullOrBlank()) finalName = response.name
                     if (finalGrid.isBlank() && !response.grid.isNullOrBlank()) finalGrid = com.example.util.LocationHelper.formatGridSquare(response.grid)
                 }
             }
-            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = callsign, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey)).toInt()
+            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey.trim())).toInt()
             val currentSettings = repository.getOrCreateSettingsSync()
             
             val updatedSettings = currentSettings.copy(
                 currentLogProfileId = id,
                 qrzUsername = qrzUser ?: currentSettings.qrzUsername,
                 qrzPassword = qrzPass ?: currentSettings.qrzPassword,
-                qrzApiKey = apiKey,
                 qrzLogSyncEnabled = if (apiKey.isNotBlank()) true else currentSettings.qrzLogSyncEnabled
             )
             repository.insertSettings(updatedSettings)
@@ -749,7 +801,7 @@ class QsoViewModel(
             
             val settings = appSettings.value
             val profile = currentLogProfile.value
-            val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+            val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
             if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
                 val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                     com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
@@ -802,7 +854,7 @@ class QsoViewModel(
             
             val settings = appSettings.value
             val profile = currentLogProfile.value
-            val syncKey = if (profile != null && profile.qrzApiKey.isNotBlank()) profile.qrzApiKey else (settings?.qrzApiKey ?: "")
+            val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
             if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
                 val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                     com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)

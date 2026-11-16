@@ -42,12 +42,26 @@ fun PremiumUpgradeDialog(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    var isInitialCheckRunning by remember { mutableStateOf(true) }
     val billingManager = remember {
-        BillingManager(context, coroutineScope, onPurchaseSuccess = onUpgradeSuccess)
+        BillingManager(
+            context = context,
+            coroutineScope = coroutineScope,
+            onPurchaseSuccess = {
+                if (!isInitialCheckRunning) {
+                    onUpgradeSuccess()
+                }
+            },
+            autoQueryPurchasesOnInit = false
+        )
     }
 
     LaunchedEffect(Unit) {
-        val hasSub = billingManager.checkPurchasesAsync()
+        val hasSub = try {
+            billingManager.checkPurchasesAsync()
+        } finally {
+            isInitialCheckRunning = false
+        }
         if (hasSub == true) {
             PremiumToastHelper.showPreviousPurchasesFound(context)
             onUpgradeSuccess()
@@ -560,6 +574,18 @@ object PremiumToastHelper {
             android.widget.Toast.makeText(
                 context,
                 "Previous purchases were found, all premium features are unlocked",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun showWelcomePremium(context: android.content.Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastToastTime > 4000) {
+            lastToastTime = now
+            android.widget.Toast.makeText(
+                context,
+                "Welcome to RadioLog Pro Premium! All features unlocked.",
                 android.widget.Toast.LENGTH_LONG
             ).show()
         }
