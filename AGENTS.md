@@ -5,7 +5,7 @@ It must NEVER contain any subscription, billing, RevenueCat, paywall, free-trial
 
 ## Version & Git Rules
 
-When you make functional changes to the application (i.e. modifying Kotlin, XML, or other source code files), always remember to increment the `versionCode` in `app/build.gradle.kts` by 1. This allows the user to publish testing tracks seamlessly.
+When you make functional changes to the application (i.e. modifying Kotlin, XML, or other source code files), always remember to increment the `versionCode` in `app/build.gradle.kts` by 1 (within the Free Version's `1000000+` block, e.g. `1000273`, `1000274`, ...). Keeping Free Version `versionCode` in this separate `1000xxx` range prevents collisions with the `main` app (`272+`) when uploading to a separate closed testing track under the same `applicationId` (`com.aistudio.qrolog.xbk1mz`) in Google Play Console.
 
 IMPORTANT: Do NOT update the visible version of the app (`versionName`, e.g. "1.0.0") until the user explicitly states that it has been published. Keep `versionName` as instructed by the user, and only increment `versionCode`.
 
