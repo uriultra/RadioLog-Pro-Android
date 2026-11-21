@@ -349,4 +349,163 @@ class SecurityAuditRegressionTest {
             // Expected
         }
     }
+
+    @Test
+    fun `end-to-end ADIF export CSV export and ADIF import with offline prefix enrichment work for premium users`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempAdif = java.io.File.createTempFile("radiolog_export_test_", ".adi", context.cacheDir)
+        val tempCsv = java.io.File.createTempFile("radiolog_export_test_", ".csv", context.cacheDir)
+        try {
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            val p1 = repo.insertLogProfile(LogProfile(logName = "Primary Log", callsign = "4X5DX", gridSquare = "KM72jc")).toInt()
+            repo.insertSettings(
+                AppSettings(
+                    currentLogProfileId = p1,
+                    hasAcceptedPrivacyPolicy = true,
+                    isPremium = true
+                )
+            )
+            repo.insert(
+                Qso(
+                    logProfileId = p1,
+                    callsign = "W1AW",
+                    band = "20m",
+                    mode = "CW",
+                    frequency = "14025",
+                    rstSent = "599",
+                    rstReceived = "599",
+                    operatorName = "Hiram",
+                    comment = "Test QSO",
+                    myGridSquare = "KM72jc",
+                    startDate = 1700000000000L,
+                    endDate = 1700000060000L
+                )
+            )
+
+            val prefs = context.getSharedPreferences("adif_e2e_test_prefs", Context.MODE_PRIVATE)
+            val vm = QsoViewModel(repo, prefs, wasSetupCompleted = true)
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(50) }
+
+            // 1. Export ADIF & CSV for premium user
+            vm.exportAdif(context, p1, android.net.Uri.fromFile(tempAdif))
+            vm.exportCsv(context, p1, android.net.Uri.fromFile(tempCsv))
+            repeat(4) { ShadowLooper.idleMainLooper(); delay(50) }
+
+            val exportedAdif = tempAdif.readText()
+            assertTrue("Exported ADIF must contain W1AW", exportedAdif.contains("<CALL:4>W1AW"))
+            assertTrue("Exported ADIF must contain frequency in MHz", exportedAdif.contains("<FREQ:6>14.025"))
+
+            val exportedCsv = tempCsv.readText()
+            assertTrue("Exported CSV must contain header", exportedCsv.startsWith("CALL,BAND,MODE,"))
+            assertTrue("Exported CSV must contain W1AW row", exportedCsv.contains("W1AW,20m,CW,"))
+
+            // 2. Import exported ADIF as a new profile (with no QRZ credentials -> offline ARRL prefix enrichment must still populate Country/DXCC!)
+            vm.importAdifAsNewProfile(context, android.net.Uri.fromFile(tempAdif), profileName = "Imported Log", apiKey = "PRO-API-KEY")
+            repeat(6) { ShadowLooper.idleMainLooper(); delay(50) }
+
+            val profiles = repo.getAllLogProfilesSync()
+            assertEquals(2, profiles.size)
+            val importedProfile = profiles.first { it.logName == "Imported Log" }
+            assertEquals("PRO-API-KEY", importedProfile.qrzApiKey)
+            assertEquals("", db.logProfileDao().getLogProfileSync(importedProfile.id)!!.qrzApiKey)
+
+            val importedQsos = repo.getQsosForProfileSync(importedProfile.id)
+            assertEquals(1, importedQsos.size)
+            assertEquals("W1AW", importedQsos[0].callsign)
+            assertEquals("United States", importedQsos[0].country)
+            assertEquals("291", importedQsos[0].dxcc)
+        } finally {
+            tempAdif.delete()
+            tempCsv.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `end-to-end payment entitlement verification accepts verified active sub and rejects tampered or spoofed states`() {
+        val now = java.util.Date()
+        val futureExp = java.util.Date(now.time + 30L * 24 * 60 * 60 * 1000L)
+        val pastExp = java.util.Date(now.time - 60_000L)
+        val validJson = org.json.JSONObject().put(
+            "subscriber",
+            org.json.JSONObject().put("subscriptions", org.json.JSONObject())
+        )
+
+        fun buildCustomerInfo(
+            isActive: Boolean,
+            willRenew: Boolean,
+            expirationDate: java.util.Date?,
+            verification: com.revenuecat.purchases.VerificationResult
+        ): com.revenuecat.purchases.CustomerInfo {
+            val entitlement = com.revenuecat.purchases.EntitlementInfo(
+                identifier = com.example.billing.BillingManager.ENTITLEMENT_ID,
+                isActive = isActive,
+                willRenew = willRenew,
+                periodType = com.revenuecat.purchases.PeriodType.NORMAL,
+                latestPurchaseDate = now,
+                originalPurchaseDate = now,
+                expirationDate = expirationDate,
+                store = com.revenuecat.purchases.Store.PLAY_STORE,
+                productIdentifier = com.example.billing.BillingManager.PRODUCT_ID,
+                productPlanIdentifier = com.example.billing.BillingManager.PLAN_MONTHLY,
+                isSandbox = false,
+                unsubscribeDetectedAt = if (willRenew) null else now,
+                billingIssueDetectedAt = null,
+                ownershipType = com.revenuecat.purchases.OwnershipType.PURCHASED,
+                jsonObject = org.json.JSONObject(),
+                verification = verification
+            )
+            return com.revenuecat.purchases.CustomerInfo(
+                entitlements = com.revenuecat.purchases.EntitlementInfos(
+                    all = mapOf(com.example.billing.BillingManager.ENTITLEMENT_ID to entitlement),
+                    verification = verification
+                ),
+                allExpirationDatesByProduct = expirationDate?.let { mapOf(com.example.billing.BillingManager.PRODUCT_ID to it) } ?: emptyMap(),
+                allPurchaseDatesByProduct = mapOf(com.example.billing.BillingManager.PRODUCT_ID to now),
+                requestDate = now,
+                schemaVersion = 3,
+                firstSeen = now,
+                originalAppUserId = "test_user",
+                managementURL = null,
+                originalPurchaseDate = now,
+                jsonObject = validJson
+            )
+        }
+
+        val activePlayStatus = com.example.billing.PlayStoreSubscriptionStatus(
+            hasActivePurchase = true,
+            isAutoRenewing = true,
+            purchaseTimeMs = now.time,
+            purchaseToken = "tok_valid"
+        )
+
+        // 1. Legitimate active verified RevenueCat entitlement -> GRANTED online
+        NetworkMonitor.setOnlineForTesting(true)
+        val verifiedActive = buildCustomerInfo(true, true, futureExp, com.revenuecat.purchases.VerificationResult.VERIFIED)
+        assertTrue(
+            SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(context, verifiedActive, isOnline = true, playStoreStatus = activePlayStatus)
+        )
+
+        // Mark active online, then go offline within 7-day window -> GRANTED offline
+        SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+        NetworkMonitor.setOnlineForTesting(false)
+        assertTrue(
+            SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(context, verifiedActive, isOnline = false, playStoreStatus = activePlayStatus)
+        )
+
+        // 2. Spoofed Play Billing status when RevenueCat says inactive -> REJECTED (H-2)
+        NetworkMonitor.setOnlineForTesting(true)
+        val inactiveServer = buildCustomerInfo(false, false, pastExp, com.revenuecat.purchases.VerificationResult.VERIFIED)
+        assertFalse(
+            SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(context, inactiveServer, isOnline = true, playStoreStatus = activePlayStatus)
+        )
+
+        // 3. RevenueCat signature verification FAILED (MITM/proxy tampering) -> REJECTED (H-2)
+        val failedSig = buildCustomerInfo(true, true, futureExp, com.revenuecat.purchases.VerificationResult.FAILED)
+        assertFalse(
+            SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(context, failedSig, isOnline = true, playStoreStatus = activePlayStatus)
+        )
+    }
 }

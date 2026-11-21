@@ -472,8 +472,9 @@ class QsoViewModel(
     }
 
     fun exportCsv(context: Context, profileId: Int, uri: Uri) {
-        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) return@launch
             val qsos = repository.getQsosForProfileSync(profileId)
             val profile = repository.getLogProfileSync(profileId)
             val stationCallsign = profile?.callsign ?: ""
@@ -489,8 +490,9 @@ class QsoViewModel(
     }
 
     fun exportAdif(context: Context, profileId: Int, uri: Uri) {
-        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) return@launch
             val qsos = repository.getQsosForProfileSync(profileId)
             val profile = repository.getLogProfileSync(profileId)
             val stationCallsign = profile?.callsign ?: ""
@@ -506,20 +508,22 @@ class QsoViewModel(
     }
 
     fun importAdif(context: Context, profileId: Int, uri: Uri) {
-        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    if (!settings.isPremium) return@withContext
                     context.contentResolver.openInputStream(uri)?.use { inputStream ->
                         val content = AdifHelper.readBoundedText(inputStream)
                         var qsos = AdifHelper.parseAdif(content, profileId)
-                        val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
                         val allowQrzLookup = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+                        val qrzUser = if (allowQrzLookup) settings.qrzUsername else ""
+                        val qrzPass = if (allowQrzLookup) settings.qrzPassword else ""
                         
                         qsos = qsos.map { qso ->
-                            if (allowQrzLookup && (qso.country.isBlank() || qso.operatorName.isBlank())) {
-                                val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
+                            if (qso.country.isBlank() || qso.dxcc.isBlank() || (allowQrzLookup && qso.operatorName.isBlank())) {
+                                val response = repository.lookupCallsign(qso.callsign, qrzUser, qrzPass)
                                 if (response != null) {
                                     qso.copy(
                                         operatorName = qso.operatorName.ifBlank { response.name ?: "" },
@@ -599,13 +603,15 @@ class QsoViewModel(
                     )
 
                     val allowQrzLookup = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+                    val qrzUser = if (allowQrzLookup) settings.qrzUsername else ""
+                    val qrzPass = if (allowQrzLookup) settings.qrzPassword else ""
                     val qsos = qsosToImport.map { rawQso ->
                         val baseQso = rawQso.copy(
                             logProfileId = profileId.toInt(),
                             myGridSquare = finalGridSquare.ifBlank { rawQso.myGridSquare }
                         )
-                        if (allowQrzLookup && (baseQso.country.isBlank() || baseQso.operatorName.isBlank())) {
-                            val response = repository.lookupCallsign(baseQso.callsign, settings.qrzUsername, settings.qrzPassword)
+                        if (baseQso.country.isBlank() || baseQso.dxcc.isBlank() || (allowQrzLookup && baseQso.operatorName.isBlank())) {
+                            val response = repository.lookupCallsign(baseQso.callsign, qrzUser, qrzPass)
                             if (response != null) {
                                 baseQso.copy(
                                     operatorName = baseQso.operatorName.ifBlank { response.name ?: "" },
@@ -645,8 +651,9 @@ class QsoViewModel(
     }
 
     fun importAdifAsNewProfile(context: Context, uri: Uri, profileName: String? = null, apiKey: String = "") {
-        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) return@launch
             val fileName = profileName ?: getFileName(context, uri).take(20)
             val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
