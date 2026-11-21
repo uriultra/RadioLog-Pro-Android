@@ -446,7 +446,7 @@ class MainActivity : ComponentActivity() {
                 },
                 text = { 
                     androidx.compose.material3.Text(
-                        "There is no internet connection and some features will be unavailable.",
+                        "No internet connection, some features may be unavailable.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     ) 
