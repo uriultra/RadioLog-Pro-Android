@@ -1,20 +1,58 @@
 package com.example.data
 
-import com.example.data.AppSettings
-import com.example.data.AppSettingsDao
-import com.example.data.LogProfile
-import com.example.data.LogProfileDao
-import com.example.network.QrzService
+import android.content.Context
 import com.example.network.QrzResponse
+import com.example.network.QrzService
+import com.example.security.SecureCredentialsStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 
 class QsoRepository(
     private val qsoDao: QsoDao,
     private val logProfileDao: LogProfileDao,
     private val appSettingsDao: AppSettingsDao,
-    private val qrzService: QrzService = QrzService()
+    private val qrzService: QrzService = QrzService(),
+    private val context: Context? = null
 ) {
+    init {
+        context?.let { SecureCredentialsStore.init(it) }
+    }
+
+    private fun hydrateSettings(raw: AppSettings?): AppSettings? {
+        raw ?: return null
+        val storedPassword = SecureCredentialsStore.getQrzPassword(context)
+        val effectivePassword = storedPassword.ifEmpty { raw.qrzPassword }
+        return raw.copy(qrzPassword = effectivePassword, qrzApiKey = "")
+    }
+
+    private fun hydrateProfile(raw: LogProfile): LogProfile {
+        val storedKey = SecureCredentialsStore.getProfileApiKey(raw.id, context)
+        val effectiveKey = storedKey.ifEmpty { raw.qrzApiKey }
+        return raw.copy(qrzApiKey = effectiveKey)
+    }
+
+    /**
+     * One-time seamless migration moving any legacy plaintext QRZ password or per-profile
+     * API keys out of Room SQLite into Android KeyStore AES-256-GCM encrypted storage.
+     */
+    suspend fun migrateLegacyPlaintextCredentialsIfNeeded() {
+        val rawSettings = appSettingsDao.getSettingsSync()
+        if (rawSettings != null && (rawSettings.qrzPassword.isNotBlank() || rawSettings.qrzApiKey.isNotBlank())) {
+            if (rawSettings.qrzPassword.isNotBlank()) {
+                SecureCredentialsStore.setQrzPassword(rawSettings.qrzPassword, context)
+            }
+            appSettingsDao.insertSettings(rawSettings.copy(qrzPassword = "", qrzApiKey = ""))
+        }
+
+        val rawProfiles = logProfileDao.getAllLogProfilesSync()
+        for (profile in rawProfiles) {
+            if (profile.qrzApiKey.isNotBlank()) {
+                SecureCredentialsStore.setProfileApiKey(profile.id, profile.qrzApiKey, context)
+                logProfileDao.updateLogProfile(profile.copy(qrzApiKey = ""))
+            }
+        }
+    }
+
     fun getQsosForProfile(logProfileId: Int): Flow<List<Qso>> = qsoDao.getQsosForProfile(logProfileId)
 
     suspend fun getQsosForProfileSync(logProfileId: Int): List<Qso> = qsoDao.getQsosForProfileSync(logProfileId)
@@ -31,29 +69,73 @@ class QsoRepository(
         qsoDao.updateQso(qso)
     }
 
-    suspend fun deleteLogProfile(logProfile: LogProfile) = logProfileDao.deleteLogProfile(logProfile)
+    suspend fun deleteLogProfile(logProfile: LogProfile) {
+        SecureCredentialsStore.removeProfileApiKey(logProfile.id, context)
+        logProfileDao.deleteLogProfile(logProfile)
+    }
 
     suspend fun delete(qso: Qso) {
         qsoDao.deleteQso(qso)
     }
-    
-    val allLogProfiles: Flow<List<LogProfile>> = logProfileDao.getAllLogProfiles()
-    suspend fun getAllLogProfilesSync(): List<LogProfile> = logProfileDao.getAllLogProfilesSync()
-    fun getLogProfile(id: Int): Flow<LogProfile?> = logProfileDao.getLogProfile(id)
-    suspend fun getLogProfileSync(id: Int): LogProfile? = logProfileDao.getLogProfileSync(id)
-    suspend fun insertLogProfile(logProfile: LogProfile): Long = logProfileDao.insertLogProfile(logProfile)
-    suspend fun updateLogProfile(logProfile: LogProfile) = logProfileDao.updateLogProfile(logProfile)
 
-    val appSettings: Flow<AppSettings?> = appSettingsDao.getSettings()
-    suspend fun getSettingsSync(): AppSettings? = appSettingsDao.getSettingsSync()
-    suspend fun insertSettings(settings: AppSettings) = appSettingsDao.insertSettings(settings)
-    suspend fun insertSettingsIgnore(settings: AppSettings): Long = appSettingsDao.insertSettingsIgnore(settings)
-    suspend fun updateSettings(settings: AppSettings) = appSettingsDao.updateSettings(settings)
+    val allLogProfiles: Flow<List<LogProfile>> =
+        combine(logProfileDao.getAllLogProfiles(), SecureCredentialsStore.version) { profiles, _ ->
+            profiles.map(::hydrateProfile)
+        }
+
+    suspend fun getAllLogProfilesSync(): List<LogProfile> =
+        logProfileDao.getAllLogProfilesSync().map(::hydrateProfile)
+
+    fun getLogProfile(id: Int): Flow<LogProfile?> =
+        combine(logProfileDao.getLogProfile(id), SecureCredentialsStore.version) { profile, _ ->
+            profile?.let(::hydrateProfile)
+        }
+
+    suspend fun getLogProfileSync(id: Int): LogProfile? =
+        logProfileDao.getLogProfileSync(id)?.let(::hydrateProfile)
+
+    suspend fun insertLogProfile(logProfile: LogProfile): Long {
+        val insertedId = logProfileDao.insertLogProfile(logProfile.copy(qrzApiKey = ""))
+        if (logProfile.qrzApiKey.isNotBlank()) {
+            SecureCredentialsStore.setProfileApiKey(insertedId.toInt(), logProfile.qrzApiKey, context)
+        }
+        return insertedId
+    }
+
+    suspend fun updateLogProfile(logProfile: LogProfile) {
+        SecureCredentialsStore.setProfileApiKey(logProfile.id, logProfile.qrzApiKey, context)
+        logProfileDao.updateLogProfile(logProfile.copy(qrzApiKey = ""))
+    }
+
+    val appSettings: Flow<AppSettings?> =
+        combine(appSettingsDao.getSettings(), SecureCredentialsStore.version) { settings, _ ->
+            hydrateSettings(settings)
+        }
+
+    suspend fun getSettingsSync(): AppSettings? = hydrateSettings(appSettingsDao.getSettingsSync())
+
+    suspend fun insertSettings(settings: AppSettings) {
+        SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+        appSettingsDao.insertSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+    }
+
+    suspend fun insertSettingsIgnore(settings: AppSettings): Long {
+        val rowId = appSettingsDao.insertSettingsIgnore(settings.copy(qrzPassword = "", qrzApiKey = ""))
+        if (rowId != -1L && settings.qrzPassword.isNotBlank()) {
+            SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+        }
+        return rowId
+    }
+
+    suspend fun updateSettings(settings: AppSettings) {
+        SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+        appSettingsDao.updateSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+    }
 
     suspend fun getOrCreateSettingsSync(): AppSettings {
-        appSettingsDao.getSettingsSync()?.let { return it }
+        getSettingsSync()?.let { return it }
         appSettingsDao.insertSettingsIgnore(AppSettings())
-        return appSettingsDao.getSettingsSync() ?: AppSettings()
+        return getSettingsSync() ?: AppSettings()
     }
 
     suspend fun setHasAcceptedPrivacyPolicy(accepted: Boolean) {
@@ -83,11 +165,11 @@ class QsoRepository(
     suspend fun lookupCallsign(callsign: String, username: String, password: String): QrzResponse? {
         var response: QrzResponse? = null
         val isQrzConnected = username.isNotBlank() && password.isNotBlank()
-        
+
         if (isQrzConnected) {
             response = qrzService.lookupCallsign(callsign, username, password)
         }
-        
+
         // Ensure DXCC, ITU, and CQ always match authoritative ARRL reference data from local database
         val prefixData = com.example.network.getPrefixData(callsign)
         if (response != null) {
@@ -121,7 +203,7 @@ class QsoRepository(
                 cq = prefixData["cq"]
             )
         }
-        
+
         return response?.let {
             if (it.grid != null) {
                 it.copy(grid = com.example.util.LocationHelper.formatGridSquare(it.grid))
@@ -132,6 +214,7 @@ class QsoRepository(
     }
 
     suspend fun clearAllData() {
+        SecureCredentialsStore.clearAll(context)
         qsoDao.deleteAll()
         logProfileDao.deleteAll()
         appSettingsDao.deleteAll()

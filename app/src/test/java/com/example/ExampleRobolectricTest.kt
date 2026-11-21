@@ -49,7 +49,7 @@ class ExampleRobolectricTest {
       .allowMainThreadQueries()
       .build()
     try {
-      val repo = com.example.data.QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao())
+      val repo = com.example.data.QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
       val p1 = repo.insertLogProfile(
         com.example.data.LogProfile(logName = "Home", callsign = "4X5DX", gridSquare = "KM72jc")
       ).toInt()

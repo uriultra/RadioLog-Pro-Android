@@ -121,7 +121,7 @@ fun SettingsScreen(
     val profiles by viewModel.allLogProfiles.collectAsStateWithLifecycle()
     val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
     
-    val isQrzConnected = (!settings?.qrzUsername.isNullOrBlank() && !settings?.qrzPassword.isNullOrBlank())
+    val isQrzConnected = !settings?.qrzUsername.isNullOrBlank() && !settings?.qrzPassword.isNullOrBlank()
 
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var activeWebPopup by remember { mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
@@ -331,12 +331,24 @@ fun SettingsScreen(
                         if (uri != null) {
                             val defaultName = viewModel.getFileName(context, uri).take(20)
                             scope.launch {
+                                var fileTooLarge = false
                                 val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     try {
-                                        context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                                        context.contentResolver.openInputStream(uri)?.use { com.example.util.AdifHelper.readBoundedText(it) } ?: ""
+                                    } catch (e: IllegalArgumentException) {
+                                        fileTooLarge = true
+                                        ""
                                     } catch (e: Exception) {
                                         ""
                                     }
+                                }
+                                if (fileTooLarge) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "ADIF file is too large (maximum 20 MB).",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                    return@launch
                                 }
                                 val analysis = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     com.example.util.AdifHelper.analyzeAdif(content, 0)
@@ -579,10 +591,11 @@ fun SettingsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(12.dp))
                                         Text(
-                                            if (isNameDuplicate) 
+                                            if (isNameDuplicate) {
                                                 "A log with this name already exists. Please enter a different name and optionally enter a QRZ Logbook API key for this log."
-                                            else 
-                                                "Enter a name and optional QRZ Logbook API key for the imported log.",
+                                            } else {
+                                                "Enter a name and optional QRZ Logbook API key for the imported log."
+                                            },
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                         Spacer(modifier = Modifier.height(16.dp))
@@ -1680,14 +1693,18 @@ fun SettingsScreen(
                             text = "Version $versionName",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable {
-                                tapCount++
-                                if (tapCount >= 5) {
-                                    tapCount = 0
-                                    com.example.network.AppUpdateChecker.setSimulateUpdate(context, true)
-                                    android.widget.Toast.makeText(context, "Simulating update prompt...", android.widget.Toast.LENGTH_SHORT).show()
-                                    onSimulateUpdate?.invoke()
+                            modifier = if (com.example.BuildConfig.DEBUG) {
+                                Modifier.clickable {
+                                    tapCount++
+                                    if (tapCount >= 5) {
+                                        tapCount = 0
+                                        com.example.network.AppUpdateChecker.setSimulateUpdate(context, true)
+                                        android.widget.Toast.makeText(context, "Simulating update prompt...", android.widget.Toast.LENGTH_SHORT).show()
+                                        onSimulateUpdate?.invoke()
+                                    }
                                 }
+                            } else {
+                                Modifier
                             }
                         )
 

@@ -29,7 +29,7 @@ object AppUpdateChecker {
 
     suspend fun checkForUpdate(context: Context): UpdateResult = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_SIMULATE_UPDATE, false)) {
+        if (BuildConfig.DEBUG && prefs.getBoolean(KEY_SIMULATE_UPDATE, false)) {
             val nextVersionCode = BuildConfig.VERSION_CODE + 1
             val parts = BuildConfig.VERSION_NAME.split(".")
             val nextVersionName = if (parts.size == 3) {
@@ -104,6 +104,7 @@ object AppUpdateChecker {
     }
 
     fun setSimulateUpdate(context: Context, simulate: Boolean) {
+        if (!BuildConfig.DEBUG) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_SIMULATE_UPDATE, simulate)
@@ -111,6 +112,7 @@ object AppUpdateChecker {
     }
 
     fun isSimulateUpdate(context: Context): Boolean {
+        if (!BuildConfig.DEBUG) return false
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_SIMULATE_UPDATE, false)
     }

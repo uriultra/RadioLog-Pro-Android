@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 
 @Composable
@@ -9,7 +10,7 @@ fun QrzWebViewDialog(
 ) {
     val cleanCall = callsign.trim().uppercase()
     WebViewPopupDialog(
-        url = "https://www.qrz.com/db/$cleanCall",
+        url = "https://www.qrz.com/db/${Uri.encode(cleanCall)}",
         title = "QRZ.com Profile",
         subtitle = cleanCall,
         onDismiss = onDismiss

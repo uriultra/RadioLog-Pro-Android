@@ -62,15 +62,16 @@ class DxClusterViewModel @JvmOverloads constructor(
     }
 
     private fun getEffectiveCallsign(): String {
-        return if (com.example.util.CallsignHelper.isValidCallsign(operatorCallsign) && !operatorCallsign.equals("N0CALL", ignoreCase = true)) {
-            operatorCallsign
+        val clean = DxClusterService.sanitizeTelnetField(operatorCallsign, maxLength = 20, allowSpaces = false).uppercase()
+        return if (com.example.util.CallsignHelper.isValidCallsign(clean) && !clean.equals("N0CALL", ignoreCase = true)) {
+            clean
         } else {
             "N0CALL-${(10..99).random()}"
         }
     }
 
     fun setOperatorCallsign(callsign: String) {
-        val clean = callsign.trim().uppercase()
+        val clean = DxClusterService.sanitizeTelnetField(callsign, maxLength = 20, allowSpaces = false).uppercase()
         if (clean.isNotBlank() && clean != operatorCallsign && com.example.util.CallsignHelper.isValidCallsign(clean)) {
             operatorCallsign = clean
             startTelnetSession()
@@ -423,11 +424,13 @@ class DxClusterViewModel @JvmOverloads constructor(
             try {
                 var success = false
                 val formattedFreq = String.format(Locale.US, "%.1f", frequency)
-                val comment = if (info.isBlank()) "CQ" else info.trim()
+                val cleanDe = DxClusterService.sanitizeTelnetField(deCall, maxLength = 20, allowSpaces = false).uppercase()
+                val cleanDx = DxClusterService.sanitizeTelnetField(dxCall, maxLength = 20, allowSpaces = false).uppercase()
+                val comment = DxClusterService.sanitizeTelnetField(info, maxLength = 60, allowSpaces = true).ifBlank { "CQ" }
                 val writer = activeWriter
-                if (_isConnected.value && writer != null) {
+                if (_isConnected.value && writer != null && cleanDx.isNotBlank()) {
                     try {
-                        val cmd = "DX $formattedFreq ${dxCall.trim().uppercase()} $comment\r\n"
+                        val cmd = "DX $formattedFreq $cleanDx $comment\r\n"
                         synchronized(writer) {
                             writer.print(cmd)
                             writer.flush()
@@ -440,8 +443,8 @@ class DxClusterViewModel @JvmOverloads constructor(
 
                 if (!success) {
                     success = DxClusterService.postSpot(
-                        deCall = deCall,
-                        dxCall = dxCall,
+                        deCall = cleanDe,
+                        dxCall = cleanDx,
                         frequency = frequency,
                         info = comment
                     )

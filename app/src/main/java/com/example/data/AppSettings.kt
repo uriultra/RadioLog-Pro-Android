@@ -18,3 +18,6 @@ data class AppSettings(
     val saveCurrentSession: Boolean = true,
     val hasAcceptedPrivacyPolicy: Boolean = false
 )
+
+val AppSettings?.effectiveAnimationsEnabled: Boolean
+    get() = this?.animationsEnabled != false

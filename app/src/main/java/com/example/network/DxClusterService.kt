@@ -124,12 +124,30 @@ object DxClusterService {
     }
 
     /**
+     * Strips CR, LF, and ASCII control characters from Telnet-bound tokens so user input
+     * cannot inject additional Telnet commands into a cluster session.
+     */
+    fun sanitizeTelnetField(value: String, maxLength: Int = 60, allowSpaces: Boolean = true): String {
+        val cleaned = buildString(value.length) {
+            for (ch in value) {
+                if (ch == '\r' || ch == '\n' || ch.code < 0x20 || ch.code == 0x7F) {
+                    if (allowSpaces) append(' ')
+                } else if (allowSpaces || !ch.isWhitespace()) {
+                    append(ch)
+                }
+            }
+        }
+        return cleaned.trim().replace(Regex("\\s+"), if (allowSpaces) " " else "").take(maxLength)
+    }
+
+    /**
      * Connects to a global Telnet cluster node, logs in, queries recent spots via SH/DX,
      * parses the response lines into DxSpot models, and disconnects.
      */
     suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL", timeoutMs: Int = 3000): List<DxSpot> = withContext(Dispatchers.IO) {
-        val cleanCall = if (CallsignHelper.isValidCallsign(callsign) && !callsign.equals("N0CALL", ignoreCase = true)) {
-            callsign.trim().uppercase()
+        val sanitizedCall = sanitizeTelnetField(callsign, maxLength = 20, allowSpaces = false).uppercase()
+        val cleanCall = if (CallsignHelper.isValidCallsign(sanitizedCall) && !sanitizedCall.equals("N0CALL", ignoreCase = true)) {
+            sanitizedCall
         } else {
             "N0CALL-${(10..99).random()}"
         }
@@ -213,8 +231,9 @@ object DxClusterService {
         frequency: Double,
         info: String
     ): Boolean = withContext(Dispatchers.IO) {
-        val cleanDe = deCall.trim().uppercase()
-        val cleanDx = dxCall.trim().uppercase()
+        val cleanDe = sanitizeTelnetField(deCall, maxLength = 20, allowSpaces = false).uppercase()
+        val cleanDx = sanitizeTelnetField(dxCall, maxLength = 20, allowSpaces = false).uppercase()
+        if (cleanDe.isBlank() || cleanDx.isBlank()) return@withContext false
 
         for (node in DEFAULT_NODES) {
             var socket: Socket? = null
@@ -249,7 +268,7 @@ object DxClusterService {
 
                 // Send spot
                 val formattedFreq = String.format(java.util.Locale.US, "%.1f", frequency)
-                val comment = if (info.isBlank()) "CQ" else info.trim()
+                val comment = sanitizeTelnetField(info, maxLength = 60, allowSpaces = true).ifBlank { "CQ" }
                 val cmd = "DX $formattedFreq $cleanDx $comment\r\n"
                 writer.print(cmd)
                 writer.flush()

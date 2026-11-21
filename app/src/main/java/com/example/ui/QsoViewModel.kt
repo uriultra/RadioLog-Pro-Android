@@ -95,6 +95,11 @@ class QsoViewModel(
     private var qrzPageJob: kotlinx.coroutines.Job? = null
     
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                repository.migrateLegacyPlaintextCredentialsIfNeeded()
+            } catch (_: Exception) {}
+        }
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(1000)
@@ -390,7 +395,8 @@ class QsoViewModel(
             if (qsoToSave.id == 0) {
                 var finalQso = qsoToSave
                 val currentSettings = appSettings.value
-                val qrzConnected = currentSettings?.qrzUsername?.isNotBlank() == true &&
+                val qrzConnected = currentSettings != null &&
+                    currentSettings.qrzUsername.isNotBlank() &&
                     currentSettings.qrzPassword.isNotBlank() &&
                     com.example.util.NetworkMonitor.isOnline.value
                 if ((finalQso.country.isBlank() || finalQso.dxcc.isBlank()) && qrzConnected) {
@@ -462,7 +468,7 @@ class QsoViewModel(
                     outputStream.write(csvString.toByteArray())
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to export CSV: ${e.message}")
             }
         }
     }
@@ -478,7 +484,7 @@ class QsoViewModel(
                     outputStream.write(adifString.toByteArray())
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to export ADIF: ${e.message}")
             }
         }
     }
@@ -488,14 +494,17 @@ class QsoViewModel(
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
                     context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        val content = inputStream.bufferedReader().readText()
+                        val content = AdifHelper.readBoundedText(inputStream)
                         var qsos = AdifHelper.parseAdif(content, profileId)
-                        val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                        val allowQrzLookup = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+                        val qrzUser = if (allowQrzLookup) settings.qrzUsername else ""
+                        val qrzPass = if (allowQrzLookup) settings.qrzPassword else ""
                         
                         qsos = qsos.map { qso ->
-                            if (qso.country.isBlank() || qso.operatorName.isBlank()) {
-                                val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
+                            if (qso.country.isBlank() || qso.dxcc.isBlank() || (allowQrzLookup && qso.operatorName.isBlank())) {
+                                val response = repository.lookupCallsign(qso.callsign, qrzUser, qrzPass)
                                 if (response != null) {
                                     qso.copy(
                                         operatorName = qso.operatorName.ifBlank { response.name ?: "" },
@@ -519,7 +528,7 @@ class QsoViewModel(
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to import ADIF: ${e.message}")
             } finally {
                 _isImporting.value = false
             }
@@ -560,6 +569,8 @@ class QsoViewModel(
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    val effectiveApiKey = apiKey.trim()
                     val finalCallsign = callsign.trim().uppercase().ifBlank { "N0CALL" }
                     val finalGridSquare = com.example.util.LocationHelper.filterGridSquare(gridSquare.trim())
                     val profileId = repository.insertLogProfile(
@@ -567,18 +578,20 @@ class QsoViewModel(
                             logName = profileName.trim(),
                             callsign = finalCallsign,
                             gridSquare = finalGridSquare,
-                            qrzApiKey = apiKey.trim()
+                            qrzApiKey = effectiveApiKey
                         )
                     )
 
-                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    val allowQrzLookup = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+                    val qrzUser = if (allowQrzLookup) settings.qrzUsername else ""
+                    val qrzPass = if (allowQrzLookup) settings.qrzPassword else ""
                     val qsos = qsosToImport.map { rawQso ->
                         val baseQso = rawQso.copy(
                             logProfileId = profileId.toInt(),
                             myGridSquare = finalGridSquare.ifBlank { rawQso.myGridSquare }
                         )
-                        if (baseQso.country.isBlank() || baseQso.operatorName.isBlank()) {
-                            val response = repository.lookupCallsign(baseQso.callsign, settings.qrzUsername, settings.qrzPassword)
+                        if (baseQso.country.isBlank() || baseQso.dxcc.isBlank() || (allowQrzLookup && baseQso.operatorName.isBlank())) {
+                            val response = repository.lookupCallsign(baseQso.callsign, qrzUser, qrzPass)
                             if (response != null) {
                                 baseQso.copy(
                                     operatorName = baseQso.operatorName.ifBlank { response.name ?: "" },
@@ -599,7 +612,7 @@ class QsoViewModel(
                     if (qsos.isNotEmpty()) {
                         repository.insertQsos(qsos)
                     }
-                    if (apiKey.isNotBlank()) {
+                    if (effectiveApiKey.isNotBlank()) {
                         val cur = repository.getOrCreateSettingsSync()
                         repository.insertSettings(cur.copy(
                             currentLogProfileId = profileId.toInt(),
@@ -610,7 +623,7 @@ class QsoViewModel(
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to import validated QSOs: ${e.message}")
             } finally {
                 _isImporting.value = false
             }
@@ -621,7 +634,12 @@ class QsoViewModel(
         viewModelScope.launch {
             val fileName = profileName ?: getFileName(context, uri).take(20)
             val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { AdifHelper.readBoundedText(it) } ?: ""
+                } catch (e: Exception) {
+                    android.util.Log.w("QsoViewModel", "Failed to read ADIF import: ${e.message}")
+                    ""
+                }
             }
             val analysis = AdifHelper.analyzeAdif(content, 0)
             if (analysis.validQsos.isEmpty()) return@launch
@@ -681,7 +699,7 @@ class QsoViewModel(
             val cleanCall = callsign.trim().uppercase()
             val user = qrzUser ?: settings.qrzUsername
             val pass = qrzPass ?: settings.qrzPassword
-            val apiKey = qrzApiKey ?: ""
+            val apiKey = (qrzApiKey ?: "").trim()
             
             if (user.isNotBlank() && pass.isNotBlank() && com.example.util.NetworkMonitor.isOnline.value) {
                 val response = repository.lookupCallsign(cleanCall, user, pass)
@@ -690,7 +708,7 @@ class QsoViewModel(
                     if (finalGrid.isBlank() && !response.grid.isNullOrBlank()) finalGrid = com.example.util.LocationHelper.formatGridSquare(response.grid)
                 }
             }
-            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey.trim())).toInt()
+            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey)).toInt()
             val currentSettings = repository.getOrCreateSettingsSync()
             
             val updatedSettings = currentSettings.copy(
@@ -768,8 +786,13 @@ class QsoViewModel(
         onComplete()
         viewModelScope.launch {
             var finalQso = qsoToSave
-            if (finalQso.country.isBlank() && appSettings.value?.qrzUsername?.isNotBlank() == true) {
-                val response = repository.lookupCallsign(finalQso.callsign, appSettings.value!!.qrzUsername, appSettings.value!!.qrzPassword)
+            val currentSettings = appSettings.value
+            if (finalQso.country.isBlank() &&
+                currentSettings != null &&
+                currentSettings.qrzUsername.isNotBlank() &&
+                currentSettings.qrzPassword.isNotBlank()
+            ) {
+                val response = repository.lookupCallsign(finalQso.callsign, currentSettings.qrzUsername, currentSettings.qrzPassword)
                 if (response != null) {
                     finalQso = finalQso.copy(
                         operatorName = finalQso.operatorName.ifBlank { response.name ?: "" },

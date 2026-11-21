@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Exclude encrypted QRZ credentials from cloud backups -->
+        <exclude domain="sharedpref" path="secure_qrz_credentials.xml"/>
     </cloud-backup>
     <device-transfer>
+        <!-- Exclude encrypted QRZ credentials from device-to-device transfers -->
+        <exclude domain="sharedpref" path="secure_qrz_credentials.xml"/>
     </device-transfer>
 </data-extraction-rules>

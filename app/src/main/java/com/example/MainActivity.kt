@@ -78,7 +78,12 @@ class MainActivity : ComponentActivity() {
     com.example.util.NetworkMonitor.init(this)
     
     val database = AppDatabase.getDatabase(this)
-    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
+    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao(), context = this)
+    lifecycleScope.launch(Dispatchers.IO) {
+        try {
+            repository.migrateLegacyPlaintextCredentialsIfNeeded()
+        } catch (_: Exception) {}
+    }
     val sharedPrefs = getSharedPreferences("band_modes", android.content.Context.MODE_PRIVATE)
     val wasSetupCompleted = com.example.network.PolicyUpdateChecker.isSetupCompleted(this)
     val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs, wasSetupCompleted)
@@ -93,6 +98,7 @@ class MainActivity : ComponentActivity() {
           else -> androidx.compose.foundation.isSystemInDarkTheme()
       }
       val primaryColor = settings?.primaryColor ?: 0xFF0050D1L
+      val effectiveAnimationsEnabled = settings?.animationsEnabled != false
       val actualPrimaryColor = if (primaryColor == 0xFF0050D1L && isDarkTheme) {
           0xFF3584E4L
       } else {
@@ -306,10 +312,10 @@ class MainActivity : ComponentActivity() {
             NavHost(
               navController = navController, 
               startDestination = startDestination,
-              enterTransition = { if (settings?.animationsEnabled != false) slideInHorizontally(initialOffsetX = { 1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
-              exitTransition = { if (settings?.animationsEnabled != false) slideOutHorizontally(targetOffsetX = { -1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None },
-              popEnterTransition = { if (settings?.animationsEnabled != false) slideInHorizontally(initialOffsetX = { -1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
-              popExitTransition = { if (settings?.animationsEnabled != false) slideOutHorizontally(targetOffsetX = { 1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None }
+              enterTransition = { if (effectiveAnimationsEnabled) slideInHorizontally(initialOffsetX = { 1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
+              exitTransition = { if (effectiveAnimationsEnabled) slideOutHorizontally(targetOffsetX = { -1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None },
+              popEnterTransition = { if (effectiveAnimationsEnabled) slideInHorizontally(initialOffsetX = { -1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
+              popExitTransition = { if (effectiveAnimationsEnabled) slideOutHorizontally(targetOffsetX = { 1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None }
             ) {
               composable("onboarding") {
                 OnboardingScreen(

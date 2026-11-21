@@ -111,20 +111,21 @@ class QrzService {
             return null
         }
 
-        val url = "https://xmldata.qrz.com/xml/current/".toHttpUrlOrNull()
-            ?.newBuilder()
-            ?.addQueryParameter("username", username)
-            ?.addQueryParameter("password", password)
-            ?.build()
-            ?: return null
-        val request = Request.Builder().url(url).build()
+        val formBody = okhttp3.FormBody.Builder()
+            .add("username", username)
+            .add("password", password)
+            .build()
+        val request = Request.Builder()
+            .url("https://xmldata.qrz.com/xml/current/")
+            .post(formBody)
+            .build()
         try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string() ?: return null
                 return parseSessionKey(body)
             }
         } catch (e: Exception) {
-            Log.e("QrzService", "Auth error", e)
+            Log.e("QrzService", "Auth error: ${e.javaClass.simpleName}")
             return null
         }
     }
@@ -274,7 +275,11 @@ class QrzService {
         val cleanLower = clean.lowercase(java.util.Locale.ROOT)
 
         try {
-            val url = "https://www.qrz.com/db/$clean"
+            val url = "https://www.qrz.com/db/".toHttpUrlOrNull()
+                ?.newBuilder()
+                ?.addPathSegment(clean)
+                ?.build()
+                ?: return@withContext false
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")

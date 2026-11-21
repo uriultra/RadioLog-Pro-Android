@@ -1,5 +1,5 @@
 import java.time.Duration
-import java.util.Base64
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -7,6 +7,13 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
+}
+
+val localSigningProps = Properties().apply {
+  val localFile = rootProject.file("local.properties")
+  if (localFile.exists()) {
+    localFile.inputStream().use { load(it) }
+  }
 }
 
 android {
@@ -17,7 +24,7 @@ android {
     applicationId = "com.aistudio.qrolog.xbk1mz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1000275
+    versionCode = 1000276
     versionName = "1.0.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -28,30 +35,29 @@ android {
       enableV1Signing = true
       enableV2Signing = true
       enableV3Signing = true
-      val b64File = file("${rootDir}/release.jks.b64")
-      val decodedKeystore = file("${rootDir}/app/build/decoded_release.jks")
-      if (b64File.exists()) {
-        val b64Text = b64File.readText().trim()
-        val decodedBytes = Base64.getMimeDecoder().decode(b64Text)
-        decodedKeystore.parentFile.mkdirs()
-        decodedKeystore.writeBytes(decodedBytes)
-        storeFile = decodedKeystore
-        storePassword = "password"
-        keyAlias = "upload"
-        keyPassword = "password"
-      } else {
-        val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-        storeFile = file(keystorePath)
-        storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-        keyPassword = System.getenv("KEY_PASSWORD")
+      val keystorePath = System.getenv("KEYSTORE_PATH")
+        ?: localSigningProps.getProperty("RELEASE_KEYSTORE_PATH")
+        ?: "${rootDir}/my-upload-key.jks"
+      val keystoreFile = file(keystorePath)
+      if (keystoreFile.exists()) {
+        storeFile = keystoreFile
       }
+      storePassword = System.getenv("STORE_PASSWORD")
+        ?: localSigningProps.getProperty("RELEASE_STORE_PASSWORD")
+      keyAlias = System.getenv("KEY_ALIAS")
+        ?: localSigningProps.getProperty("RELEASE_KEY_ALIAS")
+        ?: "upload"
+      keyPassword = System.getenv("KEY_PASSWORD")
+        ?: localSigningProps.getProperty("RELEASE_KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+      val debugKeystore = file("${rootDir}/debug.keystore")
+      if (debugKeystore.exists()) {
+        storeFile = debugKeystore
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
     }
   }
 
@@ -59,10 +65,16 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
-    debug { signingConfig = signingConfigs.getByName("release") }
+    debug {
+      val debugKeystore = file("${rootDir}/debug.keystore")
+      if (debugKeystore.exists()) {
+        signingConfig = signingConfigs.getByName("debugConfig")
+      }
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -75,7 +87,7 @@ android {
   testOptions { unitTests { isIncludeAndroidResources = true } }
 
   lint {
-    checkReleaseBuilds = false
+    checkReleaseBuilds = true
     abortOnError = false
   }
 }
@@ -113,18 +125,11 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   implementation(libs.play.app.update)
-  implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -142,7 +147,6 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
 }
 
 tasks.withType<Test> {

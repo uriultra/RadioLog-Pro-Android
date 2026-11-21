@@ -1,23 +1,20 @@
 package com.example.network
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
 import java.util.Locale
 
-@JsonClass(generateAdapter = true)
 data class DxSpot(
-    @param:Json(name = "id") val id: Long? = null,
-    @param:Json(name = "de_call") val deCall: String? = null,
-    @param:Json(name = "dx_call") val dxCall: String? = null,
-    @param:Json(name = "frequency") val frequency: Double? = null,
-    @param:Json(name = "raw_frequency") val rawFrequency: String? = null,
-    @param:Json(name = "time") val time: String? = null,
-    @param:Json(name = "info") val info: String? = null,
-    @param:Json(name = "dx_country") val dxCountry: String? = null,
-    @param:Json(name = "de_latitude") val deLatitude: Double? = null,
-    @param:Json(name = "dx_latitude") val dxLatitude: Double? = null,
-    @param:Json(name = "dx_longitude") val dxLongitude: Double? = null,
-    @param:Json(name = "de_longitude") val deLongitude: Double? = null
+    val id: Long? = null,
+    val deCall: String? = null,
+    val dxCall: String? = null,
+    val frequency: Double? = null,
+    val rawFrequency: String? = null,
+    val time: String? = null,
+    val info: String? = null,
+    val dxCountry: String? = null,
+    val deLatitude: Double? = null,
+    val dxLatitude: Double? = null,
+    val dxLongitude: Double? = null,
+    val deLongitude: Double? = null
 )
 
 val DxSpot.formattedFrequency: String
@@ -44,10 +41,9 @@ fun formatSpotFrequency(spot: DxSpot): String {
     }
 }
 
-@JsonClass(generateAdapter = true)
 data class DxSpotRequest(
-    @param:Json(name = "de_call") val deCall: String,
-    @param:Json(name = "dx_call") val dxCall: String,
-    @param:Json(name = "frequency") val frequency: Double,
-    @param:Json(name = "info") val info: String
+    val deCall: String,
+    val dxCall: String,
+    val frequency: Double,
+    val info: String
 )

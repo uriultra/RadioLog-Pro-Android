@@ -380,7 +380,7 @@ fun QsoListScreen(
                                                         QsoItemCard(
                                                             qso = qso, 
                                                             onClick = { onQsoClick(qso) },
-                                                            modifier = if (settings?.animationsEnabled != false) Modifier.animateItem() else Modifier
+                                                            modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
                                                 }
@@ -410,7 +410,7 @@ fun QsoListScreen(
                                     EmbeddedDxClusterScreen(
                                         viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                         operatorCallsign = currentProfile?.callsign ?: "",
-                                        animationsEnabled = settings?.animationsEnabled != false,
+                                        animationsEnabled = isAnimated,
                                         onSpotClick = { spot ->
                                             spotToLog = spot
                                         }
@@ -513,7 +513,7 @@ fun QsoListScreen(
                                                         QsoItemCard(
                                                             qso = qso, 
                                                             onClick = { onQsoClick(qso) },
-                                                            modifier = if (settings?.animationsEnabled != false) Modifier.animateItem() else Modifier
+                                                            modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
                                                 }
@@ -542,7 +542,7 @@ fun QsoListScreen(
                                     EmbeddedDxClusterScreen(
                                         viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                         operatorCallsign = currentProfile?.callsign ?: "",
-                                        animationsEnabled = settings?.animationsEnabled != false,
+                                        animationsEnabled = isAnimated,
                                         onSpotClick = { spot ->
                                             spotToLog = spot
                                         }
