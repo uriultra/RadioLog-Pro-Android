@@ -19,3 +19,6 @@ data class AppSettings(
     val isPremium: Boolean = false,
     val hasAcceptedPrivacyPolicy: Boolean = false
 )
+
+val AppSettings?.effectiveAnimationsEnabled: Boolean
+    get() = if (this?.isPremium == true) animationsEnabled else true

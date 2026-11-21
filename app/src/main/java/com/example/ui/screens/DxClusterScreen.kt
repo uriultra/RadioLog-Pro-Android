@@ -696,7 +696,7 @@ fun DxSpotLogPage(
     }
 
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+    val isQrzConnected = settings?.isPremium == true && settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
     val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
 
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") } }
@@ -1019,7 +1019,7 @@ fun DxSpotLogPage(
             }
 
             // RST
-            val isAnimated = settings?.animationsEnabled != false
+            val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RstInput(
                     label = "RST Sent",

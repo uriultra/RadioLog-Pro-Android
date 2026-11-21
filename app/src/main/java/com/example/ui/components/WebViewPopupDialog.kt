@@ -145,8 +145,15 @@ fun WebViewPopupDialog(
                             IconButton(
                                 onClick = {
                                     try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
-                                        context.startActivity(intent)
+                                        val parsed = Uri.parse(currentUrl)
+                                        if (parsed.scheme.equals("https", ignoreCase = true)) {
+                                            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                                                addCategory(Intent.CATEGORY_BROWSABLE)
+                                            }
+                                            context.startActivity(intent)
+                                        } else {
+                                            Toast.makeText(context, "Blocked unsupported link scheme", Toast.LENGTH_SHORT).show()
+                                        }
                                     } catch (_: Exception) {
                                         Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
                                     }
@@ -172,6 +179,11 @@ fun WebViewPopupDialog(
                                     )
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    settings.javaScriptCanOpenWindowsAutomatically = false
+                                    settings.setGeolocationEnabled(false)
                                     settings.loadWithOverviewMode = true
                                     settings.useWideViewPort = true
                                     settings.setSupportZoom(true)
@@ -184,16 +196,26 @@ fun WebViewPopupDialog(
 
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                            val nextUrl = request?.url?.toString() ?: return false
-                                            return if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
-                                                currentUrl = nextUrl
-                                                false // Allow WebView to load URL
-                                            } else {
-                                                try {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(nextUrl))
-                                                    view?.context?.startActivity(intent)
-                                                } catch (_: Exception) {}
-                                                true
+                                            val nextUri = request?.url ?: return true
+                                            val scheme = nextUri.scheme?.lowercase() ?: return true
+                                            return when (scheme) {
+                                                "https" -> {
+                                                    currentUrl = nextUri.toString()
+                                                    false // Allow WebView to load HTTPS URL
+                                                }
+                                                "mailto" -> {
+                                                    try {
+                                                        val intent = Intent(Intent.ACTION_VIEW, nextUri).apply {
+                                                            addCategory(Intent.CATEGORY_BROWSABLE)
+                                                        }
+                                                        view?.context?.startActivity(intent)
+                                                    } catch (_: Exception) {}
+                                                    true
+                                                }
+                                                else -> {
+                                                    // Block cleartext http://, intent://, file://, content://, javascript:, and unknown schemes
+                                                    true
+                                                }
                                             }
                                         }
 

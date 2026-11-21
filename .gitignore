@@ -12,6 +12,10 @@
 local.properties
 .env
 debug.keystore
+*.jks
+*.jks.b64
+*.keystore
+upload_certificate*.pem
 *-debug.log
 .build-outputs/
 .aistudio/

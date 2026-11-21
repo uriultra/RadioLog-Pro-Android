@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude failsafe billing and RevenueCat cache preferences from cloud backups -->
+        <!-- Exclude failsafe billing, RevenueCat cache, and encrypted QRZ credentials from cloud backups -->
         <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
         <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
+        <exclude domain="sharedpref" path="secure_qrz_credentials.xml"/>
     </cloud-backup>
     <device-transfer>
-        <!-- Exclude failsafe billing and RevenueCat cache preferences from device-to-device transfers -->
+        <!-- Exclude failsafe billing, RevenueCat cache, and encrypted QRZ credentials from device-to-device transfers -->
         <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
         <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
+        <exclude domain="sharedpref" path="secure_qrz_credentials.xml"/>
     </device-transfer>
 </data-extraction-rules>

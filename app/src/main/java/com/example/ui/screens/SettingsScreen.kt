@@ -128,7 +128,7 @@ fun SettingsScreen(
     val profiles by viewModel.allLogProfiles.collectAsStateWithLifecycle()
     val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
     
-    val isQrzConnected = (!settings?.qrzUsername.isNullOrBlank() && !settings?.qrzPassword.isNullOrBlank())
+    val isQrzConnected = settings?.isPremium == true && (!settings?.qrzUsername.isNullOrBlank() && !settings?.qrzPassword.isNullOrBlank())
 
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
@@ -533,12 +533,24 @@ fun SettingsScreen(
                         if (uri != null) {
                             val defaultName = viewModel.getFileName(context, uri).take(20)
                             scope.launch {
+                                var fileTooLarge = false
                                 val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     try {
-                                        context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                                        context.contentResolver.openInputStream(uri)?.use { com.example.util.AdifHelper.readBoundedText(it) } ?: ""
+                                    } catch (e: IllegalArgumentException) {
+                                        fileTooLarge = true
+                                        ""
                                     } catch (e: Exception) {
                                         ""
                                     }
+                                }
+                                if (fileTooLarge) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "ADIF file is too large (maximum 20 MB).",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                    return@launch
                                 }
                                 val analysis = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     com.example.util.AdifHelper.analyzeAdif(content, 0)
@@ -781,10 +793,17 @@ fun SettingsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(12.dp))
                                         Text(
-                                            if (isNameDuplicate) 
-                                                "A log with this name already exists. Please enter a different name and optionally enter a QRZ Logbook API key for this log."
-                                            else 
-                                                "Enter a name and optional QRZ Logbook API key for the imported log.",
+                                            if (isNameDuplicate) {
+                                                if (settings?.isPremium == true)
+                                                    "A log with this name already exists. Please enter a different name and optionally enter a QRZ Logbook API key for this log."
+                                                else
+                                                    "A log with this name already exists. Please enter a different name for this log."
+                                            } else {
+                                                if (settings?.isPremium == true)
+                                                    "Enter a name and optional QRZ Logbook API key for the imported log."
+                                                else
+                                                    "Enter a name for the imported log."
+                                            },
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                         Spacer(modifier = Modifier.height(16.dp))
@@ -809,14 +828,16 @@ fun SettingsScreen(
                                                 }
                                             }
                                         )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        OutlinedTextField(
-                                            value = pendingImportApiKey,
-                                            onValueChange = { pendingImportApiKey = it },
-                                            label = { Text("QRZ Logbook API Key (Optional)") },
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        if (settings?.isPremium == true) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            OutlinedTextField(
+                                                value = pendingImportApiKey,
+                                                onValueChange = { pendingImportApiKey = it },
+                                                label = { Text("QRZ Logbook API Key (Optional)") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.height(24.dp))
                                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = {
@@ -833,7 +854,7 @@ fun SettingsScreen(
                                                         profileName = pendingImportName.trim(),
                                                         callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
                                                         gridSquare = pendingOperatorGridSquare.trim(),
-                                                        apiKey = pendingImportApiKey.trim()
+                                                        apiKey = if (settings?.isPremium == true) pendingImportApiKey.trim() else ""
                                                     )
                                                     showFinalImportDialog = false
                                                     pendingAnalysis = null
@@ -881,14 +902,14 @@ fun SettingsScreen(
                                                 if (isLocked) Icon(Icons.Default.Lock, contentDescription = "Locked", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                             }
                                             Text(profile.callsign, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            if (profile.qrzApiKey.isNotBlank()) {
+                                            if (settings?.isPremium == true && profile.qrzApiKey.isNotBlank()) {
                                                 Text("Logbook Sync Enabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                         AnimatedContent(
                                             targetState = settings?.currentLogProfileId == profile.id,
                                             transitionSpec = {
-                                                if (settings?.animationsEnabled == false) {
+                                                if (settings?.isPremium == true && settings?.animationsEnabled == false) {
                                                     androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                                                 } else {
                                                     fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
@@ -1941,14 +1962,18 @@ fun SettingsScreen(
                             text = "Version $versionName",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable {
-                                tapCount++
-                                if (tapCount >= 5) {
-                                    tapCount = 0
-                                    com.example.network.AppUpdateChecker.setSimulateUpdate(context, true)
-                                    android.widget.Toast.makeText(context, "Simulating update prompt...", android.widget.Toast.LENGTH_SHORT).show()
-                                    onSimulateUpdate?.invoke()
+                            modifier = if (com.example.BuildConfig.DEBUG) {
+                                Modifier.clickable {
+                                    tapCount++
+                                    if (tapCount >= 5) {
+                                        tapCount = 0
+                                        com.example.network.AppUpdateChecker.setSimulateUpdate(context, true)
+                                        android.widget.Toast.makeText(context, "Simulating update prompt...", android.widget.Toast.LENGTH_SHORT).show()
+                                        onSimulateUpdate?.invoke()
+                                    }
                                 }
+                            } else {
+                                Modifier
                             }
                         )
 
@@ -2336,7 +2361,7 @@ fun SettingsScreen(
                     AnimatedContent(
                         targetState = currentPage,
                         transitionSpec = {
-                            if (settings?.animationsEnabled == false) {
+                            if (settings?.isPremium == true && settings?.animationsEnabled == false) {
                                 androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                             } else if (targetState != SettingsPage.MAIN && initialState == SettingsPage.MAIN) {
                                 (slideInHorizontally(animationSpec = tween(300)) { width -> width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> -width } + fadeOut(animationSpec = tween(300)))
@@ -2489,13 +2514,15 @@ fun SettingsScreen(
                                 }
                             }
                             
-                            OutlinedTextField(
-                                value = newApiKey,
-                                onValueChange = { newApiKey = it },
-                                label = { Text("QRZ Logbook API Key (Optional)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (settings?.isPremium == true) {
+                                OutlinedTextField(
+                                    value = newApiKey,
+                                    onValueChange = { newApiKey = it },
+                                    label = { Text("QRZ Logbook API Key (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(24.dp))
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
@@ -2507,7 +2534,7 @@ fun SettingsScreen(
                                     callsign = newCallsign,
                                     name = "",
                                     gridSquare = newGrid,
-                                    qrzApiKey = newApiKey
+                                    qrzApiKey = if (settings?.isPremium == true) newApiKey else ""
                                 )
                                 showNewProfileDialog = false
                             }, enabled = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {

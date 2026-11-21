@@ -81,7 +81,12 @@ class MainActivity : ComponentActivity() {
     com.example.billing.SubscriptionFailsafeManager.init(this)
     
     val database = AppDatabase.getDatabase(this)
-    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao())
+    val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao(), context = this)
+    lifecycleScope.launch(Dispatchers.IO) {
+        try {
+            repository.migrateLegacyPlaintextCredentialsIfNeeded()
+        } catch (_: Exception) {}
+    }
     val sharedPrefs = getSharedPreferences("band_modes", android.content.Context.MODE_PRIVATE)
     val wasSetupCompleted = com.example.network.PolicyUpdateChecker.isSetupCompleted(this)
     val viewModelFactory = QsoViewModelFactory(repository, sharedPrefs, wasSetupCompleted)
@@ -156,12 +161,15 @@ class MainActivity : ComponentActivity() {
       val settings by viewModel.appSettings.collectAsStateWithLifecycle()
       val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
       val failsafePopup by com.example.billing.SubscriptionFailsafeManager.popupState.collectAsStateWithLifecycle()
-      val isDarkTheme = when (settings?.themeMode) {
+      val isPremiumActive = settings?.isPremium == true
+      val effectiveThemeMode = if (isPremiumActive) settings?.themeMode else 1
+      val isDarkTheme = when (effectiveThemeMode) {
           1 -> false
           2 -> true
           else -> androidx.compose.foundation.isSystemInDarkTheme()
       }
-      val primaryColor = settings?.primaryColor ?: 0xFF0050D1L
+      val primaryColor = if (isPremiumActive) (settings?.primaryColor ?: 0xFF0050D1L) else 0xFF0050D1L
+      val effectiveAnimationsEnabled = if (isPremiumActive) (settings?.animationsEnabled != false) else true
       val actualPrimaryColor = if (primaryColor == 0xFF0050D1L && isDarkTheme) {
           0xFF3584E4L
       } else {
@@ -514,10 +522,10 @@ class MainActivity : ComponentActivity() {
             NavHost(
               navController = navController, 
               startDestination = startDestination,
-              enterTransition = { if (settings?.animationsEnabled != false) slideInHorizontally(initialOffsetX = { 1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
-              exitTransition = { if (settings?.animationsEnabled != false) slideOutHorizontally(targetOffsetX = { -1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None },
-              popEnterTransition = { if (settings?.animationsEnabled != false) slideInHorizontally(initialOffsetX = { -1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
-              popExitTransition = { if (settings?.animationsEnabled != false) slideOutHorizontally(targetOffsetX = { 1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None }
+              enterTransition = { if (effectiveAnimationsEnabled) slideInHorizontally(initialOffsetX = { 1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
+              exitTransition = { if (effectiveAnimationsEnabled) slideOutHorizontally(targetOffsetX = { -1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None },
+              popEnterTransition = { if (effectiveAnimationsEnabled) slideInHorizontally(initialOffsetX = { -1000 }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) else EnterTransition.None },
+              popExitTransition = { if (effectiveAnimationsEnabled) slideOutHorizontally(targetOffsetX = { 1000 }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) else ExitTransition.None }
             ) {
               composable("onboarding") {
                 OnboardingScreen(

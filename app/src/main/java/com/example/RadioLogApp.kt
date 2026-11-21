@@ -2,6 +2,8 @@ package com.example
 
 import android.app.Application
 import android.util.Log
+import com.example.security.SecureCredentialsStore
+import com.revenuecat.purchases.EntitlementVerificationMode
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
@@ -9,6 +11,7 @@ import com.revenuecat.purchases.PurchasesConfiguration
 class RadioLogApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        SecureCredentialsStore.init(this)
 
         val isRobolectric = try {
             Class.forName("org.robolectric.Robolectric") != null
@@ -18,9 +21,10 @@ class RadioLogApp : Application() {
 
         if (!isRobolectric) {
             try {
-                Purchases.logLevel = LogLevel.DEBUG
+                Purchases.logLevel = if (BuildConfig.DEBUG) LogLevel.DEBUG else LogLevel.WARN
                 Purchases.configure(
                     PurchasesConfiguration.Builder(this, REVENUECAT_API_KEY)
+                        .entitlementVerificationMode(EntitlementVerificationMode.INFORMATIONAL)
                         .build()
                 )
             } catch (e: Exception) {
@@ -34,4 +38,3 @@ class RadioLogApp : Application() {
         const val ENTITLEMENT_PREMIUM = "premium"
     }
 }
-

@@ -47,37 +47,92 @@ object AdifHelper {
         return sb.toString()
     }
 
-        fun exportToCsv(qsos: List<Qso>, stationCallsign: String = ""): String {
+    const val MAX_ADIF_IMPORT_BYTES: Long = 20L * 1024L * 1024L
+
+    /**
+     * Reads an InputStream into UTF-8 text up to [maxBytes], throwing an [IllegalArgumentException]
+     * if the stream exceeds the cap so huge or malformed files cannot exhaust heap memory.
+     */
+    fun readBoundedText(inputStream: java.io.InputStream, maxBytes: Long = MAX_ADIF_IMPORT_BYTES): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("ADIF file exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB)")
+            }
+            output.write(buffer, 0, read)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private val SAFE_SIGNED_NUMBER_REGEX = Regex("^[+-]?\\d+(\\.\\d+)?$")
+
+    private fun sanitizeCsvCell(value: String, allowSignedNumber: Boolean = false): String {
+        val neutralized = if (
+            value.isNotEmpty() &&
+            value[0] in charArrayOf('=', '+', '-', '@', '\t', '\r') &&
+            !(allowSignedNumber && SAFE_SIGNED_NUMBER_REGEX.matches(value))
+        ) {
+            "'$value"
+        } else {
+            value
+        }
+        return if (
+            neutralized.contains(",") ||
+            neutralized.contains("\"") ||
+            neutralized.contains("\n") ||
+            neutralized.contains("\r")
+        ) {
+            "\"" + neutralized.replace("\"", "\"\"") + "\""
+        } else {
+            neutralized
+        }
+    }
+
+    fun exportToCsv(qsos: List<Qso>, stationCallsign: String = ""): String {
         val sb = StringBuilder()
-        
+
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
         dateFormat.timeZone = TimeZone.getTimeZone("UTC")
         timeFormat.timeZone = TimeZone.getTimeZone("UTC")
-        
+
         // Header
         sb.append("CALL,BAND,MODE,QSO_DATE,TIME_ON,COMMENT,COUNTRY,CQZ,DXCC,ITUZ,MY_GRIDSQUARE,GRIDSQUARE,NAME,STATION_CALLSIGN,QSO_DATE_OFF,TIME_OFF,RST_RCVD,RST_SENT,FREQ\n")
-        
+
         for (qso in qsos) {
             val dateOn = dateFormat.format(Date(qso.startDate))
             val timeOn = timeFormat.format(Date(qso.startDate))
             val dateOff = dateFormat.format(Date(qso.endDate))
             val timeOff = timeFormat.format(Date(qso.endDate))
-            
+
             val fields = listOf(
-                qso.callsign, qso.band, qso.mode, dateOn, timeOn, 
-                qso.comment, qso.country, qso.cqZone, qso.dxcc, qso.ituZone, 
-                qso.myGridSquare, qso.gridSquare, qso.operatorName, stationCallsign, 
-                dateOff, timeOff, qso.rstReceived, qso.rstSent, qso.frequency
+                sanitizeCsvCell(qso.callsign),
+                sanitizeCsvCell(qso.band),
+                sanitizeCsvCell(qso.mode),
+                sanitizeCsvCell(dateOn),
+                sanitizeCsvCell(timeOn),
+                sanitizeCsvCell(qso.comment),
+                sanitizeCsvCell(qso.country),
+                sanitizeCsvCell(qso.cqZone),
+                sanitizeCsvCell(qso.dxcc),
+                sanitizeCsvCell(qso.ituZone),
+                sanitizeCsvCell(qso.myGridSquare),
+                sanitizeCsvCell(qso.gridSquare),
+                sanitizeCsvCell(qso.operatorName),
+                sanitizeCsvCell(stationCallsign),
+                sanitizeCsvCell(dateOff),
+                sanitizeCsvCell(timeOff),
+                sanitizeCsvCell(qso.rstReceived, allowSignedNumber = true),
+                sanitizeCsvCell(qso.rstSent, allowSignedNumber = true),
+                sanitizeCsvCell(qso.frequency, allowSignedNumber = true)
             )
-            
-            sb.append(fields.joinToString(",") { 
-                if (it.contains(",") || it.contains("\"") || it.contains("\n")) {
-                    "\"" + it.replace("\"", "\"\"") + "\""
-                } else {
-                    it
-                }
-            })
+
+            sb.append(fields.joinToString(","))
             sb.append("\n")
         }
         return sb.toString()

@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -25,8 +27,20 @@ fun PremiumLockedContainer(
     content: @Composable () -> Unit
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // Page Content (Unblurred and fully visible)
-        Box(modifier = Modifier.fillMaxSize()) {
+        // Page Content (Unblurred and visible, but non-focusable and non-accessible when locked)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isLocked) {
+                        Modifier
+                            .focusProperties { canFocus = false }
+                            .clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             content()
         }
 

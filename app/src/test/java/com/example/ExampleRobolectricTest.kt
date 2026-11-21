@@ -161,6 +161,7 @@ class ExampleRobolectricTest {
       com.example.util.NetworkMonitor.setOnlineForTesting(false)
       val twoDaysAgo = System.currentTimeMillis() - (2 * 24 * 60 * 60 * 1000L) - 5_000L
       prefs.edit().putLong("last_online_timestamp", twoDaysAgo).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
 
       // Simulate RevenueCat emitting cached offline CustomerInfo while offline
       com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
@@ -264,7 +265,7 @@ class ExampleRobolectricTest {
       com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
       assertEquals(true, prefs.getBoolean("shown_day_7_paused_alert", false))
 
-      // 4. User closes the app and resets the date back to Day 0 while still offline
+      // 4. User attempts to reset the date back to Day 0 while still offline -> MUST STAY PAUSED (anti-clock-rollback)
       val day0OnlineBase = System.currentTimeMillis() - 60_000L
       prefs.edit().putLong("last_online_timestamp", day0OnlineBase).commit()
       com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
@@ -275,13 +276,21 @@ class ExampleRobolectricTest {
         onPause = { isPremiumInDb = false },
         onUnlock = { isPremiumInDb = true }
       )
-      assertEquals(true, isPremiumInDb)
+      assertEquals(false, isPremiumInDb)
+      assertEquals(true, prefs.getBoolean("is_paused_by_failsafe", false))
+      assertEquals(true, com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))
+
+      // 5. Only a real verified online check reactivates premium and clears offline warnings
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
       assertEquals(false, prefs.getBoolean("is_paused_by_failsafe", false))
       assertEquals(false, prefs.getBoolean("shown_day_2_warning", false))
       assertEquals(false, prefs.getBoolean("shown_day_4_warning", false))
       assertEquals(false, prefs.getBoolean("shown_day_7_paused_alert", false))
 
-      // 5. User advances to Day 2 again in Settings and returns to app -> Day 2 popup MUST appear again
+      // 6. Going offline again and advancing 2 days shows Day 2 notice again
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      isPremiumInDb = true
       prefs.edit().putLong("last_online_timestamp", day2OnlineBase).commit()
       com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
       com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(

@@ -187,7 +187,8 @@ class BillingManager(
                                     if (queryResult.responseCode == com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
                                         val activePurchase = purchases.firstOrNull { purchase ->
                                             purchase.purchaseState == com.android.billingclient.api.Purchase.PurchaseState.PURCHASED &&
-                                                (purchase.products.contains(PRODUCT_ID) || purchase.products.isNotEmpty())
+                                                !purchase.isSuspended &&
+                                                purchase.products.contains(PRODUCT_ID)
                                         }
                                         if (activePurchase != null) {
                                             SubscriptionFailsafeManager.markUserHasEverHadSubscription(appContext)
@@ -251,9 +252,10 @@ class BillingManager(
             }
             if (isRobolectric) return
             try {
-                Purchases.logLevel = LogLevel.DEBUG
+                Purchases.logLevel = if (com.example.BuildConfig.DEBUG) LogLevel.DEBUG else LogLevel.WARN
                 Purchases.configure(
                     PurchasesConfiguration.Builder(context.applicationContext, RadioLogApp.REVENUECAT_API_KEY)
+                        .entitlementVerificationMode(EntitlementVerificationMode.INFORMATIONAL)
                         .build()
                 )
             } catch (e: Exception) {
@@ -451,8 +453,8 @@ class BillingManager(
         val tokenChanged = playStoreStatus?.hasActivePurchase == true &&
             !playStoreStatus.purchaseToken.isNullOrBlank() &&
             playStoreStatus.purchaseToken != lastSyncedPurchaseToken
-        val effectiveForceServer = allowCacheFallback &&
-            (forceServerFetch || tokenChanged || SubscriptionFailsafeManager.shouldForceServerRefresh(context))
+        val effectiveForceServer = forceServerFetch ||
+            (allowCacheFallback && (tokenChanged || SubscriptionFailsafeManager.shouldForceServerRefresh(context)))
         val syncedInfo = if (isOnline && effectiveForceServer && playStoreStatus?.hasActivePurchase == true) {
             syncPlayPurchasesWithServer(playStoreStatus.purchaseToken)
         } else {
@@ -548,11 +550,16 @@ class BillingManager(
                 if (userCancelled) {
                     Log.i("BillingManager", "User cancelled purchase flow")
                 } else if (error.code == PurchasesErrorCode.ProductAlreadyPurchasedError) {
-                    Log.i("BillingManager", "Product already purchased, restoring subscription")
-                    SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
-                    restorePurchases { _ ->
-                        coroutineScope.launch(Dispatchers.Main) {
-                            onPurchaseSuccess()
+                    Log.i("BillingManager", "Product already purchased, verifying and restoring subscription")
+                    restorePurchases { restored ->
+                        if (!restored) {
+                            coroutineScope.launch(Dispatchers.Main) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not verify existing subscription. Please check your Google Play account.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 } else if (fallbackPackage != null) {
@@ -575,7 +582,8 @@ class BillingManager(
             },
             onSuccess = { _, customerInfo ->
                 fetchOfferings()
-                val hasActive = customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
+                val hasActive = customerInfo.entitlements.verification != VerificationResult.FAILED &&
+                    customerInfo.entitlements[ENTITLEMENT_ID]?.isActive == true
                 if (hasActive) {
                     handleCustomerInfo(customerInfo)
                     coroutineScope.launch {

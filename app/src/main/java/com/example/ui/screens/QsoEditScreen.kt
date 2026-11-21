@@ -393,7 +393,7 @@ fun QsoEditForm(
             }
         }
 
-        val isAnimated = settings?.animationsEnabled != false
+        val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
 
         // RST
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -851,7 +851,7 @@ fun EmbeddedQsoEditScreen(
     val currentQso by viewModel.currentQso.collectAsStateWithLifecycle()
     val isLookupLoading by viewModel.isLookupLoading.collectAsStateWithLifecycle()
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+    val isQrzConnected = settings?.isPremium == true && settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
     
     QsoEditForm(
         viewModel = viewModel,
@@ -877,7 +877,7 @@ fun QsoEditScreen(qsoId: Int,
     val currentQso by viewModel.currentQso.collectAsStateWithLifecycle()
     val isLookupLoading by viewModel.isLookupLoading.collectAsStateWithLifecycle()
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val isQrzConnected = settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
+    val isQrzConnected = settings?.isPremium == true && settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
 
     LaunchedEffect(qsoId) {
         if (qsoId != 0 && currentQso.id != qsoId) {

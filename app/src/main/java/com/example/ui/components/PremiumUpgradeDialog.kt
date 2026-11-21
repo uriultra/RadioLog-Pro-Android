@@ -342,7 +342,11 @@ fun PremiumUpgradeContent(
                     val planId = if (selectedPlanIsYearly) BillingManager.PLAN_YEARLY else BillingManager.PLAN_MONTHLY
                     billingManager.launchBillingFlow(activity, planId)
                 } else {
-                    onUpgradeSuccess()
+                    android.widget.Toast.makeText(
+                        context,
+                        "Unable to start Google Play purchase flow. Please try again.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                 }
             },
             modifier = Modifier

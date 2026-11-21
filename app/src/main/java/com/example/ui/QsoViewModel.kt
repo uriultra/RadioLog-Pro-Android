@@ -95,12 +95,30 @@ class QsoViewModel(
     private var qrzPageJob: kotlinx.coroutines.Job? = null
     
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                repository.migrateLegacyPlaintextCredentialsIfNeeded()
+            } catch (_: Exception) {}
+        }
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(1000)
                 if (autoUpdateTime && _currentQso.value.id == 0) {
                     val now = System.currentTimeMillis()
                     _currentQso.update { it.copy(startDate = now, endDate = now) }
+                }
+            }
+        }
+        // Automatically revert off locked 3rd+ log profiles when premium expires or is paused
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(repository.appSettings, repository.allLogProfiles) { settings, profiles ->
+                Pair(settings, profiles)
+            }.collect { (settings, profiles) ->
+                if (settings != null && !settings.isPremium && profiles.size > 2) {
+                    val currentIdx = profiles.indexOfFirst { it.id == settings.currentLogProfileId }
+                    if (currentIdx >= 2) {
+                        repository.setCurrentLogProfileId(profiles.first().id)
+                    }
                 }
             }
         }
@@ -260,6 +278,7 @@ class QsoViewModel(
 
     suspend fun lookupCallsignDirect(callsign: String): com.example.network.QrzResponse? {
         val settings = appSettings.value ?: return null
+        if (!settings.isPremium) return null
         if (callsign.isBlank()) return null
         return repository.lookupCallsign(callsign.trim(), settings.qrzUsername, settings.qrzPassword)
     }
@@ -272,7 +291,7 @@ class QsoViewModel(
     fun lookupCallsign(callsign: String) {
         val settings = appSettings.value ?: return
         val clean = callsign.trim().uppercase()
-        val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
+        val isQrzConnected = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
 
         lookupJob?.cancel()
         qrzPageJob?.cancel()
@@ -390,7 +409,8 @@ class QsoViewModel(
             if (qsoToSave.id == 0) {
                 var finalQso = qsoToSave
                 val currentSettings = appSettings.value
-                val qrzConnected = currentSettings?.qrzUsername?.isNotBlank() == true &&
+                val qrzConnected = currentSettings?.isPremium == true &&
+                    currentSettings.qrzUsername.isNotBlank() &&
                     currentSettings.qrzPassword.isNotBlank() &&
                     com.example.util.NetworkMonitor.isOnline.value
                 if ((finalQso.country.isBlank() || finalQso.dxcc.isBlank()) && qrzConnected) {
@@ -422,7 +442,7 @@ class QsoViewModel(
                 val settings = appSettings.value
                 val profile = currentLogProfile.value
                 val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
-                if (settings?.qrzLogSyncEnabled == true && syncKey.isNotBlank() && profile != null) {
+                if (settings?.isPremium == true && settings.qrzLogSyncEnabled && syncKey.isNotBlank() && profile != null) {
                     val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                         com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
                     }
@@ -452,6 +472,7 @@ class QsoViewModel(
     }
 
     fun exportCsv(context: Context, profileId: Int, uri: Uri) {
+        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
             val qsos = repository.getQsosForProfileSync(profileId)
             val profile = repository.getLogProfileSync(profileId)
@@ -462,12 +483,13 @@ class QsoViewModel(
                     outputStream.write(csvString.toByteArray())
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to export CSV: ${e.message}")
             }
         }
     }
 
     fun exportAdif(context: Context, profileId: Int, uri: Uri) {
+        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
             val qsos = repository.getQsosForProfileSync(profileId)
             val profile = repository.getLogProfileSync(profileId)
@@ -478,23 +500,25 @@ class QsoViewModel(
                     outputStream.write(adifString.toByteArray())
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to export ADIF: ${e.message}")
             }
         }
     }
 
     fun importAdif(context: Context, profileId: Int, uri: Uri) {
+        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        val content = inputStream.bufferedReader().readText()
+                        val content = AdifHelper.readBoundedText(inputStream)
                         var qsos = AdifHelper.parseAdif(content, profileId)
                         val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                        val allowQrzLookup = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
                         
                         qsos = qsos.map { qso ->
-                            if (qso.country.isBlank() || qso.operatorName.isBlank()) {
+                            if (allowQrzLookup && (qso.country.isBlank() || qso.operatorName.isBlank())) {
                                 val response = repository.lookupCallsign(qso.callsign, settings.qrzUsername, settings.qrzPassword)
                                 if (response != null) {
                                     qso.copy(
@@ -519,7 +543,7 @@ class QsoViewModel(
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to import ADIF: ${e.message}")
             } finally {
                 _isImporting.value = false
             }
@@ -560,6 +584,9 @@ class QsoViewModel(
             _isImporting.value = true
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    if (!settings.isPremium) return@withContext
+                    val effectiveApiKey = apiKey.trim()
                     val finalCallsign = callsign.trim().uppercase().ifBlank { "N0CALL" }
                     val finalGridSquare = com.example.util.LocationHelper.filterGridSquare(gridSquare.trim())
                     val profileId = repository.insertLogProfile(
@@ -567,17 +594,17 @@ class QsoViewModel(
                             logName = profileName.trim(),
                             callsign = finalCallsign,
                             gridSquare = finalGridSquare,
-                            qrzApiKey = apiKey.trim()
+                            qrzApiKey = effectiveApiKey
                         )
                     )
 
-                    val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                    val allowQrzLookup = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
                     val qsos = qsosToImport.map { rawQso ->
                         val baseQso = rawQso.copy(
                             logProfileId = profileId.toInt(),
                             myGridSquare = finalGridSquare.ifBlank { rawQso.myGridSquare }
                         )
-                        if (baseQso.country.isBlank() || baseQso.operatorName.isBlank()) {
+                        if (allowQrzLookup && (baseQso.country.isBlank() || baseQso.operatorName.isBlank())) {
                             val response = repository.lookupCallsign(baseQso.callsign, settings.qrzUsername, settings.qrzPassword)
                             if (response != null) {
                                 baseQso.copy(
@@ -599,7 +626,7 @@ class QsoViewModel(
                     if (qsos.isNotEmpty()) {
                         repository.insertQsos(qsos)
                     }
-                    if (apiKey.isNotBlank()) {
+                    if (effectiveApiKey.isNotBlank()) {
                         val cur = repository.getOrCreateSettingsSync()
                         repository.insertSettings(cur.copy(
                             currentLogProfileId = profileId.toInt(),
@@ -610,7 +637,7 @@ class QsoViewModel(
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("QsoViewModel", "Failed to import validated QSOs: ${e.message}")
             } finally {
                 _isImporting.value = false
             }
@@ -618,10 +645,16 @@ class QsoViewModel(
     }
 
     fun importAdifAsNewProfile(context: Context, uri: Uri, profileName: String? = null, apiKey: String = "") {
+        if (appSettings.value?.isPremium != true) return
         viewModelScope.launch {
             val fileName = profileName ?: getFileName(context, uri).take(20)
             val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { AdifHelper.readBoundedText(it) } ?: ""
+                } catch (e: Exception) {
+                    android.util.Log.w("QsoViewModel", "Failed to read ADIF import: ${e.message}")
+                    ""
+                }
             }
             val analysis = AdifHelper.analyzeAdif(content, 0)
             if (analysis.validQsos.isEmpty()) return@launch
@@ -677,27 +710,34 @@ class QsoViewModel(
             var finalName = name
             var finalGrid = gridSquare
             val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            val isPremium = settings.isPremium
+
+            // Enforce the 2-profile free tier limit at the ViewModel layer
+            if (!isPremium) {
+                val existingProfiles = repository.getAllLogProfilesSync()
+                if (existingProfiles.size >= 2) return@launch
+            }
             
             val cleanCall = callsign.trim().uppercase()
-            val user = qrzUser ?: settings.qrzUsername
-            val pass = qrzPass ?: settings.qrzPassword
-            val apiKey = qrzApiKey ?: ""
+            val user = if (isPremium) (qrzUser ?: settings.qrzUsername) else ""
+            val pass = if (isPremium) (qrzPass ?: settings.qrzPassword) else ""
+            val apiKey = if (isPremium) (qrzApiKey ?: "").trim() else ""
             
-            if (user.isNotBlank() && pass.isNotBlank() && com.example.util.NetworkMonitor.isOnline.value) {
+            if (isPremium && user.isNotBlank() && pass.isNotBlank() && com.example.util.NetworkMonitor.isOnline.value) {
                 val response = repository.lookupCallsign(cleanCall, user, pass)
                 if (response != null) {
                     if (finalName.isBlank() && !response.name.isNullOrBlank()) finalName = response.name
                     if (finalGrid.isBlank() && !response.grid.isNullOrBlank()) finalGrid = com.example.util.LocationHelper.formatGridSquare(response.grid)
                 }
             }
-            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey.trim())).toInt()
+            val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey)).toInt()
             val currentSettings = repository.getOrCreateSettingsSync()
             
             val updatedSettings = currentSettings.copy(
                 currentLogProfileId = id,
-                qrzUsername = qrzUser ?: currentSettings.qrzUsername,
-                qrzPassword = qrzPass ?: currentSettings.qrzPassword,
-                qrzLogSyncEnabled = if (apiKey.isNotBlank()) true else currentSettings.qrzLogSyncEnabled
+                qrzUsername = if (isPremium) (qrzUser ?: currentSettings.qrzUsername) else currentSettings.qrzUsername,
+                qrzPassword = if (isPremium) (qrzPass ?: currentSettings.qrzPassword) else currentSettings.qrzPassword,
+                qrzLogSyncEnabled = if (isPremium && apiKey.isNotBlank()) true else currentSettings.qrzLogSyncEnabled
             )
             repository.insertSettings(updatedSettings)
         }
@@ -705,31 +745,48 @@ class QsoViewModel(
 
     fun updateProfile(logProfile: LogProfile) {
         viewModelScope.launch {
-            repository.updateLogProfile(logProfile)
+            val isPremium = appSettings.value?.isPremium == true
+            val sanitized = if (isPremium) {
+                logProfile
+            } else {
+                val existing = repository.getLogProfileSync(logProfile.id)
+                logProfile.copy(qrzApiKey = existing?.qrzApiKey ?: "")
+            }
+            repository.updateLogProfile(sanitized)
         }
     }
 
     fun switchProfile(id: Int) {
         viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) {
+                val profiles = repository.getAllLogProfilesSync()
+                val idx = profiles.indexOfFirst { it.id == id }
+                if (idx >= 2) return@launch
+            }
             repository.setCurrentLogProfileId(id)
         }
     }
 
     suspend fun checkQrzConnection(username: String, password: String): Boolean {
+        if (appSettings.value?.isPremium != true) return false
         return repository.checkQrzConnection(username, password)
     }
 
     suspend fun checkQrzApiKey(apiKey: String): Boolean {
+        if (appSettings.value?.isPremium != true) return false
         return repository.checkQrzApiKey(apiKey)
     }
 
     fun updateQrzCredentials(username: String, password: String, apiKey: String = "") {
         viewModelScope.launch {
             val currentSettings = repository.getOrCreateSettingsSync()
+            val isClearing = username.isBlank() && password.isBlank()
+            if (!currentSettings.isPremium && !isClearing) return@launch
             repository.insertSettings(currentSettings.copy(qrzUsername = username, qrzPassword = password))
             
             val profile = currentLogProfile.value
-            if (profile != null && username.isNotBlank() && password.isNotBlank()) {
+            if (currentSettings.isPremium && profile != null && username.isNotBlank() && password.isNotBlank()) {
                 val response = repository.lookupCallsign(profile.callsign.trim(), username, password)
                 if (response != null) {
                     val finalName = response.name ?: profile.name
@@ -768,8 +825,13 @@ class QsoViewModel(
         onComplete()
         viewModelScope.launch {
             var finalQso = qsoToSave
-            if (finalQso.country.isBlank() && appSettings.value?.qrzUsername?.isNotBlank() == true) {
-                val response = repository.lookupCallsign(finalQso.callsign, appSettings.value!!.qrzUsername, appSettings.value!!.qrzPassword)
+            val currentSettings = appSettings.value
+            if (finalQso.country.isBlank() &&
+                currentSettings?.isPremium == true &&
+                currentSettings.qrzUsername.isNotBlank() &&
+                currentSettings.qrzPassword.isNotBlank()
+            ) {
+                val response = repository.lookupCallsign(finalQso.callsign, currentSettings.qrzUsername, currentSettings.qrzPassword)
                 if (response != null) {
                     finalQso = finalQso.copy(
                         operatorName = finalQso.operatorName.ifBlank { response.name ?: "" },
@@ -802,7 +864,7 @@ class QsoViewModel(
             val settings = appSettings.value
             val profile = currentLogProfile.value
             val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
-            if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
+            if (settings?.isPremium == true && settings.qrzLogSyncEnabled && profile != null && syncKey.isNotBlank()) {
                 val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                     com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
                 }
@@ -855,7 +917,7 @@ class QsoViewModel(
             val settings = appSettings.value
             val profile = currentLogProfile.value
             val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
-            if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
+            if (settings?.isPremium == true && settings.qrzLogSyncEnabled && profile != null && syncKey.isNotBlank()) {
                 val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
                     com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
                 }
@@ -897,6 +959,7 @@ class QsoViewModel(
     fun updateThemeMode(mode: Int) {
         viewModelScope.launch {
             val currentSettings = repository.getOrCreateSettingsSync()
+            if (!currentSettings.isPremium) return@launch
             repository.insertSettings(currentSettings.copy(themeMode = mode))
         }
     }
@@ -904,6 +967,7 @@ class QsoViewModel(
     fun updatePrimaryColor(color: Long) {
         viewModelScope.launch {
             val currentSettings = repository.getOrCreateSettingsSync()
+            if (!currentSettings.isPremium) return@launch
             repository.insertSettings(currentSettings.copy(primaryColor = color))
         }
     }

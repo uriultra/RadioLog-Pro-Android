@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.example.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,7 @@ object NetworkMonitor {
     private var testingOverride: Boolean? = null
 
     fun setOnlineForTesting(online: Boolean?) {
+        if (!BuildConfig.DEBUG) return
         testingOverride = online
         if (online != null) {
             _isOnline.value = online
@@ -29,7 +31,7 @@ object NetworkMonitor {
 
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm == null) {
-            _isOnline.value = true
+            _isOnline.value = false
             return
         }
 
@@ -57,8 +59,7 @@ object NetworkMonitor {
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 val active = cm.activeNetwork
                 if (active == null || active == network) {
-                    val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    _isOnline.value = hasInternet
+                    _isOnline.value = hasValidatedInternet(networkCapabilities)
                 }
             }
         }
@@ -69,6 +70,7 @@ object NetworkMonitor {
             try {
                 val request = NetworkRequest.Builder()
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     .build()
                 cm.registerNetworkCallback(request, callback)
             } catch (_: Exception) {
@@ -78,9 +80,11 @@ object NetworkMonitor {
     }
 
     fun isCurrentlyOnline(context: Context): Boolean {
-        testingOverride?.let {
-            _isOnline.value = it
-            return it
+        if (BuildConfig.DEBUG) {
+            testingOverride?.let {
+                _isOnline.value = it
+                return it
+            }
         }
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return _isOnline.value
@@ -89,9 +93,14 @@ object NetworkMonitor {
         return online
     }
 
+    private fun hasValidatedInternet(caps: NetworkCapabilities): Boolean {
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun checkConnectivity(cm: ConnectivityManager): Boolean {
         val activeNetwork = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return hasValidatedInternet(caps)
     }
 }

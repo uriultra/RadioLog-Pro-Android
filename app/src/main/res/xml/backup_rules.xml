@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude sensitive offline subscription entitlement tokens and cached RevenueCat identity/info from auto-backup -->
+    <!-- Exclude sensitive offline subscription entitlement tokens, cached RevenueCat identity/info, and encrypted QRZ credentials from auto-backup -->
     <exclude domain="sharedpref" path="subscription_failsafe_prefs.xml"/>
     <exclude domain="sharedpref" path="com_revenuecat_purchases_preferences.xml"/>
+    <exclude domain="sharedpref" path="secure_qrz_credentials.xml"/>
 </full-backup-content>

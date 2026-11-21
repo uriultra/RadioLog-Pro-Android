@@ -87,7 +87,7 @@ fun QsoListScreen(
     var selectedMode by rememberSaveable { mutableStateOf("All") }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
     
-    val isAnimated = settings?.animationsEnabled != false
+    val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
 
     val clearSearch = {
         searchQuery = ""
@@ -221,7 +221,7 @@ fun QsoListScreen(
                         modifier = Modifier.padding(top = 8.dp),
                         containerColor = MaterialTheme.colorScheme.background
                     ) {
-                        val isAnimated = settings?.animationsEnabled != false
+                        val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
                         NavigationRailItem(
                             selected = pagerState.currentPage == 0,
                             onClick = { scope.launch { if (isAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
@@ -398,7 +398,7 @@ fun QsoListScreen(
                                                         QsoItemCard(
                                                             qso = qso, 
                                                             onClick = { onQsoClick(qso) },
-                                                            modifier = if (settings?.animationsEnabled != false) Modifier.animateItem() else Modifier
+                                                            modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
                                                 }
@@ -429,7 +429,7 @@ fun QsoListScreen(
                                         EmbeddedDxClusterScreen(
                                             viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                             operatorCallsign = currentProfile?.callsign ?: "",
-                                            animationsEnabled = settings?.animationsEnabled != false,
+                                            animationsEnabled = isAnimated,
                                             onSpotClick = { spot ->
                                                 spotToLog = spot
                                             }
@@ -565,7 +565,7 @@ fun QsoListScreen(
                                                         QsoItemCard(
                                                             qso = qso, 
                                                             onClick = { onQsoClick(qso) },
-                                                            modifier = if (settings?.animationsEnabled != false) Modifier.animateItem() else Modifier
+                                                            modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
                                                 }
@@ -595,7 +595,7 @@ fun QsoListScreen(
                                         EmbeddedDxClusterScreen(
                                             viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                             operatorCallsign = currentProfile?.callsign ?: "",
-                                            animationsEnabled = settings?.animationsEnabled != false,
+                                            animationsEnabled = isAnimated,
                                             onSpotClick = { spot ->
                                                 spotToLog = spot
                                             }
@@ -655,7 +655,7 @@ fun QsoListScreen(
                         shadowElevation = 8.dp
                     ) {
                         Box(modifier = Modifier.padding(8.dp)) {
-                            val isAnimated = settings?.animationsEnabled != false
+                            val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
                             val indicatorOffset by if (isAnimated) {
                                 androidx.compose.animation.core.animateDpAsState(
                                     targetValue = (pagerState.currentPage * 52).dp,
