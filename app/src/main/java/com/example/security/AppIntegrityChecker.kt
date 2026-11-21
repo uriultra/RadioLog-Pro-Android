@@ -11,12 +11,11 @@ import java.security.MessageDigest
 
 object AppIntegrityChecker {
 
-    // Official release upload signing certificate SHA-256 fingerprint (rotated Nov 2026)
-    const val OFFICIAL_RELEASE_SHA256 = "E35FA8CFE88790CEE31B18C01D44BC9B6202A2B3A280D8A24BF53E085CF5569F"
+    // Official release upload signing certificate SHA-256 fingerprint (rotated Nov 2026; matches SHA-1 A6:97:...:97:9B)
+    const val OFFICIAL_RELEASE_SHA256 = "92077F152E81863BFD2516613AC4ED7E10A17907A174AF50AB41D9C825BFC93C"
 
-    // Google Play App Signing distribution certificate SHA-256 fingerprint (from Play Console -> App integrity -> Play App Signing -> Settings).
-    // Once populated, certificate pinning is strictly enforced for ALL installs including Google Play Store installs.
-    const val OFFICIAL_PLAY_APP_SIGNING_SHA256 = ""
+    // Google Play App Signing distribution certificate SHA-256 fingerprint (from Play Console -> App integrity -> Play App Signing)
+    const val OFFICIAL_PLAY_APP_SIGNING_SHA256 = "E35FA8CFE88790CEE31B18C01D44BC9B6202A2B3A280D8A24BF53E085CF5569F"
 
     @Volatile
     private var testTamperOverride: Boolean? = null
@@ -58,21 +57,15 @@ object AppIntegrityChecker {
                 return true
             }
 
-            val normalizedPlayCert = OFFICIAL_PLAY_APP_SIGNING_SHA256.replace(":", "").trim().uppercase()
-            val allowedCerts = buildSet {
-                add(OFFICIAL_RELEASE_SHA256.replace(":", "").trim().uppercase())
-                if (normalizedPlayCert.isNotBlank()) {
-                    add(normalizedPlayCert)
-                }
-            }
+            val allowedCerts = setOf(
+                OFFICIAL_RELEASE_SHA256.replace(":", "").trim().uppercase(),
+                OFFICIAL_PLAY_APP_SIGNING_SHA256.replace(":", "").trim().uppercase()
+            )
 
             val matchesOfficialCert = allowedCerts.any { it.equals(signatureSha256, ignoreCase = true) }
             if (!matchesOfficialCert) {
-                val allowUnpinnedPlayStore = normalizedPlayCert.isBlank() && isInstalledFromGooglePlay(context)
-                if (!allowUnpinnedPlayStore) {
-                    Log.e("AppIntegrityChecker", "Integrity check failed: APK signature does not match official release certificate")
-                    return true
-                }
+                Log.e("AppIntegrityChecker", "Integrity check failed: APK signature does not match official release or Play App Signing certificate")
+                return true
             }
 
             false

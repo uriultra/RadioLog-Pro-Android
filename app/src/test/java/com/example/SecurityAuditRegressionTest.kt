@@ -57,15 +57,18 @@ class SecurityAuditRegressionTest {
     }
 
     @Test
-    fun `C-1 rotated upload key fingerprint is pinned and old compromised key is removed`() {
+    fun `C-1 and H-5 both rotated upload key and Play App Signing fingerprints are pinned and old key is removed`() {
+        assertEquals(
+            "92077F152E81863BFD2516613AC4ED7E10A17907A174AF50AB41D9C825BFC93C",
+            AppIntegrityChecker.OFFICIAL_RELEASE_SHA256
+        )
         assertEquals(
             "E35FA8CFE88790CEE31B18C01D44BC9B6202A2B3A280D8A24BF53E085CF5569F",
-            AppIntegrityChecker.OFFICIAL_RELEASE_SHA256
+            AppIntegrityChecker.OFFICIAL_PLAY_APP_SIGNING_SHA256
         )
-        assertNotEquals(
-            "879067EF2CD2BB2B5B79125A993FD84D180D890DC0A2091116F9C8A8A6DF4EC2",
-            AppIntegrityChecker.OFFICIAL_RELEASE_SHA256
-        )
+        val oldCompromisedKey = "879067EF2CD2BB2B5B79125A993FD84D180D890DC0A2091116F9C8A8A6DF4EC2"
+        assertNotEquals(oldCompromisedKey, AppIntegrityChecker.OFFICIAL_RELEASE_SHA256)
+        assertNotEquals(oldCompromisedKey, AppIntegrityChecker.OFFICIAL_PLAY_APP_SIGNING_SHA256)
     }
 
     @Test
