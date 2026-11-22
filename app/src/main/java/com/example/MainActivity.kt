@@ -271,9 +271,15 @@ class MainActivity : ComponentActivity() {
             initialSetupSessionEvaluated = true
         }
 
+        var wasBackgrounded by remember { androidx.compose.runtime.mutableStateOf(false) }
+
         androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
+                if (event == Lifecycle.Event.ON_STOP) {
+                    wasBackgrounded = true
+                } else if (event == Lifecycle.Event.ON_RESUME) {
+                    val returnedFromBackground = wasBackgrounded
+                    wasBackgrounded = false
                     lifecycleOwner.lifecycleScope.launch {
                         try {
                             val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
@@ -281,6 +287,7 @@ class MainActivity : ComponentActivity() {
                                 ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
                                 ?: false
                             if (currentOnline) {
+                                showNoInternetDialog = false
                                 com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
                                     context = context,
                                     coroutineScope = this,
@@ -297,6 +304,8 @@ class MainActivity : ComponentActivity() {
                                 )
                                 if (com.example.billing.SubscriptionFailsafeManager.popupState.value != null) {
                                     showNoInternetDialog = false
+                                } else if (returnedFromBackground) {
+                                    showNoInternetDialog = true
                                 }
                             }
                         } catch (_: Exception) {}
