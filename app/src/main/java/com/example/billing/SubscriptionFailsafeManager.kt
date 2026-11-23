@@ -92,6 +92,12 @@ object SubscriptionFailsafeManager {
     private val _offlineDaysState = MutableStateFlow(0)
     val offlineDaysState: StateFlow<Int> = _offlineDaysState.asStateFlow()
 
+    private val _subscriptionExpirationMs = MutableStateFlow<Long?>(null)
+    val subscriptionExpirationMs: StateFlow<Long?> = _subscriptionExpirationMs.asStateFlow()
+
+    private val _subscriptionWillRenew = MutableStateFlow<Boolean?>(null)
+    val subscriptionWillRenew: StateFlow<Boolean?> = _subscriptionWillRenew.asStateFlow()
+
     private val checkMutex = Mutex()
 
     private fun getPrefs(context: Context): SharedPreferences {
@@ -174,6 +180,8 @@ object SubscriptionFailsafeManager {
         } else {
             editor.apply()
         }
+        _subscriptionExpirationMs.value = if (expirationMs > 0L) expirationMs else null
+        _subscriptionWillRenew.value = willRenew
     }
 
     fun hadPremiumBeforePause(context: Context): Boolean {
@@ -245,11 +253,19 @@ object SubscriptionFailsafeManager {
 
     fun getSavedSubscriptionExpirationMs(context: Context): Long? {
         val exp = getPrefs(context).getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
-        return if (exp > 0L) exp else null
+        val resolved = if (exp > 0L) exp else null
+        if (_subscriptionExpirationMs.value != resolved) {
+            _subscriptionExpirationMs.value = resolved
+        }
+        return resolved
     }
 
     fun getSavedSubscriptionWillRenew(context: Context): Boolean? {
-        return readWillRenew(getPrefs(context))
+        val resolved = readWillRenew(getPrefs(context))
+        if (_subscriptionWillRenew.value != resolved) {
+            _subscriptionWillRenew.value = resolved
+        }
+        return resolved
     }
 
     fun hasCustomerEverSubscribed(customerInfo: com.revenuecat.purchases.CustomerInfo): Boolean {
@@ -288,6 +304,9 @@ object SubscriptionFailsafeManager {
                     putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
                 }
             }
+        } else {
+            _subscriptionExpirationMs.value = if (newExp > 0L) newExp else null
+            _subscriptionWillRenew.value = newWillRenew
         }
     }
 
@@ -330,7 +349,9 @@ object SubscriptionFailsafeManager {
         val willRenew = readWillRenew(prefs)
         val expMs = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
         val effectiveNow = effectiveNowMs(prefs, nowMs)
-        return willRenew == false || (expMs in 1..effectiveNow)
+        return willRenew == false ||
+            (expMs in 1..effectiveNow) ||
+            ((hadPremiumBeforePause(context) || willRenew != null) && expMs <= 0L)
     }
 
     fun isCanceledOrExpiredInPlayStore(context: Context): Boolean {
@@ -562,6 +583,9 @@ object SubscriptionFailsafeManager {
         }
         val paused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         _isPaused.value = paused
+        val savedExp = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
+        _subscriptionExpirationMs.value = if (savedExp > 0L) savedExp else null
+        _subscriptionWillRenew.value = readWillRenew(prefs)
 
         val isOnline = NetworkMonitor.isCurrentlyOnline(context)
         if (!isOnline) {
@@ -841,7 +865,8 @@ object SubscriptionFailsafeManager {
                     val tempBillingManager = BillingManager(
                         context = context.applicationContext,
                         coroutineScope = this,
-                        onPurchaseSuccess = {}
+                        onPurchaseSuccess = {},
+                        autoQueryPurchasesOnInit = false
                     )
                     val hasActiveSub = try {
                         var res = tempBillingManager.checkPurchasesAsync(
@@ -1087,7 +1112,8 @@ object SubscriptionFailsafeManager {
                     val tempBillingManager = BillingManager(
                         context = context.applicationContext,
                         coroutineScope = scope,
-                        onPurchaseSuccess = {}
+                        onPurchaseSuccess = {},
+                        autoQueryPurchasesOnInit = false
                     )
                     try {
                         tempBillingManager.checkPurchasesAsync(

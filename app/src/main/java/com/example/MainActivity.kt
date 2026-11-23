@@ -100,9 +100,11 @@ class MainActivity : ComponentActivity() {
     )
 
     if (com.revenuecat.purchases.Purchases.isConfigured) {
+        var customerInfoUpdateJob: kotlinx.coroutines.Job? = null
         com.revenuecat.purchases.Purchases.sharedInstance.updatedCustomerInfoListener =
             com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
-                lifecycleScope.launch {
+                customerInfoUpdateJob?.cancel()
+                customerInfoUpdateJob = lifecycleScope.launch {
                     val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
                     val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
                     val expTime = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
@@ -147,6 +149,22 @@ class MainActivity : ComponentActivity() {
                                 viewModel.unlockAllPremiumFeatures()
                             }
                         }
+                    } else if (onlineNow &&
+                        playStoreStatus?.hasActivePurchase == true &&
+                        !playStoreSaysExpired &&
+                        customerInfo.entitlements.all.isEmpty() &&
+                        customerInfo.allPurchasedProductIds.isEmpty()
+                    ) {
+                        // On a fresh reinstall, RevenueCat initially emits an empty CustomerInfo for the
+                        // brand-new anonymous ID before Play purchases are synced/restored. Trigger a
+                        // verified server sync/restore instead of wiping metadata prematurely.
+                        com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
+                            context = this@MainActivity,
+                            coroutineScope = lifecycleScope,
+                            isPremiumCurrent = viewModel.appSettings.value?.isPremium == true,
+                            onUnlock = { viewModel.unlockAllPremiumFeatures() },
+                            onLock = { viewModel.pauseSubscription() }
+                        )
                     } else {
                         if (onlineNow || playStoreSaysExpired || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this@MainActivity)) {
                             com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this@MainActivity, forceClear = playStoreSaysExpired)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -96,5 +97,64 @@ class SettingsScreenTest {
             android.view.View.LAYOUT_DIRECTION_LTR,
             activity.window.decorView.layoutDirection
         )
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun testPremiumSubscriptionUpdatesNextChargeReactivelyAfterReinstall() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        com.example.billing.SubscriptionFailsafeManager.init(context)
+        com.example.util.NetworkMonitor.setOnlineForTesting(true)
+
+        val db = AppDatabase.getDatabase(context)
+        val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+        kotlinx.coroutines.runBlocking {
+            db.logProfileDao().insertLogProfile(com.example.data.LogProfile(id = 1, logName = "Default Log", callsign = "W1AW"))
+            db.appSettingsDao().updateSettings(
+                com.example.data.AppSettings(
+                    currentLogProfileId = 1,
+                    isPremium = true
+                )
+            )
+        }
+
+        val prefs = context.getSharedPreferences("test_prefs_reinstall_renewal", Context.MODE_PRIVATE)
+        val viewModel = QsoViewModel(repo, prefs)
+
+        composeTestRule.setContent {
+            SettingsScreen(
+                viewModel = viewModel,
+                onNavigateBack = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Navigate into Premium Subscription page
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Premium Subscription")).performClick()
+        composeTestRule.waitForIdle()
+
+        // Must never show "Next charge: Unknown"
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Unknown", substring = true)).assertDoesNotExist()
+
+        // Simulate background RevenueCat sync/restore completing with the renewal date
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 25, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val expectedFormatted = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
+            .format(cal.time)
+        com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+            context = context,
+            expirationTimeMs = cal.timeInMillis,
+            willRenew = true
+        )
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasText("Next charge: $expectedFormatted", substring = true)
+        ).assertExists()
+
+        com.example.util.NetworkMonitor.setOnlineForTesting(null)
     }
 }

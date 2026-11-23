@@ -645,4 +645,131 @@ class ExampleRobolectricTest {
     val resolved = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
     assertEquals(freshGoogleDate.time, resolved)
   }
+
+  @Test
+  fun `reinstall missing expiration forces server refresh and updates reactive metadata flows`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    com.example.billing.SubscriptionFailsafeManager.init(context)
+
+    assertEquals(null, com.example.billing.SubscriptionFailsafeManager.subscriptionExpirationMs.value)
+
+    // Play Store reports an active auto-renewing purchase on reinstall before RevenueCat returns expiration date
+    com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+      context = context,
+      expirationTimeMs = null,
+      willRenew = true
+    )
+    assertEquals(true, com.example.billing.SubscriptionFailsafeManager.shouldForceServerRefresh(context))
+    assertEquals(true, com.example.billing.SubscriptionFailsafeManager.subscriptionWillRenew.value)
+    assertEquals(null, com.example.billing.SubscriptionFailsafeManager.subscriptionExpirationMs.value)
+
+    // Once RevenueCat sync/restore completes, the reactive flow immediately receives the real expiration date
+    val expectedRenewalMs = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000L
+    com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+      context = context,
+      expirationTimeMs = expectedRenewalMs,
+      willRenew = true
+    )
+    assertEquals(expectedRenewalMs, com.example.billing.SubscriptionFailsafeManager.subscriptionExpirationMs.value)
+    assertEquals(expectedRenewalMs, com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context))
+    assertEquals(false, com.example.billing.SubscriptionFailsafeManager.shouldForceServerRefresh(context))
+  }
+
+  @Test
+  fun `selectRicherCustomerInfo preserves restored expiration on reinstall and respects Play Store expiration`() {
+    val now = java.util.Date()
+    val futureExp = java.util.Date(now.time + 30L * 24 * 60 * 60 * 1000L)
+    val validJson = org.json.JSONObject().put(
+      "subscriber",
+      org.json.JSONObject().put("subscriptions", org.json.JSONObject())
+    )
+    val emptyInfo = com.revenuecat.purchases.CustomerInfo(
+      entitlements = com.revenuecat.purchases.EntitlementInfos(
+        all = emptyMap(),
+        verification = com.revenuecat.purchases.VerificationResult.VERIFIED
+      ),
+      allExpirationDatesByProduct = emptyMap(),
+      allPurchaseDatesByProduct = emptyMap(),
+      requestDate = now,
+      schemaVersion = 3,
+      firstSeen = now,
+      originalAppUserId = "anon_new",
+      managementURL = null,
+      originalPurchaseDate = null,
+      jsonObject = validJson
+    )
+    val activeEntitlement = com.revenuecat.purchases.EntitlementInfo(
+      identifier = com.example.billing.BillingManager.ENTITLEMENT_ID,
+      isActive = true,
+      willRenew = true,
+      periodType = com.revenuecat.purchases.PeriodType.NORMAL,
+      latestPurchaseDate = now,
+      originalPurchaseDate = now,
+      expirationDate = futureExp,
+      store = com.revenuecat.purchases.Store.PLAY_STORE,
+      productIdentifier = com.example.billing.BillingManager.PRODUCT_ID,
+      productPlanIdentifier = com.example.billing.BillingManager.PLAN_MONTHLY,
+      isSandbox = false,
+      unsubscribeDetectedAt = null,
+      billingIssueDetectedAt = null,
+      ownershipType = com.revenuecat.purchases.OwnershipType.PURCHASED,
+      jsonObject = org.json.JSONObject(),
+      verification = com.revenuecat.purchases.VerificationResult.VERIFIED
+    )
+    val restoredInfo = com.revenuecat.purchases.CustomerInfo(
+      entitlements = com.revenuecat.purchases.EntitlementInfos(
+        all = mapOf(com.example.billing.BillingManager.ENTITLEMENT_ID to activeEntitlement),
+        verification = com.revenuecat.purchases.VerificationResult.VERIFIED
+      ),
+      allExpirationDatesByProduct = mapOf(
+        "${com.example.billing.BillingManager.PRODUCT_ID}:${com.example.billing.BillingManager.PLAN_MONTHLY}" to futureExp
+      ),
+      allPurchaseDatesByProduct = mapOf(com.example.billing.BillingManager.PRODUCT_ID to now),
+      requestDate = now,
+      schemaVersion = 3,
+      firstSeen = now,
+      originalAppUserId = "anon_restored",
+      managementURL = null,
+      originalPurchaseDate = now,
+      jsonObject = validJson
+    )
+    val basePlanKeyOnlyInfo = com.revenuecat.purchases.CustomerInfo(
+      entitlements = com.revenuecat.purchases.EntitlementInfos(
+        all = emptyMap(),
+        verification = com.revenuecat.purchases.VerificationResult.VERIFIED
+      ),
+      allExpirationDatesByProduct = mapOf(
+        "${com.example.billing.BillingManager.PRODUCT_ID}:${com.example.billing.BillingManager.PLAN_MONTHLY}" to futureExp
+      ),
+      allPurchaseDatesByProduct = emptyMap(),
+      requestDate = now,
+      schemaVersion = 3,
+      firstSeen = now,
+      originalAppUserId = "anon_baseplan",
+      managementURL = null,
+      originalPurchaseDate = now,
+      jsonObject = validJson
+    )
+
+    val activePlay = com.example.billing.PlayStoreSubscriptionStatus(
+      hasActivePurchase = true,
+      isAutoRenewing = true,
+      purchaseTimeMs = now.time,
+      purchaseToken = "tok_reinstall"
+    )
+    val expiredPlay = com.example.billing.PlayStoreSubscriptionStatus(
+      hasActivePurchase = false,
+      isAutoRenewing = false,
+      purchaseTimeMs = null
+    )
+
+    // Keeps restoredInfo when fetchedInfo timed out (null) or returned unsynced empty CustomerInfo
+    assertEquals(restoredInfo, com.example.billing.BillingManager.selectRicherCustomerInfo(null, restoredInfo, activePlay))
+    assertEquals(restoredInfo, com.example.billing.BillingManager.selectRicherCustomerInfo(emptyInfo, restoredInfo, activePlay))
+    // Never restores stale active info if Google Play says subscription is no longer active
+    assertEquals(emptyInfo, com.example.billing.BillingManager.selectRicherCustomerInfo(emptyInfo, restoredInfo, expiredPlay))
+    // Resolves base-plan qualified keys in allExpirationDatesByProduct
+    assertEquals(futureExp.time, com.example.billing.BillingManager.resolveExpirationTimeMs(basePlanKeyOnlyInfo))
+  }
 }

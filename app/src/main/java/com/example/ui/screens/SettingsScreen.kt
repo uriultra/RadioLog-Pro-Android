@@ -149,24 +149,13 @@ fun SettingsScreen(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    var isAutoRenewing by remember {
-        mutableStateOf(com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context))
-    }
-    var purchaseTime by remember {
-        mutableStateOf(com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context))
-    }
-    LaunchedEffect(settings?.isPremium) {
-        if (settings?.isPremium == false) {
-            isAutoRenewing = null
-            purchaseTime = null
-        } else if (settings?.isPremium == true) {
-            if (isAutoRenewing == null) {
-                isAutoRenewing = com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context)
-            }
-            if (purchaseTime == null) {
-                purchaseTime = com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context)
-            }
-        }
+    val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+    val savedExpirationMs by com.example.billing.SubscriptionFailsafeManager.subscriptionExpirationMs.collectAsStateWithLifecycle()
+    val savedWillRenew by com.example.billing.SubscriptionFailsafeManager.subscriptionWillRenew.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context)
+        com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionWillRenew(context)
     }
     
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -196,6 +185,22 @@ fun SettingsScreen(
             }
         )
     }
+    val billingExpirationMs by billingManager.expirationDate.collectAsStateWithLifecycle()
+    val billingWillRenew by billingManager.isAutoRenewing.collectAsStateWithLifecycle()
+    val isAutoRenewing = if (settings?.isPremium == true) {
+        savedWillRenew ?: billingWillRenew
+    } else {
+        null
+    }
+    val purchaseTime = if (settings?.isPremium == true) {
+        listOfNotNull(billingExpirationMs, savedExpirationMs).maxOrNull()
+    } else {
+        null
+    }
+    var activeSubscriptionFetchCount by remember { mutableStateOf(0) }
+    val isFetchingSubscriptionInfo = activeSubscriptionFetchCount > 0
+    var hasExhaustedExpirationRetries by remember { mutableStateOf(false) }
+
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
@@ -205,29 +210,8 @@ fun SettingsScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-
-        val job1 = coroutineScope.launch {
-            billingManager.isAutoRenewing.collect { renewing ->
-                if (renewing != null) {
-                    isAutoRenewing = renewing
-                } else if (viewModel.appSettings.value?.isPremium != true) {
-                    isAutoRenewing = null
-                }
-            }
-        }
-        val job2 = coroutineScope.launch {
-            billingManager.expirationDate.collect { exp ->
-                if (exp != null) {
-                    purchaseTime = exp
-                } else if (viewModel.appSettings.value?.isPremium != true) {
-                    purchaseTime = null
-                }
-            }
-        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            job1.cancel()
-            job2.cancel()
             billingManager.endConnection()
         }
     }
@@ -241,27 +225,76 @@ fun SettingsScreen(
     val isFoldableLargeScreen = minDimension >= 500 && (maxDimension < 1000 || (maxDimension.toFloat() / minDimension.toFloat()) <= 1.45f)
     val isTablet = configuration.smallestScreenWidthDp >= 600 || widthDp >= 840 || isFoldableLargeScreen
     val isSplitView = isFoldableLargeScreen || (isTablet && isLandscape)
+    var initialPremiumCheckCompleted by remember(currentPage, isSplitView) { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
         if (currentPage == SettingsPage.PREMIUM || isSplitView) {
-            val wasPremium = settings?.isPremium == true ||
-                viewModel.appSettings.value?.isPremium == true ||
-                (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context) &&
-                    com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
-            val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
-            if (hasSub == true) {
-                if (!wasPremium && !com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
-                    com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+            initialPremiumCheckCompleted = false
+            activeSubscriptionFetchCount++
+            try {
+                val wasPremium = settings?.isPremium == true ||
+                    viewModel.appSettings.value?.isPremium == true ||
+                    (!com.example.billing.SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context) &&
+                        com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(context))
+                val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+                if (hasSub == true) {
+                    if (!wasPremium && !com.example.billing.SubscriptionFailsafeManager.hasEverHadSubscription(context)) {
+                        com.example.ui.components.PremiumToastHelper.showPreviousPurchasesFound(context)
+                    }
+                    viewModel.unlockAllPremiumFeatures()
+                } else if (hasSub == false) {
+                    if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
+                        com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
+                    ) {
+                        com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
+                        viewModel.pauseSubscription()
+                    }
                 }
-                viewModel.unlockAllPremiumFeatures()
-            } else if (hasSub == false) {
-                if (com.example.util.NetworkMonitor.isCurrentlyOnline(context) ||
-                    com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(context)
+            } finally {
+                activeSubscriptionFetchCount = (activeSubscriptionFetchCount - 1).coerceAtLeast(0)
+                initialPremiumCheckCompleted = true
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(
+        currentPage,
+        isSplitView,
+        settings?.isPremium,
+        isOnline,
+        purchaseTime == null,
+        initialPremiumCheckCompleted
+    ) {
+        if (initialPremiumCheckCompleted &&
+            (currentPage == SettingsPage.PREMIUM || isSplitView) &&
+            settings?.isPremium == true &&
+            purchaseTime == null &&
+            isOnline
+        ) {
+            hasExhaustedExpirationRetries = false
+            activeSubscriptionFetchCount++
+            try {
+                var attempts = 0
+                while (attempts < 3 &&
+                    billingManager.expirationDate.value == null &&
+                    com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context) == null
                 ) {
-                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(context)
-                    viewModel.pauseSubscription()
+                    if (!com.revenuecat.purchases.Purchases.isConfigured) break
+                    kotlinx.coroutines.delay(1500L)
+                    val hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
+                    if (hasSub == false) break
+                    attempts++
+                }
+            } finally {
+                activeSubscriptionFetchCount = (activeSubscriptionFetchCount - 1).coerceAtLeast(0)
+                if (billingManager.expirationDate.value == null &&
+                    com.example.billing.SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context) == null
+                ) {
+                    hasExhaustedExpirationRetries = true
                 }
             }
+        } else if (purchaseTime != null) {
+            hasExhaustedExpirationRetries = false
         }
     }
 
@@ -275,7 +308,12 @@ fun SettingsScreen(
             var hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
             if (isAutoRenewing != false && hasSub != false) {
                 var attempts = 0
-                while (attempts < 20 && (billingManager.expirationDate.value ?: expTime) <= expTime) {
+                while (attempts < 20 &&
+                    (listOfNotNull(
+                        billingManager.expirationDate.value,
+                        com.example.billing.SubscriptionFailsafeManager.subscriptionExpirationMs.value
+                    ).maxOrNull() ?: expTime) <= expTime
+                ) {
                     kotlinx.coroutines.delay(3000L)
                     hasSub = billingManager.checkPurchasesAsync(forceServerFetch = true)
                     if (hasSub == false) break
@@ -2016,20 +2054,25 @@ fun SettingsScreen(
                 }
                 
                 SettingsPage.PREMIUM -> {
-                    val formattedDate = remember(purchaseTime) {
-                        if (purchaseTime != null) {
-                            val calendar = java.util.Calendar.getInstance()
-                            calendar.timeInMillis = purchaseTime!!
-                            val dateFormat = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
-                            dateFormat.format(calendar.time)
-                        } else {
-                            "Unknown"
+                    val isLoadingDate = purchaseTime == null &&
+                        settings?.isPremium == true &&
+                        (isFetchingSubscriptionInfo || (isOnline && !hasExhaustedExpirationRetries))
+                    val formattedDate = remember(purchaseTime, isLoadingDate, isOnline) {
+                        when {
+                            purchaseTime != null -> {
+                                val calendar = java.util.Calendar.getInstance()
+                                calendar.timeInMillis = purchaseTime
+                                val dateFormat = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
+                                dateFormat.format(calendar.time)
+                            }
+                            isLoadingDate -> "Loading..."
+                            !isOnline -> "Connect to internet to view"
+                            else -> "Unavailable"
                         }
                     }
 
                     val isSubscriptionPaused by com.example.billing.SubscriptionFailsafeManager.isPaused.collectAsStateWithLifecycle()
                     val offlineDays by com.example.billing.SubscriptionFailsafeManager.offlineDaysState.collectAsStateWithLifecycle()
-                    val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
 
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (isSubscriptionPaused) {

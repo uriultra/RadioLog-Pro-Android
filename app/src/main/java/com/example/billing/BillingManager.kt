@@ -82,6 +82,11 @@ class BillingManager(
             val activeEntitlementExp = customerInfo.entitlements.active[ENTITLEMENT_ID]?.expirationDate?.time
             if (activeEntitlementExp != null) return activeEntitlementExp
 
+            val anyActiveEntitlementExp = customerInfo.entitlements.active.values
+                .mapNotNull { it.expirationDate?.time }
+                .maxOrNull()
+            if (anyActiveEntitlementExp != null) return anyActiveEntitlementExp
+
             val activeProductSubExp = customerInfo.subscriptionsByProductIdentifier.entries
                 .filter { (id, sub) -> sub.isActive && (id == PRODUCT_ID || id.startsWith("$PRODUCT_ID:")) }
                 .mapNotNull { it.value.expiresDate?.time }
@@ -99,9 +104,42 @@ class BillingManager(
                 .maxOrNull()
             if (activeAllSubExp != null) return activeAllSubExp
 
+            val matchingProductExp = customerInfo.allExpirationDatesByProduct.entries
+                .filter { (id, _) -> id == PRODUCT_ID || id.startsWith("$PRODUCT_ID:") }
+                .mapNotNull { it.value?.time }
+                .maxOrNull()
+            if (matchingProductExp != null) return matchingProductExp
+
             return customerInfo.entitlements[ENTITLEMENT_ID]?.expirationDate?.time
                 ?: customerInfo.latestExpirationDate?.time
                 ?: customerInfo.allExpirationDatesByProduct[PRODUCT_ID]?.time
+        }
+
+        internal fun selectRicherCustomerInfo(
+            primary: CustomerInfo?,
+            fallback: CustomerInfo?,
+            playStoreStatus: PlayStoreSubscriptionStatus?
+        ): CustomerInfo? {
+            if (primary == null) return fallback
+            if (fallback == null) return primary
+            if (playStoreStatus?.hasActivePurchase == false) return primary
+
+            val primaryActive = primary.entitlements.verification != VerificationResult.FAILED &&
+                primary.entitlements[ENTITLEMENT_ID]?.isActive == true
+            val primaryExp = resolveExpirationTimeMs(primary)
+            if (primaryActive && primaryExp != null) return primary
+
+            val fallbackActive = fallback.entitlements.verification != VerificationResult.FAILED &&
+                fallback.entitlements[ENTITLEMENT_ID]?.isActive == true
+            val fallbackExp = resolveExpirationTimeMs(fallback)
+
+            if (fallbackActive && fallbackExp != null && (primaryActive || playStoreStatus?.hasActivePurchase == true)) {
+                return fallback
+            }
+            if (primaryActive && primaryExp == null && fallbackExp != null) {
+                return fallback
+            }
+            return primary
         }
 
         fun resolveWillRenew(
@@ -346,7 +384,7 @@ class BillingManager(
     }
 
     private suspend fun syncPlayPurchasesWithServer(purchaseToken: String?): CustomerInfo? =
-        withTimeoutOrNull(6000L) {
+        withTimeoutOrNull(8000L) {
             suspendCancellableCoroutine { continuation ->
                 var isCompleted = false
                 Purchases.sharedInstance.syncPurchasesWith(
@@ -358,12 +396,43 @@ class BillingManager(
                         }
                     },
                     onSuccess = { syncedInfo ->
-                        if (!purchaseToken.isNullOrBlank()) {
+                        val hasCompleteActiveInfo = syncedInfo.entitlements.verification != VerificationResult.FAILED &&
+                            syncedInfo.entitlements.active[ENTITLEMENT_ID] != null &&
+                            resolveExpirationTimeMs(syncedInfo) != null
+                        if (!purchaseToken.isNullOrBlank() && hasCompleteActiveInfo) {
                             lastSyncedPurchaseToken = purchaseToken
                         }
                         if (!isCompleted && continuation.isActive) {
                             isCompleted = true
                             continuation.resume(syncedInfo)
+                        }
+                    }
+                )
+            }
+        }
+
+    private suspend fun restorePlayPurchasesWithServer(purchaseToken: String?): CustomerInfo? =
+        withTimeoutOrNull(8000L) {
+            suspendCancellableCoroutine { continuation ->
+                var isCompleted = false
+                Purchases.sharedInstance.restorePurchasesWith(
+                    onError = { error ->
+                        Log.w("BillingManager", "restorePurchasesWith error: ${error.message}")
+                        if (!isCompleted && continuation.isActive) {
+                            isCompleted = true
+                            continuation.resume(null)
+                        }
+                    },
+                    onSuccess = { restoredInfo ->
+                        val hasCompleteActiveInfo = restoredInfo.entitlements.verification != VerificationResult.FAILED &&
+                            restoredInfo.entitlements.active[ENTITLEMENT_ID] != null &&
+                            resolveExpirationTimeMs(restoredInfo) != null
+                        if (!purchaseToken.isNullOrBlank() && hasCompleteActiveInfo) {
+                            lastSyncedPurchaseToken = purchaseToken
+                        }
+                        if (!isCompleted && continuation.isActive) {
+                            isCompleted = true
+                            continuation.resume(restoredInfo)
                         }
                     }
                 )
@@ -450,15 +519,35 @@ class BillingManager(
             return null
         }
 
+        val savedExpMs = SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context)
+        val missingExpirationDate = playStoreStatus?.hasActivePurchase == true &&
+            (savedExpMs == null || _expirationDate.value == null)
         val tokenChanged = playStoreStatus?.hasActivePurchase == true &&
             !playStoreStatus.purchaseToken.isNullOrBlank() &&
             playStoreStatus.purchaseToken != lastSyncedPurchaseToken
         val effectiveForceServer = forceServerFetch ||
+            missingExpirationDate ||
             (allowCacheFallback && (tokenChanged || SubscriptionFailsafeManager.shouldForceServerRefresh(context)))
-        val syncedInfo = if (isOnline && effectiveForceServer && playStoreStatus?.hasActivePurchase == true) {
+        var attemptedRestore = false
+        var serverSyncedInfo = if (isOnline && effectiveForceServer && playStoreStatus?.hasActivePurchase == true) {
             syncPlayPurchasesWithServer(playStoreStatus.purchaseToken)
         } else {
             null
+        }
+        // On a fresh reinstall, RevenueCat creates a new anonymous App User ID and syncPurchases()
+        // alone may return an unsynced/cached CustomerInfo without the transferred subscription or
+        // its expiration date. Fall back to restorePurchases() when Google Play confirms an active
+        // subscription so RevenueCat aliases/transfers the purchase and returns the renewal date.
+        if (isOnline &&
+            effectiveForceServer &&
+            playStoreStatus?.hasActivePurchase == true &&
+            (serverSyncedInfo == null ||
+                !evaluateCustomerInfoHasActive(serverSyncedInfo, playStoreStatus) ||
+                resolveExpirationTimeMs(serverSyncedInfo) == null)
+        ) {
+            attemptedRestore = true
+            val restoredInfo = restorePlayPurchasesWithServer(playStoreStatus.purchaseToken)
+            serverSyncedInfo = selectRicherCustomerInfo(restoredInfo, serverSyncedInfo, playStoreStatus)
         }
         val fetchPolicy = if (effectiveForceServer) {
             Purchases.sharedInstance.invalidateCustomerInfoCache()
@@ -467,35 +556,48 @@ class BillingManager(
             CacheFetchPolicy.CACHED_OR_FETCHED
         }
 
-        val result = withTimeoutOrNull(5000L) {
-            suspendCancellableCoroutine { continuation ->
+        val fetchedInfo = withTimeoutOrNull(6000L) {
+            suspendCancellableCoroutine<CustomerInfo?> { continuation ->
                 var isCompleted = false
-                fun finishWith(customerInfo: CustomerInfo) {
-                    val hasActive = evaluateCustomerInfoHasActive(customerInfo, playStoreStatus)
-                    handleCustomerInfo(customerInfo, playStoreStatus)
-                    if (!isCompleted && continuation.isActive) {
-                        isCompleted = true
-                        continuation.resume(hasActive)
-                    }
-                }
                 Purchases.sharedInstance.getCustomerInfoWith(
                     fetchPolicy = fetchPolicy,
                     onError = { error ->
                         Log.w("BillingManager", "checkPurchasesAsync error: ${error.message}")
                         _hasQueriedPurchases.value = true
-                        if (syncedInfo != null) {
-                            finishWith(syncedInfo)
-                        } else if (!isCompleted && continuation.isActive) {
+                        if (!isCompleted && continuation.isActive) {
                             isCompleted = true
                             continuation.resume(null)
                         }
                     },
                     onSuccess = { customerInfo ->
                         _hasQueriedPurchases.value = true
-                        finishWith(customerInfo)
+                        if (!isCompleted && continuation.isActive) {
+                            isCompleted = true
+                            continuation.resume(customerInfo)
+                        }
                     }
                 )
             }
+        }
+
+        var chosenInfo = selectRicherCustomerInfo(fetchedInfo, serverSyncedInfo, playStoreStatus)
+        if (isOnline &&
+            playStoreStatus?.hasActivePurchase == true &&
+            !attemptedRestore &&
+            (chosenInfo == null ||
+                !evaluateCustomerInfoHasActive(chosenInfo, playStoreStatus) ||
+                resolveExpirationTimeMs(chosenInfo) == null)
+        ) {
+            val restoredInfo = restorePlayPurchasesWithServer(playStoreStatus.purchaseToken)
+            chosenInfo = selectRicherCustomerInfo(restoredInfo, chosenInfo, playStoreStatus)
+        }
+
+        val result = if (chosenInfo != null) {
+            val hasActive = evaluateCustomerInfoHasActive(chosenInfo, playStoreStatus)
+            handleCustomerInfo(chosenInfo, playStoreStatus)
+            hasActive
+        } else {
+            null
         }
 
         if (result == null && effectiveForceServer && allowCacheFallback) {
@@ -691,6 +793,11 @@ class BillingManager(
                         playStoreStatus = playStoreStatus
                     )
                     handleCustomerInfo(customerInfo, playStoreStatus)
+                    if (hasActive && onlineNow && resolveExpirationTimeMs(customerInfo) == null) {
+                        coroutineScope.launch {
+                            checkPurchasesAsync(forceServerFetch = true)
+                        }
+                    }
                     if (hasActive && (onlineNow || !SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))) {
                         coroutineScope.launch {
                             withContext(Dispatchers.Main) {
@@ -738,10 +845,15 @@ class BillingManager(
 
         val resolvedWillRenew = resolveWillRenew(customerInfo, playStoreStatus)
         val expTime = resolveExpirationTimeMs(customerInfo)
+        val effectiveExpTime = expTime ?: if (isActive) {
+            SubscriptionFailsafeManager.getSavedSubscriptionExpirationMs(context)
+        } else {
+            null
+        }
 
         _isSubscriptionActive.value = isActive
         _isAutoRenewing.value = if (playStoreExpired) false else resolvedWillRenew
-        _expirationDate.value = if (playStoreExpired) null else expTime
+        _expirationDate.value = if (playStoreExpired) null else effectiveExpTime
 
         if (isActive || SubscriptionFailsafeManager.hasCustomerEverSubscribed(customerInfo)) {
             SubscriptionFailsafeManager.markUserHasEverHadSubscription(context)
@@ -749,8 +861,8 @@ class BillingManager(
         }
 
         if (isActive) {
-            if (expTime != null || resolvedWillRenew != null) {
-                SubscriptionFailsafeManager.recordEntitlementMetadata(context, expTime, resolvedWillRenew)
+            if (effectiveExpTime != null || resolvedWillRenew != null) {
+                SubscriptionFailsafeManager.recordEntitlementMetadata(context, effectiveExpTime, resolvedWillRenew)
             }
             if (isOnline) {
                 SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
