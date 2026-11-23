@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object NetworkMonitor {
+    private const val PREFS_NAME = "network_monitor_prefs"
+    private const val KEY_OFFLINE_DIALOG_SHOWN = "offline_dialog_shown"
+
     private val _isOnline = MutableStateFlow(true)
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
@@ -20,20 +23,55 @@ object NetworkMonitor {
     private var isActiveNetworkBlocked = false
     private var lastKnownCapabilitiesOnline = false
     private var testingOverride: Boolean? = null
+    @Volatile
+    private var appContextRef: Context? = null
 
     fun setOnlineForTesting(online: Boolean?) {
         if (!BuildConfig.DEBUG) return
         testingOverride = online
         if (online != null) {
-            _isOnline.value = online
+            setOnlineState(online)
+        }
+    }
+
+    fun hasShownOfflineDialogForCurrentDisconnect(context: Context): Boolean {
+        val appCtx = context.applicationContext ?: context
+        appContextRef = appCtx
+        return appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_OFFLINE_DIALOG_SHOWN, false)
+    }
+
+    fun markOfflineDialogShown(context: Context) {
+        val appCtx = context.applicationContext ?: context
+        appContextRef = appCtx
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_OFFLINE_DIALOG_SHOWN, true)
+            .apply()
+    }
+
+    fun resetOfflineDialogShown(context: Context? = null) {
+        val appCtx = context?.applicationContext ?: context ?: appContextRef ?: return
+        appContextRef = appCtx
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_OFFLINE_DIALOG_SHOWN, false)) {
+            prefs.edit().putBoolean(KEY_OFFLINE_DIALOG_SHOWN, false).apply()
+        }
+    }
+
+    private fun setOnlineState(online: Boolean) {
+        _isOnline.value = online
+        if (online) {
+            resetOfflineDialogShown()
         }
     }
 
     fun init(context: Context) {
+        appContextRef = context.applicationContext ?: context
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm == null) {
             if (!hasTestingOverride()) {
-                _isOnline.value = false
+                setOnlineState(false)
             }
             return
         }
@@ -62,7 +100,7 @@ object NetworkMonitor {
                     activeDefaultNetwork = network
                     isActiveNetworkBlocked = false
                     lastKnownCapabilitiesOnline = validated
-                    _isOnline.value = validated
+                    setOnlineState(validated)
                 }
             }
 
@@ -73,7 +111,7 @@ object NetworkMonitor {
                         activeDefaultNetwork = null
                         isActiveNetworkBlocked = false
                         lastKnownCapabilitiesOnline = false
-                        _isOnline.value = false
+                        setOnlineState(false)
                     }
                 }
             }
@@ -84,7 +122,7 @@ object NetworkMonitor {
                     activeDefaultNetwork = null
                     isActiveNetworkBlocked = false
                     lastKnownCapabilitiesOnline = false
-                    _isOnline.value = false
+                    setOnlineState(false)
                 }
             }
 
@@ -94,7 +132,7 @@ object NetworkMonitor {
                 synchronized(callbackLock) {
                     activeDefaultNetwork = network
                     lastKnownCapabilitiesOnline = validated
-                    _isOnline.value = validated && !isActiveNetworkBlocked
+                    setOnlineState(validated && !isActiveNetworkBlocked)
                 }
             }
 
@@ -104,7 +142,7 @@ object NetworkMonitor {
                     if (activeDefaultNetwork == null || activeDefaultNetwork == network) {
                         activeDefaultNetwork = network
                         isActiveNetworkBlocked = blocked
-                        _isOnline.value = lastKnownCapabilitiesOnline && !blocked
+                        setOnlineState(lastKnownCapabilitiesOnline && !blocked)
                     }
                 }
             }
@@ -123,7 +161,7 @@ object NetworkMonitor {
                         } else {
                             validatedNetworks.remove(network)
                         }
-                        _isOnline.value = validatedNetworks.isNotEmpty()
+                        setOnlineState(validatedNetworks.isNotEmpty())
                     }
                 }
 
@@ -131,7 +169,7 @@ object NetworkMonitor {
                     if (hasTestingOverride()) return
                     synchronized(callbackLock) {
                         validatedNetworks.remove(network)
-                        _isOnline.value = validatedNetworks.isNotEmpty()
+                        setOnlineState(validatedNetworks.isNotEmpty())
                     }
                 }
 
@@ -139,7 +177,7 @@ object NetworkMonitor {
                     if (hasTestingOverride()) return
                     synchronized(callbackLock) {
                         validatedNetworks.clear()
-                        _isOnline.value = false
+                        setOnlineState(false)
                     }
                 }
             }
@@ -156,9 +194,10 @@ object NetworkMonitor {
     }
 
     fun isCurrentlyOnline(context: Context): Boolean {
+        appContextRef = context.applicationContext ?: context
         if (BuildConfig.DEBUG) {
             testingOverride?.let {
-                _isOnline.value = it
+                setOnlineState(it)
                 return it
             }
         }
@@ -193,7 +232,7 @@ object NetworkMonitor {
                 isActiveNetworkBlocked = false
             }
             val effectiveOnline = online && !isActiveNetworkBlocked
-            _isOnline.value = effectiveOnline
+            setOnlineState(effectiveOnline)
             return effectiveOnline
         }
     }
