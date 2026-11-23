@@ -112,8 +112,8 @@ fun SettingsScreen(
     viewModel: QsoViewModel,
     onNavigateBack: () -> Unit,
     onResetApp: () -> Unit = {},
-    onPrivacyPolicyClick: () -> Unit = {},
-    onTermsClick: () -> Unit = {},
+    onPrivacyPolicyClick: (() -> Unit)? = null,
+    onTermsClick: (() -> Unit)? = null,
     onSimulateUpdate: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -1712,11 +1712,14 @@ fun SettingsScreen(
                         
                         OutlinedButton(
                             onClick = {
-                                onTermsClick()
-                                activeWebPopup = com.example.ui.components.WebPopupData(
-                                    url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
-                                    title = "Terms & Conditions"
-                                )
+                                if (onTermsClick != null) {
+                                    onTermsClick()
+                                } else {
+                                    activeWebPopup = com.example.ui.components.WebPopupData(
+                                        url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
+                                        title = "Terms & Conditions"
+                                    )
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
@@ -1727,11 +1730,14 @@ fun SettingsScreen(
                         
                         OutlinedButton(
                             onClick = {
-                                onPrivacyPolicyClick()
-                                activeWebPopup = com.example.ui.components.WebPopupData(
-                                    url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
-                                    title = "Privacy Policy"
-                                )
+                                if (onPrivacyPolicyClick != null) {
+                                    onPrivacyPolicyClick()
+                                } else {
+                                    activeWebPopup = com.example.ui.components.WebPopupData(
+                                        url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
+                                        title = "Privacy Policy"
+                                    )
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {

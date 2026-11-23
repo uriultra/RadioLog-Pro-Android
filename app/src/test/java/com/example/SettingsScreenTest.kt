@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -96,5 +97,45 @@ class SettingsScreenTest {
             android.view.View.LAYOUT_DIRECTION_LTR,
             activity.window.decorView.layoutDirection
         )
+    }
+
+    @Test
+    fun testAutomaticDateTimeDialogBlocksUntilEnabled() {
+        var openSettingsClicks = 0
+        val isAutoTimeEnabled = androidx.compose.runtime.mutableStateOf(false)
+
+        composeTestRule.setContent {
+            if (!isAutoTimeEnabled.value) {
+                com.example.ui.components.AutomaticDateTimeDialog(
+                    onOpenDateSettings = { openSettingsClicks++ }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Blocking dialog is displayed with no OK/Dismiss bypass
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasText("Automatic Date & Time Required")
+        ).assertExists()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("OK")).assertDoesNotExist()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Dismiss")).assertDoesNotExist()
+        composeTestRule.onNode(androidx.compose.ui.test.hasText("Exit App")).assertExists()
+
+        // Clicking Open System Settings triggers callback and keeps dialog blocking until AUTO_TIME becomes true
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasText("Open System Settings")
+        ).performClick()
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertEquals(1, openSettingsClicks)
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasText("Automatic Date & Time Required")
+        ).assertExists()
+
+        // Once Automatic Date & Time is enabled, dialog clears
+        isAutoTimeEnabled.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasText("Automatic Date & Time Required")
+        ).assertDoesNotExist()
     }
 }

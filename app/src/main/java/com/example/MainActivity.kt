@@ -47,6 +47,8 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.network.AppUpdateChecker
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.AutomaticDateTimeDialog
+import com.example.ui.components.isAutomaticDateTimeEnabled
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -111,9 +113,49 @@ class MainActivity : ComponentActivity() {
         val localFocusManager = LocalFocusManager.current
         val context = androidx.compose.ui.platform.LocalContext.current
         var showNoInternetDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
+        var isAutoTimeEnabled by remember {
+            androidx.compose.runtime.mutableStateOf(
+                isAutomaticDateTimeEnabled(context)
+            )
+        }
+
+        androidx.compose.runtime.DisposableEffect(context) {
+            val autoTimeObserver = object : android.database.ContentObserver(
+                android.os.Handler(android.os.Looper.getMainLooper())
+            ) {
+                override fun onChange(selfChange: Boolean) {
+                    isAutoTimeEnabled = isAutomaticDateTimeEnabled(context)
+                }
+            }
+            var registered = false
+            try {
+                context.contentResolver.registerContentObserver(
+                    android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.AUTO_TIME),
+                    false,
+                    autoTimeObserver
+                )
+                registered = true
+            } catch (_: Exception) {}
+            onDispose {
+                if (registered) {
+                    try {
+                        context.contentResolver.unregisterContentObserver(autoTimeObserver)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
 
         androidx.compose.runtime.LaunchedEffect(isOnline) {
-            showNoInternetDialog = !isOnline
+            isAutoTimeEnabled = isAutomaticDateTimeEnabled(context)
+            if (!isOnline) {
+                if (!com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context)) {
+                    showNoInternetDialog = true
+                    com.example.util.NetworkMonitor.markOfflineDialogShown(context)
+                }
+            } else {
+                com.example.util.NetworkMonitor.resetOfflineDialogShown(context)
+                showNoInternetDialog = false
+            }
         }
 
         var showPolicyUpdate by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -140,6 +182,18 @@ class MainActivity : ComponentActivity() {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     lifecycleOwner.lifecycleScope.launch {
+                        try {
+                            val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                            isAutoTimeEnabled = isAutomaticDateTimeEnabled(context)
+                            if (currentOnline) {
+                                com.example.util.NetworkMonitor.resetOfflineDialogShown(context)
+                                showNoInternetDialog = false
+                            } else if (!com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context)) {
+                                showNoInternetDialog = true
+                                com.example.util.NetworkMonitor.markOfflineDialogShown(context)
+                            }
+                        } catch (_: Exception) {}
+
                         try {
                             val result = AppUpdateChecker.checkForUpdate(context)
                             if (result.isUpdateAvailable) {
@@ -236,7 +290,7 @@ class MainActivity : ComponentActivity() {
                 },
                 text = { 
                     androidx.compose.material3.Text(
-                        "There is no internet connection and some features will be unavailable.",
+                        "No internet connection, some features may be unavailable.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     ) 
@@ -250,6 +304,24 @@ class MainActivity : ComponentActivity() {
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+            )
+          }
+
+          if (isOnline && !isAutoTimeEnabled) {
+            AutomaticDateTimeDialog(
+                onOpenDateSettings = {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)
+                        )
+                    } catch (_: Exception) {
+                        try {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                            )
+                        } catch (_: Exception) {}
                     }
                 }
             )

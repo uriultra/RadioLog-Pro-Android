@@ -89,6 +89,7 @@ SENSITIVE_MODIFIED_FILES = {
     "app/src/main/java/com/example/ui/screens/SettingsScreen.kt",
     "app/src/test/java/com/example/ExampleRobolectricTest.kt",
     "app/src/test/java/com/example/SecurityAuditRegressionTest.kt",
+    "app/src/test/java/com/example/SettingsScreenTest.kt",
 }
 
 SUBSCRIPTION_REGEX = re.compile(

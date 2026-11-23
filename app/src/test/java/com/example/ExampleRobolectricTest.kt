@@ -160,4 +160,42 @@ class ExampleRobolectricTest {
       }
     }
   }
+
+  @Test
+  fun `isAutomaticDateTimeEnabled reflects system Settings Global AUTO_TIME`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    android.provider.Settings.Global.putInt(context.contentResolver, android.provider.Settings.Global.AUTO_TIME, 0)
+    assertFalse(com.example.ui.components.isAutomaticDateTimeEnabled(context))
+    android.provider.Settings.Global.putInt(context.contentResolver, android.provider.Settings.Global.AUTO_TIME, 1)
+    assertTrue(com.example.ui.components.isAutomaticDateTimeEnabled(context))
+  }
+
+  @Test
+  fun `offline dialog flag triggers once per disconnect and resets upon reconnecting`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    try {
+      com.example.util.NetworkMonitor.resetOfflineDialogShown(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+
+      // First time offline -> not yet shown
+      assertFalse(com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context))
+
+      // Dialog shown and marked -> stays marked while still disconnected
+      com.example.util.NetworkMonitor.markOfflineDialogShown(context)
+      assertTrue(com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context))
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      assertTrue(com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context))
+
+      // Reconnecting online automatically resets the flag
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      assertFalse(com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context))
+
+      // Disconnecting again allows showing the dialog once more
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      assertFalse(com.example.util.NetworkMonitor.hasShownOfflineDialogForCurrentDisconnect(context))
+    } finally {
+      com.example.util.NetworkMonitor.resetOfflineDialogShown(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+    }
+  }
 }
