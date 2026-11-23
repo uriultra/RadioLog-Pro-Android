@@ -157,4 +157,59 @@ class SettingsScreenTest {
 
         com.example.util.NetworkMonitor.setOnlineForTesting(null)
     }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun testSettingsScreenShowsDateTamperedBannerWhenPausedByClockTamper() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+        try {
+            com.example.util.NetworkMonitor.setOnlineForTesting(true)
+            com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            com.example.util.NetworkMonitor.setOnlineForTesting(false)
+            com.example.billing.SubscriptionFailsafeManager.setAutomaticDateTimeForTesting(false)
+            com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(
+                context = context,
+                isManualTimeSetEvent = true
+            )
+
+            val db = AppDatabase.getDatabase(context)
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            kotlinx.coroutines.runBlocking {
+                db.logProfileDao().insertLogProfile(com.example.data.LogProfile(id = 1, logName = "Default Log", callsign = "W1AW"))
+                db.appSettingsDao().updateSettings(
+                    com.example.data.AppSettings(
+                        currentLogProfileId = 1,
+                        isPremium = false
+                    )
+                )
+            }
+            val prefs = context.getSharedPreferences("test_prefs_clock_tamper_banner", Context.MODE_PRIVATE)
+            val viewModel = QsoViewModel(repo, prefs)
+
+            composeTestRule.setContent {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = {}
+                )
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("Premium Subscription")).performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNode(
+                androidx.compose.ui.test.hasText("Subscription Paused (Date Tampered)")
+            ).assertExists()
+            composeTestRule.onNode(
+                androidx.compose.ui.test.hasText("tampered with while offline", substring = true)
+            ).assertExists()
+        } finally {
+            com.example.billing.SubscriptionFailsafeManager.setAutomaticDateTimeForTesting(null)
+            com.example.util.NetworkMonitor.setOnlineForTesting(null)
+            com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+        }
+    }
 }

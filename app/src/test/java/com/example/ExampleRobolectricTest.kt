@@ -772,4 +772,104 @@ class ExampleRobolectricTest {
     // Resolves base-plan qualified keys in allExpirationDatesByProduct
     assertEquals(futureExp.time, com.example.billing.BillingManager.resolveExpirationTimeMs(basePlanKeyOnlyInfo))
   }
+
+  @Test
+  fun `offline date tampering backward forward or manual TIME_SET pauses immediately with date-tampered message`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("subscription_failsafe_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+
+    try {
+      // Case A: Backward clock jump while offline
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+
+      val now = System.currentTimeMillis()
+      prefs.edit().putLong("last_seen_wall_clock_ms", now + 24 * 60 * 60 * 1000L).commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
+
+      var paused = false
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertTrue(paused)
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper(context))
+      val backwardPopup = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertNotNull(backwardPopup)
+      assertEquals(com.example.billing.SubscriptionFailsafeManager.PopupType.CLOCK_TAMPER_PAUSED, backwardPopup?.popupType)
+      assertEquals("Subscription Paused", backwardPopup?.title)
+      assertTrue(backwardPopup?.message?.contains("tampered with while offline", ignoreCase = true) == true)
+      assertTrue(backwardPopup?.message?.contains("reconnect to the internet", ignoreCase = true) == true)
+      assertFalse(backwardPopup?.message?.contains("7 days") == true)
+
+      // Reconnecting online clears clock-tamper pause state
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper(context))
+      assertFalse(com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper.value)
+
+      // Case B: Forward wall-clock jump faster than monotonic elapsedRealtime while offline
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      val currentElapsed = android.os.SystemClock.elapsedRealtime()
+      prefs.edit()
+        .putLong("last_seen_wall_clock_ms", System.currentTimeMillis() - 2 * 60 * 60 * 1000L)
+        .putLong("last_seen_elapsed_ms", currentElapsed)
+        .commit()
+      com.example.billing.SubscriptionFailsafeManager.reSignStateForTesting(context)
+
+      paused = false
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertTrue(paused)
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper(context))
+      val forwardPopup = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertEquals(com.example.billing.SubscriptionFailsafeManager.PopupType.CLOCK_TAMPER_PAUSED, forwardPopup?.popupType)
+      assertTrue(forwardPopup?.message?.contains("tampered with while offline", ignoreCase = true) == true)
+
+      // Case C: Manual ACTION_TIME_CHANGED while offline with automatic date/time disabled
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(true)
+      com.example.billing.SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+      com.example.util.NetworkMonitor.setOnlineForTesting(false)
+      com.example.billing.SubscriptionFailsafeManager.setAutomaticDateTimeForTesting(false)
+
+      com.example.billing.SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(
+        context = context,
+        isManualTimeSetEvent = true
+      )
+      paused = false
+      com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+        context = context,
+        isPremium = true,
+        onPause = { paused = true }
+      )
+      assertTrue(paused)
+      assertTrue(com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper(context))
+      val manualPopup = com.example.billing.SubscriptionFailsafeManager.popupState.value
+      assertEquals(com.example.billing.SubscriptionFailsafeManager.PopupType.CLOCK_TAMPER_PAUSED, manualPopup?.popupType)
+      assertTrue(manualPopup?.message?.contains("tampered with while offline", ignoreCase = true) == true)
+    } finally {
+      com.example.billing.SubscriptionFailsafeManager.setAutomaticDateTimeForTesting(null)
+      com.example.util.NetworkMonitor.setOnlineForTesting(null)
+      com.example.billing.SubscriptionFailsafeManager.dismissPopup(context)
+    }
+  }
+
+  @Test
+  fun `isAutomaticDateTimeEnabled reflects system Settings Global AUTO_TIME`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.billing.SubscriptionFailsafeManager.setAutomaticDateTimeForTesting(null)
+    android.provider.Settings.Global.putInt(context.contentResolver, android.provider.Settings.Global.AUTO_TIME, 0)
+    assertFalse(com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context))
+    android.provider.Settings.Global.putInt(context.contentResolver, android.provider.Settings.Global.AUTO_TIME, 1)
+    assertTrue(com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context))
+  }
 }

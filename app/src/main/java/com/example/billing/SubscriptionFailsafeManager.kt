@@ -50,6 +50,7 @@ object SubscriptionFailsafeManager {
     private const val KEY_SHOWN_DAY_4_WARNING = "shown_day_4_warning"
     private const val KEY_SHOWN_DAY_7_PAUSED_ALERT = "shown_day_7_paused_alert"
     private const val KEY_IS_PAUSED_BY_FAILSAFE = "is_paused_by_failsafe"
+    private const val KEY_PAUSED_DUE_TO_CLOCK_TAMPER = "is_paused_due_to_clock_tamper"
     private const val KEY_HAD_PREMIUM_BEFORE_PAUSE = "had_premium_before_pause"
     private const val KEY_SUBSCRIPTION_EXPIRATION_MS = "subscription_expiration_ms"
     private const val KEY_SUBSCRIPTION_WILL_RENEW = "subscription_will_renew"
@@ -68,6 +69,7 @@ object SubscriptionFailsafeManager {
         DAY_2_WARNING,
         DAY_4_WARNING,
         DAY_7_PAUSED,
+        CLOCK_TAMPER_PAUSED,
         REACTIVATED,
         ENDED
     }
@@ -83,11 +85,17 @@ object SubscriptionFailsafeManager {
     @Volatile
     private var appContextRef: Context? = null
 
+    @Volatile
+    private var autoTimeOverrideForTesting: Boolean? = null
+
     private val _popupState = MutableStateFlow<FailsafePopup?>(null)
     val popupState: StateFlow<FailsafePopup?> = _popupState.asStateFlow()
 
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
+    private val _isPausedDueToClockTamper = MutableStateFlow(false)
+    val isPausedDueToClockTamper: StateFlow<Boolean> = _isPausedDueToClockTamper.asStateFlow()
 
     private val _offlineDaysState = MutableStateFlow(0)
     val offlineDaysState: StateFlow<Int> = _offlineDaysState.asStateFlow()
@@ -99,6 +107,34 @@ object SubscriptionFailsafeManager {
     val subscriptionWillRenew: StateFlow<Boolean?> = _subscriptionWillRenew.asStateFlow()
 
     private val checkMutex = Mutex()
+
+    fun setAutomaticDateTimeForTesting(enabled: Boolean?) {
+        if (!BuildConfig.DEBUG) return
+        autoTimeOverrideForTesting = enabled
+    }
+
+    fun isAutomaticDateTimeEnabled(context: Context): Boolean {
+        autoTimeOverrideForTesting?.let { return it }
+        return try {
+            android.provider.Settings.Global.getInt(
+                context.contentResolver,
+                android.provider.Settings.Global.AUTO_TIME,
+                1
+            ) == 1
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun isPausedDueToClockTamper(context: Context): Boolean {
+        val prefs = getPrefs(context)
+        val value = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false) &&
+            prefs.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
+        if (_isPausedDueToClockTamper.value != value) {
+            _isPausedDueToClockTamper.value = value
+        }
+        return value
+    }
 
     private fun getPrefs(context: Context): SharedPreferences {
         val appCtx = context.applicationContext ?: context
@@ -417,11 +453,16 @@ object SubscriptionFailsafeManager {
     }
 
     /**
-     * Computes offline elapsed time monotonically. Backward system clock changes NEVER reset
-     * the offline failsafe timer, NEVER clear paused state, and pause offline premium if a
-     * significant backward jump occurs while offline.
+     * Computes offline elapsed time monotonically. System clock tampering while offline
+     * (backward jump, forward jump faster than monotonic elapsedRealtime, or manual TIME_SET
+     * with automatic date/time disabled) immediately pauses offline premium until the user
+     * reconnects to the internet.
      */
-    private fun computeOfflineDurationMs(context: Context, updateState: Boolean = true): Long {
+    private fun computeOfflineDurationMs(
+        context: Context,
+        updateState: Boolean = true,
+        isManualTimeSetEvent: Boolean = false
+    ): Long {
         val prefs = getPrefs(context)
         val now = System.currentTimeMillis()
         val currentElapsed = SystemClock.elapsedRealtime()
@@ -446,6 +487,14 @@ object SubscriptionFailsafeManager {
         } else {
             0L
         }
+        val clockJumpedForward =
+            lastSeenWallClock > 0L &&
+                lastSeenElapsed >= 0L &&
+                currentElapsed >= lastSeenElapsed &&
+                ((now - lastSeenWallClock) - (currentElapsed - lastSeenElapsed)) > CLOCK_ROLLBACK_TOLERANCE_MS
+        val manualTimeChangeOffline = isManualTimeSetEvent && !isAutomaticDateTimeEnabled(context)
+        val clockTampered = clockMovedBackward || clockJumpedForward || manualTimeChangeOffline
+
         val newAccumulatedOffline = (savedAccumulatedOffline + deltaElapsed).coerceAtLeast(savedAccumulatedOffline)
         val newOfflineStartElapsed = if (!isOnline) {
             if (savedOfflineStartElapsed < 0L) currentElapsed else savedOfflineStartElapsed
@@ -464,9 +513,11 @@ object SubscriptionFailsafeManager {
         // Never allow wall clock rollback to shrink lastSeenWallClock or clear pause state
         val newLastSeenWallClock = maxOf(lastSeenWallClock, now)
         val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+        val alreadyPausedDueToTamper = alreadyPaused && prefs.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
         val hasValidPremium = hadPremiumBeforePause(context)
-        val pauseDueToClockRollback = !isOnline && clockMovedBackward && hasValidPremium
-        val newPaused = alreadyPaused || pauseDueToClockRollback
+        val pauseDueToClockTamper = !isOnline && clockTampered && hasValidPremium
+        val newPaused = alreadyPaused || pauseDueToClockTamper
+        val newPausedDueToTamper = alreadyPausedDueToTamper || (!alreadyPaused && pauseDueToClockTamper)
 
         val effectiveDurationMs = if (newPaused) {
             maxOf(baseDurationMs, SEVEN_DAYS_MS)
@@ -480,7 +531,8 @@ object SubscriptionFailsafeManager {
                     currentElapsed != lastSeenElapsed ||
                     newAccumulatedOffline != savedAccumulatedOffline ||
                     newOfflineStartElapsed != savedOfflineStartElapsed ||
-                    newPaused != alreadyPaused
+                    newPaused != alreadyPaused ||
+                    newPausedDueToTamper != alreadyPausedDueToTamper
 
             if (shouldPersist) {
                 applySignedEdit(
@@ -492,17 +544,22 @@ object SubscriptionFailsafeManager {
                     accumulatedOfflineMs = newAccumulatedOffline,
                     lastSeenWallClockMs = newLastSeenWallClock,
                     lastSeenElapsedMs = currentElapsed
-                )
+                ) {
+                    putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, newPausedDueToTamper)
+                }
             }
             if (newPaused) {
                 _isPaused.value = true
+                if (newPausedDueToTamper) {
+                    _isPausedDueToClockTamper.value = true
+                }
             }
         }
 
         return effectiveDurationMs
     }
 
-    fun handleBackgroundTimeOrDateChanged(context: Context) {
+    fun handleBackgroundTimeOrDateChanged(context: Context, isManualTimeSetEvent: Boolean = false) {
         val appContext = context.applicationContext ?: context
         val prefs = getPrefs(appContext)
         val isOnline = NetworkMonitor.isCurrentlyOnline(appContext)
@@ -534,7 +591,11 @@ object SubscriptionFailsafeManager {
             return
         }
 
-        val offlineDurationMs = computeOfflineDurationMs(appContext, updateState = true)
+        val offlineDurationMs = computeOfflineDurationMs(
+            context = appContext,
+            updateState = true,
+            isManualTimeSetEvent = isManualTimeSetEvent
+        )
         _offlineDaysState.value = (offlineDurationMs / ONE_DAY_MS).toInt()
 
         // Never unpause or re-unlock premium offline. If paused or invalid, ensure DB is locked.
@@ -583,6 +644,7 @@ object SubscriptionFailsafeManager {
         }
         val paused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         _isPaused.value = paused
+        _isPausedDueToClockTamper.value = paused && prefs.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
         val savedExp = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
         _subscriptionExpirationMs.value = if (savedExp > 0L) savedExp else null
         _subscriptionWillRenew.value = readWillRenew(prefs)
@@ -624,7 +686,7 @@ object SubscriptionFailsafeManager {
                         .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
                         .apply()
                 }
-                PopupType.DAY_7_PAUSED -> {
+                PopupType.DAY_7_PAUSED, PopupType.CLOCK_TAMPER_PAUSED -> {
                     prefs.edit()
                         .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
                         .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
@@ -686,10 +748,12 @@ object SubscriptionFailsafeManager {
             putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+            putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
             putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
             putBoolean(KEY_PENDING_SUBSCRIPTION_ENDED_POPUP, false)
         }
         _isPaused.value = false
+        _isPausedDueToClockTamper.value = false
         _offlineDaysState.value = 0
     }
 
@@ -717,11 +781,13 @@ object SubscriptionFailsafeManager {
             putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+            putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
             if (hadSubEver) {
                 putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
             }
         }
         _isPaused.value = false
+        _isPausedDueToClockTamper.value = false
         _offlineDaysState.value = 0
     }
 
@@ -775,6 +841,7 @@ object SubscriptionFailsafeManager {
         when {
             pausedNow -> {
                 val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+                val pausedDueToClockTamper = prefs.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
                 val shownDay7 = prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                 if (!alreadyPaused || isPremium) {
                     applySignedEdit(
@@ -784,19 +851,31 @@ object SubscriptionFailsafeManager {
                         isPaused = true
                     )
                     _isPaused.value = true
+                    _isPausedDueToClockTamper.value = pausedDueToClockTamper
                     onPause()
                 } else {
                     _isPaused.value = true
+                    _isPausedDueToClockTamper.value = pausedDueToClockTamper
                 }
                 if (!shownDay7) {
-                    val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
-                    _popupState.value = FailsafePopup(
-                        title = "Subscription Paused",
-                        message = "Your device hasn't had an internet connection for $durationText, so the app could not perform its weekly subscription check.\n\nYour premium subscription has been paused. The moment you connect to the internet, the app will check for an active subscription and immediately reactivate your premium features.",
-                        isPausedAlert = true,
-                        isReactivatedAlert = false,
-                        popupType = PopupType.DAY_7_PAUSED
-                    )
+                    if (pausedDueToClockTamper) {
+                        _popupState.value = FailsafePopup(
+                            title = "Subscription Paused",
+                            message = "Your phone's date has been tampered with while offline, so your premium subscription will remain paused until you reconnect to the internet.\n\nOnce you reconnect to the internet, the app will verify your subscription and immediately reactivate your premium features.",
+                            isPausedAlert = true,
+                            isReactivatedAlert = false,
+                            popupType = PopupType.CLOCK_TAMPER_PAUSED
+                        )
+                    } else {
+                        val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
+                        _popupState.value = FailsafePopup(
+                            title = "Subscription Paused",
+                            message = "Your device hasn't had an internet connection for $durationText, so the app could not perform its weekly subscription check.\n\nYour premium subscription has been paused. The moment you connect to the internet, the app will check for an active subscription and immediately reactivate your premium features.",
+                            isPausedAlert = true,
+                            isReactivatedAlert = false,
+                            popupType = PopupType.DAY_7_PAUSED
+                        )
+                    }
                 }
             }
             offlineDurationMs >= FOUR_DAYS_MS -> {
@@ -907,9 +986,11 @@ object SubscriptionFailsafeManager {
                                 putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                                putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
                                 putBoolean(KEY_PENDING_SUBSCRIPTION_ENDED_POPUP, false)
                             }
                             _isPaused.value = false
+                            _isPausedDueToClockTamper.value = false
                             _offlineDaysState.value = 0
                             onUnlock()
 
@@ -944,11 +1025,13 @@ object SubscriptionFailsafeManager {
                                 putBoolean(KEY_SHOWN_DAY_2_WARNING, false)
                                 putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+                                putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
                                 if (hadSubEver) {
                                     putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
                                 }
                             }
                             _isPaused.value = false
+                            _isPausedDueToClockTamper.value = false
                             _offlineDaysState.value = 0
                             onLock()
 
@@ -1042,8 +1125,10 @@ object SubscriptionFailsafeManager {
             putBoolean(KEY_SHOWN_DAY_2_WARNING, days > 2)
             putBoolean(KEY_SHOWN_DAY_4_WARNING, days > 4)
             putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+            putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
         }
         _isPaused.value = false
+        _isPausedDueToClockTamper.value = false
         checkOfflineStatus(context = context, isPremium = true, onPause = onPause)
     }
 
@@ -1219,6 +1304,16 @@ object SubscriptionFailsafeManager {
         lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
             val timeAndConnectivityReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
+                    val action = intent?.action
+                    if (action == Intent.ACTION_TIME_CHANGED ||
+                        action == Intent.ACTION_DATE_CHANGED ||
+                        action == Intent.ACTION_TIMEZONE_CHANGED
+                    ) {
+                        handleBackgroundTimeOrDateChanged(
+                            context = appContext,
+                            isManualTimeSetEvent = (action == Intent.ACTION_TIME_CHANGED)
+                        )
+                    }
                     triggerChannel.trySend(Unit)
                     lifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                         try {

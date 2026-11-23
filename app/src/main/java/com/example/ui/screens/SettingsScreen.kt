@@ -2072,6 +2072,7 @@ fun SettingsScreen(
                     }
 
                     val isSubscriptionPaused by com.example.billing.SubscriptionFailsafeManager.isPaused.collectAsStateWithLifecycle()
+                    val isPausedDueToClockTamper by com.example.billing.SubscriptionFailsafeManager.isPausedDueToClockTamper.collectAsStateWithLifecycle()
                     val offlineDays by com.example.billing.SubscriptionFailsafeManager.offlineDaysState.collectAsStateWithLifecycle()
 
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -2088,7 +2089,11 @@ fun SettingsScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Default.PauseCircle, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                         Text(
-                                            text = "Subscription Paused (Offline Failsafe)",
+                                            text = if (isPausedDueToClockTamper) {
+                                                "Subscription Paused (Date Tampered)"
+                                            } else {
+                                                "Subscription Paused (Offline Failsafe)"
+                                            },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onErrorContainer
@@ -2096,7 +2101,11 @@ fun SettingsScreen(
                                     }
                                     val durationText = if (offlineDays > 7) "more than 7 days" else "7 days"
                                     Text(
-                                        text = "Your subscription was paused because this device hasn't had an internet connection for $durationText. Connect to the internet to verify your subscription and immediately restore all premium features.",
+                                        text = if (isPausedDueToClockTamper) {
+                                            "Your phone's date has been tampered with while offline, so your subscription will remain paused until you reconnect to the internet. Reconnect to the internet to verify your subscription and immediately restore all premium features."
+                                        } else {
+                                            "Your subscription was paused because this device hasn't had an internet connection for $durationText. Connect to the internet to verify your subscription and immediately restore all premium features."
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )

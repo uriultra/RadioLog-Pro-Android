@@ -13,7 +13,10 @@ class TimeChangeReceiver : BroadcastReceiver() {
             action == Intent.ACTION_DATE_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
-            SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(ctx)
+            SubscriptionFailsafeManager.handleBackgroundTimeOrDateChanged(
+                context = ctx,
+                isManualTimeSetEvent = (action == Intent.ACTION_TIME_CHANGED)
+            )
         }
     }
 }
