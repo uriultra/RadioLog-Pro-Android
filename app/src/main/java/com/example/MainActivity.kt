@@ -42,7 +42,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +49,7 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.network.AppUpdateChecker
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.AutomaticDateTimeDialog
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -206,12 +206,6 @@ class MainActivity : ComponentActivity() {
                 com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
             )
         }
-        var showManualDateTimeDialog by remember {
-            androidx.compose.runtime.mutableStateOf(
-                com.example.util.NetworkMonitor.isCurrentlyOnline(context) &&
-                    !com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
-            )
-        }
 
         if (failsafePopup != null && showNoInternetDialog) {
             showNoInternetDialog = false
@@ -222,13 +216,7 @@ class MainActivity : ComponentActivity() {
                 android.os.Handler(android.os.Looper.getMainLooper())
             ) {
                 override fun onChange(selfChange: Boolean) {
-                    val enabled = com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
-                    isAutoTimeEnabled = enabled
-                    if (enabled) {
-                        showManualDateTimeDialog = false
-                    } else if (com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                        showManualDateTimeDialog = true
-                    }
+                    isAutoTimeEnabled = com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
                 }
             }
             var registered = false
@@ -250,8 +238,8 @@ class MainActivity : ComponentActivity() {
         }
 
         androidx.compose.runtime.LaunchedEffect(isOnline) {
+            isAutoTimeEnabled = com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
             if (!isOnline) {
-                showManualDateTimeDialog = false
                 val currentIsPremium = settings?.isPremium
                     ?: kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() }
                     ?: false
@@ -264,9 +252,6 @@ class MainActivity : ComponentActivity() {
                 showNoInternetDialog = com.example.billing.SubscriptionFailsafeManager.popupState.value == null
             } else {
                 showNoInternetDialog = false
-                val autoEnabled = com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
-                isAutoTimeEnabled = autoEnabled
-                showManualDateTimeDialog = !autoEnabled
             }
         }
 
@@ -356,11 +341,6 @@ class MainActivity : ComponentActivity() {
                                 ?: false
                             if (currentOnline) {
                                 showNoInternetDialog = false
-                                if (autoEnabled) {
-                                    showManualDateTimeDialog = false
-                                } else if (returnedFromBackground) {
-                                    showManualDateTimeDialog = true
-                                }
                                 com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
                                     context = context,
                                     coroutineScope = this,
@@ -369,7 +349,6 @@ class MainActivity : ComponentActivity() {
                                     onLock = { viewModel.pauseSubscription() }
                                 )
                             } else {
-                                showManualDateTimeDialog = false
                                 com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
                                     context = context,
                                     isPremium = currentIsPremium,
@@ -548,65 +527,19 @@ class MainActivity : ComponentActivity() {
             )
           }
 
-          if (showManualDateTimeDialog && isOnline && !isAutoTimeEnabled && failsafePopup == null) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showManualDateTimeDialog = false },
-                icon = {
-                    androidx.compose.material3.Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = "Automatic Date & Time",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                title = {
-                    androidx.compose.material3.Text(
-                        "Update Date & Time Settings",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                text = {
-                    androidx.compose.material3.Text(
-                        "Your phone's date and time are not set to automatic. Please update your date & time settings to automatic through your device's system settings.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(
-                        onClick = {
-                            showManualDateTimeDialog = false
-                            try {
-                                context.startActivity(
-                                    android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)
-                                )
-                            } catch (_: Exception) {
-                                try {
-                                    context.startActivity(
-                                        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
-                                    )
-                                } catch (_: Exception) {}
-                            }
-                        }
-                    ) {
-                        androidx.compose.material3.Text(
-                            "Open Settings",
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+          if (isOnline && !isAutoTimeEnabled && failsafePopup == null) {
+            AutomaticDateTimeDialog(
+                onOpenDateSettings = {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_DATE_SETTINGS)
                         )
-                    }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(
-                        onClick = { showManualDateTimeDialog = false }
-                    ) {
-                        androidx.compose.material3.Text(
-                            "OK",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    } catch (_: Exception) {
+                        try {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                            )
+                        } catch (_: Exception) {}
                     }
                 }
             )
