@@ -6,3 +6,5 @@ IMPORTANT: Do NOT update the visible version of the app (`versionName`, e.g. "1.
 
 IMPORTANT: Always commit and push all changes to GitHub (`origin/main`) automatically after every change.
 
+IMPORTANT: Every time you update code on `main` (and the update includes any changes unrelated to premium payments/billing/subscriptions), ALWAYS activate and follow the `free-version-sync` skill (`.agents/skills/free-version-sync/SKILL.md`) right after pushing `main` to build/verify and push the unlocked, payment-free version (`versionCode = "100" + <main versionCode>`, `versionName = "<main versionName>.1"`, with APK and AAB generated) to `origin/free-version`. If an update to `main` is strictly about premium payments/subscriptions, skip creating a new Free Version.
+
