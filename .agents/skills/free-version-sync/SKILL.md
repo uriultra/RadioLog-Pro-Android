@@ -4,8 +4,8 @@ description: >-
   Automatically creates, updates, builds, and pushes the unlocked Free Version of
   RadioLog Pro Android to the `free-version` GitHub branch whenever code updates
   in `main` include changes unrelated to premium payments/billing. Removes all
-  payment/subscription code, sets `versionCode` to `"100" + <main versionCode>`
-  (e.g. `100288`) and `versionName` to `<main versionName>.1` (e.g. `1.0.0.1`),
+  payment/subscription code, sets `versionCode` to `"1000" + <main versionCode>`
+  (e.g. `1000288`) and `versionName` to `<main versionName>.1` (e.g. `1.0.0.1`),
   and ensures signed APK and AAB artifacts are generated.
 ---
 
@@ -16,7 +16,7 @@ Use this skill **every time** you update code on `main` (after committing and pu
 ## When to Run vs. Skip
 
 1. **Skip creating a new Free Version** if every change made to `main` since `.last_synced_main_commit` on `origin/free-version` is **payment-only** (e.g., edits exclusively to `BillingManager.kt`, `SubscriptionFailsafeManager.kt`, RevenueCat logic, paywall UI, subscription expiration/failsafe messages, or `versionCode`-only bumps caused by payment-only fixes). Leave `origin/free-version` untouched.
-2. **Create & push a new Free Version** whenever **any** part of the update is unrelated to payments (e.g., logging, UI/UX, ADIF/CSV, QRZ, DX Cluster, network/date-time checks, database, non-billing security, or visible `versionName` updates).
+2. **Create & push a new Free Version** whenever **any** part of the update is unrelated to payments (e.g., logging, UI/UX, ADIF/CSV, QRZ, DX Cluster, network/date-time checks, database, non-billing security, or visible `versionName` updates), or when explicitly asked to rebuild the Free Version from scratch.
 
 ---
 
@@ -24,8 +24,8 @@ Use this skill **every time** you update code on `main` (after committing and pu
 
 Read `versionCode` and `versionName` from `main`'s `app/build.gradle.kts`:
 
-- **`versionCode`:** Prepend `"100"` to `main`'s `versionCode` -> `100<mainVersionCode>`
-  - Example: `main` `versionCode = 288` -> Free Version `versionCode = 100288`.
+- **`versionCode`:** Prepend `"1000"` to `main`'s `versionCode` -> `1000<mainVersionCode>`
+  - Example: `main` `versionCode = 288` -> Free Version `versionCode = 1000288`.
 - **`versionName`:** Append `".1"` to `main`'s `versionName` -> `<mainVersionName>.1`
   - Example: `main` `versionName = "1.0.0"` -> Free Version `versionName = "1.0.0.1"`.
   - Example: `main` `versionName = "1.0.1"` -> Free Version `versionName = "1.0.1.1"`.
@@ -41,11 +41,15 @@ Run the helper script in dry-run mode first from the `main` repository root to i
 python3 .agents/skills/free-version-sync/scripts/sync_free_version.py --dry-run
 ```
 
-- If the script reports `RESULT: PAYMENT_ONLY_OR_NO_CHANGES`, **stop** — do not publish a new Free Version.
-- Otherwise, prepare an isolated git worktree of `origin/free-version` with all non-payment changes merged, payment files removed, and `versionCode` / `versionName` stamped:
+- If the script reports `RESULT: PAYMENT_ONLY_OR_NO_CHANGES` (and the user did not request a rebuild), **stop** — do not publish a new Free Version.
+- Otherwise, prepare an isolated git worktree with all non-payment changes merged (or built fresh from `main` via `--from-scratch`), payment files removed, and `versionCode` / `versionName` stamped:
 
 ```bash
+# Incremental sync onto origin/free-version:
 python3 .agents/skills/free-version-sync/scripts/sync_free_version.py --prepare /tmp/radiolog-free-worktree
+
+# Or full rebuild from scratch directly from main HEAD:
+python3 .agents/skills/free-version-sync/scripts/sync_free_version.py --from-scratch /tmp/radiolog-free-worktree
 ```
 
 ### 2. Resolve Any Merge Conflicts & Strip Payment Code

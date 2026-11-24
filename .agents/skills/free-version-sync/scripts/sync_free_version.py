@@ -2,8 +2,9 @@
 """Helper script for the `free-version-sync` skill.
 
 Detects whether updates on `main` include non-payment changes, prepares an isolated
-git worktree of `origin/free-version` with all payment code stripped and all features
-unlocked, stamps `versionCode = 100<mainVersionCode>` and `versionName = <mainVersionName>.1`,
+git worktree of `origin/free-version` (or rebuilds from scratch from `main` HEAD)
+with all payment code stripped and all features unlocked, stamps
+`versionCode = 1000<mainVersionCode>` and `versionName = <mainVersionName>.1`,
 verifies cleanliness, and pushes to `origin/free-version` (with optional CI APK/AAB wait).
 """
 
@@ -83,6 +84,7 @@ SENSITIVE_MODIFIED_FILES = {
     "app/src/main/java/com/example/data/AppDatabase.kt",
     "app/src/main/java/com/example/data/QsoRepository.kt",
     "app/src/main/java/com/example/ui/QsoViewModel.kt",
+    "app/src/main/java/com/example/ui/components/AutomaticDateTimeDialog.kt",
     "app/src/main/java/com/example/ui/screens/DxClusterScreen.kt",
     "app/src/main/java/com/example/ui/screens/OnboardingScreen.kt",
     "app/src/main/java/com/example/ui/screens/QsoEditScreen.kt",
@@ -143,7 +145,7 @@ def parse_gradle_versions(content: str) -> tuple[int, str]:
 
 def compute_free_versions(main_code: int, main_name: str) -> tuple[int, str]:
     base_name = main_name[:-2] if main_name.endswith(".1") and main_name.count(".") >= 3 else main_name
-    return int(f"100{main_code}"), f"{base_name}.1"
+    return int(f"1000{main_code}"), f"{base_name}.1"
 
 
 def stamp_gradle_versions(gradle_file: Path, free_code: int, free_name: str) -> None:
@@ -414,6 +416,90 @@ def cmd_prepare(main_dir: Path, worktree_dir: Path) -> int:
     return cmd_verify_clean(main_dir, worktree_dir) if not conflicts else 2
 
 
+def cmd_from_scratch(main_dir: Path, worktree_dir: Path) -> int:
+    """Build the Free Version worktree from scratch starting from main HEAD."""
+    state = inspect_state(main_dir)
+    base_commit = str(state["base_commit"])
+    main_head = str(state["main_head"])
+    free_code = int(state["free_code"])
+    free_name = str(state["free_name"])
+
+    if worktree_dir.exists():
+        run_git(main_dir, ["worktree", "remove", "--force", str(worktree_dir)], check=False)
+        if worktree_dir.exists():
+            shutil.rmtree(worktree_dir)
+    run_git(main_dir, ["worktree", "prune"], check=False)
+    # Start directly from main HEAD
+    run_git(main_dir, ["worktree", "add", "--detach", str(worktree_dir), "HEAD"])
+
+    # Remove main-only .agents directory from the Free Version tree
+    for main_only_dir in (".agents", ".agent"):
+        d = worktree_dir / main_only_dir
+        if d.exists():
+            shutil.rmtree(d)
+
+    # Remove all payment/billing/paywall files and dirs
+    for rel in [p.relative_to(worktree_dir).as_posix() for p in worktree_dir.rglob("*") if p.is_file()]:
+        if not rel.startswith(".git/") and is_excluded_subscription_file(rel):
+            (worktree_dir / rel).unlink()
+            print(f"[STRIPPED FILE] {rel}")
+    billing_dir = worktree_dir / "app/src/main/java/com/example/billing"
+    if billing_dir.exists():
+        shutil.rmtree(billing_dir)
+
+    # Transform all sensitive modified files by 3-way merging main HEAD with the payment-free delta
+    conflicts: list[str] = []
+    for rel in sorted(SENSITIVE_MODIFIED_FILES):
+        dst = worktree_dir / rel
+        if not dst.exists():
+            continue
+        free_bytes = git_show_bytes(main_dir, f"origin/{FREE_BRANCH}:{rel}")
+        base_bytes = git_show_bytes(main_dir, f"{base_commit}:{rel}")
+        if free_bytes is None:
+            continue
+        if base_bytes is not None:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                free_tmp = Path(tmpdir) / "free_ref"
+                free_tmp.write_bytes(free_bytes)
+                had_conflict, merged_bytes = merge_three_way(free_tmp, base_bytes, dst)
+            dst.write_bytes(merged_bytes)
+            if had_conflict:
+                conflicts.append(rel)
+                print(f"[CONFLICT]      {rel}")
+            else:
+                print(f"[TRANSFORMED]   {rel}")
+        else:
+            dst.write_bytes(free_bytes)
+            print(f"[TRANSFORMED]   {rel}")
+
+    # Restore Free Version owned metadata files (AGENTS.md, settings.gradle.kts, scripts/sync_from_main.py)
+    # and keep existing Free Version release artifacts until CI/local build replaces them
+    for owned in (*FREE_VERSION_OWNED_FILES, "release-aabs/app-release.aab", "release-apks/app-release.apk"):
+        if owned == MARKER_FILE:
+            continue
+        owned_bytes = git_show_bytes(main_dir, f"origin/{FREE_BRANCH}:{owned}")
+        if owned_bytes is not None:
+            out = worktree_dir / owned
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(owned_bytes)
+
+    # Reparent onto origin/free-version so publishing is a clean fast-forward commit
+    run_git(worktree_dir, ["reset", "--soft", f"origin/{FREE_BRANCH}"])
+
+    # Copy gitignored local SDK / env files so Gradle can run inside the worktree
+    for local_cfg in ("local.properties", ".env"):
+        src_cfg = main_dir / local_cfg
+        if src_cfg.exists():
+            shutil.copy2(src_cfg, worktree_dir / local_cfg)
+
+    stamp_gradle_versions(worktree_dir / "app" / "build.gradle.kts", free_code, free_name)
+    (worktree_dir / MARKER_FILE).write_text(main_head + "\n", encoding="utf-8")
+
+    print(f"\nBuilt Free Version worktree FROM SCRATCH at: {worktree_dir}")
+    print(f"Stamped version: versionName={free_name}, versionCode={free_code}")
+    return cmd_verify_clean(main_dir, worktree_dir) if not conflicts else 2
+
+
 def cmd_verify_clean(main_dir: Path, worktree_dir: Path) -> int:
     main_code, main_name = parse_gradle_versions((main_dir / "app" / "build.gradle.kts").read_text(encoding="utf-8"))
     expected_code, expected_name = compute_free_versions(main_code, main_name)
@@ -532,7 +618,8 @@ def main() -> int:
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dry-run", action="store_true", help="Inspect main changes and report whether sync is needed.")
-    group.add_argument("--prepare", type=Path, metavar="WORKTREE_DIR", help="Prepare Free Version worktree.")
+    group.add_argument("--prepare", type=Path, metavar="WORKTREE_DIR", help="Prepare Free Version worktree incrementally.")
+    group.add_argument("--from-scratch", type=Path, metavar="WORKTREE_DIR", help="Build Free Version worktree from scratch from main HEAD.")
     group.add_argument("--verify-clean", type=Path, metavar="WORKTREE_DIR", help="Verify zero payment code and version.")
     group.add_argument("--publish", type=Path, metavar="WORKTREE_DIR", help="Commit, push to origin/free-version, and clean up.")
     parser.add_argument("--wait-for-artifacts", action="store_true", help="Wait for GitHub Actions to commit APK & AAB.")
@@ -543,6 +630,8 @@ def main() -> int:
         return cmd_dry_run(main_dir)
     if args.prepare:
         return cmd_prepare(main_dir, args.prepare.resolve())
+    if args.from_scratch:
+        return cmd_from_scratch(main_dir, args.from_scratch.resolve())
     if args.verify_clean:
         return cmd_verify_clean(main_dir, args.verify_clean.resolve())
     if args.publish:

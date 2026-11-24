@@ -13,7 +13,7 @@ The `free-version` branch must be 100% unlocked with **zero** payment, subscript
 - **`gradle/libs.versions.toml` & `app/build.gradle.kts`:**
   - Do not include `revenuecat-purchases` (`com.revenuecat.purchases:purchases`).
   - Keep `.github/workflows/build-android.yml` intact so GitHub Actions builds and commits signed `release-aabs/app-release.aab` and `release-apks/app-release.apk`.
-  - Set `versionCode = 100<mainVersionCode>` (e.g. `100288`) and `versionName = "<mainVersionName>.1"` (e.g. `"1.0.0.1"`).
+  - Set `versionCode = 1000<mainVersionCode>` (e.g. `1000288`) and `versionName = "<mainVersionName>.1"` (e.g. `"1.0.0.1"`).
 - **`app/src/main/AndroidManifest.xml`:**
   - Remove `<uses-permission android:name="com.android.vending.BILLING" />`.
   - Remove `TimeChangeReceiver` `<receiver>` registration.
