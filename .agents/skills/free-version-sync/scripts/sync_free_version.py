@@ -543,7 +543,7 @@ def cmd_verify_clean(main_dir: Path, worktree_dir: Path) -> int:
     return 1
 
 
-def wait_for_ci_artifacts(main_dir: Path, pushed_sha: str, timeout_sec: int = 420) -> bool:
+def wait_for_ci_artifacts(main_dir: Path, pushed_sha: str, timeout_sec: int = 600) -> bool:
     print(f"Waiting up to {timeout_sec}s for GitHub Actions to generate & commit APK and AAB on origin/{FREE_BRANCH}...")
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
