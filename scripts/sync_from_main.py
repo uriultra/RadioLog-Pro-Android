@@ -246,6 +246,13 @@ def scan_subscription_keywords(free_dir: Path) -> list[str]:
     return hits
 
 
+def extract_version_name(gradle_file: Path) -> str | None:
+    if not gradle_file.exists():
+        return None
+    m = re.search(r'versionName\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"))
+    return m.group(1) if m else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync non-subscription updates from local main project.")
     parser.add_argument("--main-dir", type=Path, default=DEFAULT_MAIN_DIR, help="Path to local main project.")
@@ -278,6 +285,13 @@ def main() -> int:
     print(f"Base commit  : {base_commit[:8]}")
     print(f"Free project : {free_dir}")
     print(f"Mode         : {'APPLY' if args.apply else 'DRY-RUN'}")
+    main_ver = extract_version_name(main_dir / "app" / "build.gradle.kts")
+    free_ver = extract_version_name(free_dir / "app" / "build.gradle.kts")
+    if main_ver:
+        base_main_ver = main_ver[:-2] if main_ver.endswith(".1") and main_ver.count(".") >= 3 else main_ver
+        expected_free_ver = f"{base_main_ver}.1"
+        status_note = "OK" if free_ver == expected_free_ver else f"NEEDS UPDATE (currently {free_ver})"
+        print(f"Version rule : main={main_ver} -> expected free versionName={expected_free_ver} [{status_note}]")
     print()
 
     if not updated_files and not deleted_files:
