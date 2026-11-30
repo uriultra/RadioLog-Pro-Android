@@ -358,7 +358,7 @@ fun SettingsScreen(
             
             ListItem(
                 headlineContent = { Text("Personal Information") },
-                supportingContent = { Text("Change your callsign, name, and grid square") },
+                supportingContent = { Text("Change your log's name and view your callsign and grid square") },
                 leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable { currentPage = SettingsPage.PERSONAL },
