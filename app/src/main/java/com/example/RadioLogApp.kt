@@ -11,7 +11,11 @@ import com.revenuecat.purchases.PurchasesConfiguration
 class RadioLogApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        SecureCredentialsStore.init(this)
+        try {
+            SecureCredentialsStore.init(this)
+        } catch (e: Exception) {
+            Log.e("RadioLogApp", "SecureCredentialsStore init failed: ${e.message}")
+        }
 
         val isRobolectric = try {
             Class.forName("org.robolectric.Robolectric") != null

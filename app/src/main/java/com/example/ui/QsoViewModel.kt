@@ -38,24 +38,34 @@ class QsoViewModel(
     var sessionMode: String? = null
 
     val appSettings: StateFlow<AppSettings?> = flow {
-        var existing = repository.getSettingsSync()
+        var existing = try {
+            repository.getSettingsSync()
+        } catch (_: Exception) {
+            null
+        }
         if (existing == null) {
-            repository.insertSettingsIgnore(AppSettings())
-            existing = repository.getSettingsSync() ?: AppSettings()
-        } else if (wasSetupCompleted && (existing.currentLogProfileId == -1 || !existing.hasAcceptedPrivacyPolicy)) {
-            val profiles = repository.getAllLogProfilesSync()
-            if (profiles.isNotEmpty()) {
-                val validProfileId = if (profiles.any { it.id == existing!!.currentLogProfileId }) {
-                    existing.currentLogProfileId
-                } else {
-                    profiles.last().id
-                }
-                repository.recoverSetupState(validProfileId)
-                existing = repository.getSettingsSync() ?: existing.copy(
-                    currentLogProfileId = validProfileId,
-                    hasAcceptedPrivacyPolicy = true
-                )
+            existing = try {
+                repository.insertSettingsIgnore(AppSettings())
+                repository.getSettingsSync() ?: AppSettings()
+            } catch (_: Exception) {
+                AppSettings()
             }
+        } else if (wasSetupCompleted && (existing.currentLogProfileId == -1 || !existing.hasAcceptedPrivacyPolicy)) {
+            try {
+                val profiles = repository.getAllLogProfilesSync()
+                if (profiles.isNotEmpty()) {
+                    val validProfileId = if (profiles.any { it.id == existing!!.currentLogProfileId }) {
+                        existing!!.currentLogProfileId
+                    } else {
+                        profiles.last().id
+                    }
+                    repository.recoverSetupState(validProfileId)
+                    existing = repository.getSettingsSync() ?: existing!!.copy(
+                        currentLogProfileId = validProfileId,
+                        hasAcceptedPrivacyPolicy = true
+                    )
+                }
+            } catch (_: Exception) {}
         }
         emit(existing)
         emitAll(repository.appSettings.filterNotNull())
@@ -93,7 +103,7 @@ class QsoViewModel(
 
     private var lookupJob: kotlinx.coroutines.Job? = null
     private var qrzPageJob: kotlinx.coroutines.Job? = null
-    
+
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
@@ -117,7 +127,9 @@ class QsoViewModel(
                 if (settings != null && !settings.isPremium && profiles.size > 2) {
                     val currentIdx = profiles.indexOfFirst { it.id == settings.currentLogProfileId }
                     if (currentIdx >= 2) {
-                        repository.setCurrentLogProfileId(profiles.first().id)
+                        try {
+                            repository.setCurrentLogProfileId(profiles.first().id)
+                        } catch (_: Exception) {}
                     }
                 }
             }
@@ -125,7 +137,9 @@ class QsoViewModel(
         viewModelScope.launch {
             repository.appSettings.collect { settings ->
                 if (settings == null) {
-                    repository.insertSettingsIgnore(AppSettings())
+                    try {
+                        repository.insertSettingsIgnore(AppSettings())
+                    } catch (_: Exception) {}
                 } else if (!hasUserEditedNewQsoFields && _currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty() && _currentQso.value.band.isEmpty()) {
                     val currentMode = sessionMode ?: settings.defaultMode
                     val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
@@ -195,7 +209,7 @@ class QsoViewModel(
             gridSquare = ""
         )
     }
-    
+
     fun updateCurrentQso(
         callsign: String? = null,
         startDate: Long? = null,
@@ -218,15 +232,15 @@ class QsoViewModel(
         if (_currentQso.value.id == 0 && (mode != null || rstSent != null || rstReceived != null || band != null || frequency != null)) {
             hasUserEditedNewQsoFields = true
         }
-        
+
         _currentQso.update { current ->
             var finalMode = newModeToSet ?: current.mode
             val finalBand = band ?: current.band
-            
+
             if (newModeToSet != null && finalBand.isNotBlank()) {
                 sharedPreferences.edit().putString("mode_for_band_$finalBand", newModeToSet).apply()
             }
-            
+
             if (band != null && band != current.band && newModeToSet == null) {
                 finalMode = if (band.isNotBlank()) {
                     sharedPreferences.getString("mode_for_band_$band", current.mode.ifBlank { "USB" }) ?: "USB"
@@ -388,7 +402,7 @@ class QsoViewModel(
     fun saveCurrentQso() {
         val profileId = appSettings.value?.currentLogProfileId ?: return
         if (profileId == -1) return
-        
+
         if (_currentQso.value.id == 0 && appSettings.value?.saveCurrentSession == true) {
             sessionFrequency = _currentQso.value.frequency
             sessionBand = _currentQso.value.band
@@ -398,21 +412,21 @@ class QsoViewModel(
             sessionBand = null
             sessionMode = null
         }
-        
+
         val grid = currentLogProfile.value?.gridSquare ?: ""
         val qsoToSave = _currentQso.value.copy(
             logProfileId = profileId,
             myGridSquare = if (_currentQso.value.id == 0) grid else _currentQso.value.myGridSquare.ifBlank { grid }
         )
-        
+
         viewModelScope.launch {
             if (qsoToSave.id == 0) {
                 var finalQso = qsoToSave
                 val currentSettings = appSettings.value
                 val qrzConnected = currentSettings?.isPremium == true &&
-                    currentSettings.qrzUsername.isNotBlank() &&
-                    currentSettings.qrzPassword.isNotBlank() &&
-                    com.example.util.NetworkMonitor.isOnline.value
+                        currentSettings.qrzUsername.isNotBlank() &&
+                        currentSettings.qrzPassword.isNotBlank() &&
+                        com.example.util.NetworkMonitor.isOnline.value
                 if ((finalQso.country.isBlank() || finalQso.dxcc.isBlank()) && qrzConnected) {
                     val response = repository.lookupCallsign(finalQso.callsign, currentSettings!!.qrzUsername, currentSettings.qrzPassword)
                     if (response != null) {
@@ -438,7 +452,7 @@ class QsoViewModel(
                     }
                 }
                 repository.insert(finalQso)
-                
+
                 val settings = appSettings.value
                 val profile = currentLogProfile.value
                 val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
@@ -461,8 +475,6 @@ class QsoViewModel(
             repository.delete(qso)
         }
     }
-
-    
 
     fun deleteLogProfile(profile: LogProfile) {
         viewModelScope.launch {
@@ -520,7 +532,7 @@ class QsoViewModel(
                         val allowQrzLookup = settings.isPremium && settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
                         val qrzUser = if (allowQrzLookup) settings.qrzUsername else ""
                         val qrzPass = if (allowQrzLookup) settings.qrzPassword else ""
-                        
+
                         qsos = qsos.map { qso ->
                             if (qso.country.isBlank() || qso.dxcc.isBlank() || (allowQrzLookup && qso.operatorName.isBlank())) {
                                 val response = repository.lookupCallsign(qso.callsign, qrzUser, qrzPass)
@@ -540,7 +552,7 @@ class QsoViewModel(
                                 qso
                             }
                         }
-                        
+
                         if (qsos.isNotEmpty()) {
                             repository.insertQsos(qsos)
                         }
@@ -683,11 +695,11 @@ class QsoViewModel(
         isGridManuallyEntered = false
         _hasQrzPage.value = false
         val settings = appSettings.value ?: AppSettings()
-        
+
         val initialBand = sessionBand ?: ""
         val savedMode = if (initialBand.isNotBlank()) sharedPreferences.getString("mode_for_band_$initialBand", "USB") ?: "USB" else "USB"
         val currentMode = sessionMode ?: savedMode
-        
+
         val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
             com.example.util.ModeType.DB -> "00"
             com.example.util.ModeType.RST -> "599"
@@ -703,11 +715,10 @@ class QsoViewModel(
         )
     }
 
-
     fun createProfileAndSetCurrent(
-        logName: String, 
-        callsign: String, 
-        name: String, 
+        logName: String,
+        callsign: String,
+        name: String,
         gridSquare: String,
         qrzUser: String? = null,
         qrzPass: String? = null,
@@ -724,12 +735,12 @@ class QsoViewModel(
                 val existingProfiles = repository.getAllLogProfilesSync()
                 if (existingProfiles.size >= 2) return@launch
             }
-            
+
             val cleanCall = callsign.trim().uppercase()
             val user = if (isPremium) (qrzUser ?: settings.qrzUsername) else ""
             val pass = if (isPremium) (qrzPass ?: settings.qrzPassword) else ""
             val apiKey = if (isPremium) (qrzApiKey ?: "").trim() else ""
-            
+
             if (isPremium && user.isNotBlank() && pass.isNotBlank() && com.example.util.NetworkMonitor.isOnline.value) {
                 val response = repository.lookupCallsign(cleanCall, user, pass)
                 if (response != null) {
@@ -739,7 +750,7 @@ class QsoViewModel(
             }
             val id = repository.insertLogProfile(LogProfile(logName = logName, callsign = cleanCall, name = finalName, gridSquare = finalGrid, qrzApiKey = apiKey)).toInt()
             val currentSettings = repository.getOrCreateSettingsSync()
-            
+
             val updatedSettings = currentSettings.copy(
                 currentLogProfileId = id,
                 qrzUsername = if (isPremium) (qrzUser ?: currentSettings.qrzUsername) else currentSettings.qrzUsername,
@@ -791,7 +802,7 @@ class QsoViewModel(
             val isClearing = username.isBlank() && password.isBlank()
             if (!currentSettings.isPremium && !isClearing) return@launch
             repository.insertSettings(currentSettings.copy(qrzUsername = username, qrzPassword = password))
-            
+
             val profile = currentLogProfile.value
             if (currentSettings.isPremium && profile != null && username.isNotBlank() && password.isNotBlank()) {
                 val response = repository.lookupCallsign(profile.callsign.trim(), username, password)
@@ -867,7 +878,7 @@ class QsoViewModel(
                 }
             }
             repository.insert(finalQso)
-            
+
             val settings = appSettings.value
             val profile = currentLogProfile.value
             val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
@@ -920,7 +931,7 @@ class QsoViewModel(
         )
         viewModelScope.launch {
             repository.insert(qsoToSave)
-            
+
             val settings = appSettings.value
             val profile = currentLogProfile.value
             val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
@@ -931,7 +942,7 @@ class QsoViewModel(
                 val adif = com.example.util.AdifHelper.exportToAdif(listOf(qsoToSave), qrzStationCallsign)
                 repository.insertQrzLogbook(adif, syncKey)
             }
-            
+
             onComplete()
         }
     }
@@ -985,6 +996,7 @@ class QsoViewModel(
         }
     }
 }
+
 class QsoViewModelFactory(
     private val repository: QsoRepository,
     private val sharedPreferences: android.content.SharedPreferences,
