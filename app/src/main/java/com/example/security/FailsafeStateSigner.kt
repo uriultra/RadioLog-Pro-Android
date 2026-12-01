@@ -25,6 +25,8 @@ object FailsafeStateSigner {
     @Volatile
     private var robolectricTestKey: SecretKey? = null
 
+    private val keystoreLock = Any()
+
     private fun isRobolectricTest(): Boolean {
         if (!BuildConfig.DEBUG) return false
         return try {
@@ -53,24 +55,26 @@ object FailsafeStateSigner {
             }
         }
 
-        return try {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
-            keyStore.load(null)
-            if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
-                val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEYSTORE)
-                keyGen.init(
-                    KeyGenParameterSpec.Builder(
-                        KEYSTORE_ALIAS,
-                        KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                    ).build()
-                )
-                keyGen.generateKey()
+        return synchronized(keystoreLock) {
+            try {
+                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
+                keyStore.load(null)
+                if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+                    val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEYSTORE)
+                    keyGen.init(
+                        KeyGenParameterSpec.Builder(
+                            KEYSTORE_ALIAS,
+                            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                        ).build()
+                    )
+                    keyGen.generateKey()
+                }
+                val entry = keyStore.getEntry(KEYSTORE_ALIAS, null)
+                (entry as? KeyStore.SecretKeyEntry)?.secretKey
+            } catch (e: Exception) {
+                Log.e("FailsafeStateSigner", "AndroidKeyStore HMAC key unavailable: ${e.message}")
+                null
             }
-            val entry = keyStore.getEntry(KEYSTORE_ALIAS, null)
-            (entry as? KeyStore.SecretKeyEntry)?.secretKey
-        } catch (e: Exception) {
-            Log.e("FailsafeStateSigner", "AndroidKeyStore HMAC key unavailable: ${e.message}")
-            null
         }
     }
 

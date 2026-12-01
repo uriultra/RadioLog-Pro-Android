@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import android.util.Log
 import com.example.security.SecureCredentialsStore
+import kotlinx.coroutines.launch
 import com.revenuecat.purchases.EntitlementVerificationMode
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Purchases
@@ -13,6 +14,11 @@ class RadioLogApp : Application() {
         super.onCreate()
         try {
             SecureCredentialsStore.init(this)
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try {
+                    SecureCredentialsStore.warmUp(this@RadioLogApp)
+                } catch (_: Exception) {}
+            }
         } catch (e: Exception) {
             Log.e("RadioLogApp", "SecureCredentialsStore init failed: ${e.message}")
         }

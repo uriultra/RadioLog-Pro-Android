@@ -107,6 +107,7 @@ object SubscriptionFailsafeManager {
     val subscriptionWillRenew: StateFlow<Boolean?> = _subscriptionWillRenew.asStateFlow()
 
     private val checkMutex = Mutex()
+    private val prefsStateLock = Any()
 
     fun setAutomaticDateTimeForTesting(enabled: Boolean?) {
         if (!BuildConfig.DEBUG) return
@@ -170,7 +171,7 @@ object SubscriptionFailsafeManager {
         hasEverHadSub: Boolean = prefs.getBoolean(KEY_HAS_EVER_HAD_SUBSCRIPTION, false),
         commitSync: Boolean = false,
         extraEdits: SharedPreferences.Editor.() -> Unit = {}
-    ) {
+    ) = synchronized(prefsStateLock) {
         val editor = prefs.edit()
             .putBoolean(KEY_HAD_PREMIUM_BEFORE_PAUSE, hadPremium)
             .putBoolean(KEY_IS_PAUSED_BY_FAILSAFE, isPaused)
@@ -627,28 +628,32 @@ object SubscriptionFailsafeManager {
     }
 
     fun init(context: Context) {
-        val prefs = getPrefs(context)
-        val now = System.currentTimeMillis()
-        val elapsed = SystemClock.elapsedRealtime()
-        if (!prefs.contains(KEY_LAST_ONLINE_TIMESTAMP) || !prefs.contains(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP)) {
-            val existingOnline = if (prefs.contains(KEY_LAST_ONLINE_TIMESTAMP)) prefs.getLong(KEY_LAST_ONLINE_TIMESTAMP, now) else now
-            val existingCheck = if (prefs.contains(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP)) prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now) else now
-            applySignedEdit(
-                context = context,
-                prefs = prefs,
-                lastOnline = existingOnline,
-                lastCheck = existingCheck,
-                lastSeenWallClockMs = maxOf(prefs.getLong(KEY_LAST_SEEN_WALL_CLOCK_MS, 0L), now),
-                lastSeenElapsedMs = elapsed
-            )
+        val prefs = synchronized(prefsStateLock) {
+            val p = getPrefs(context)
+            val now = System.currentTimeMillis()
+            val elapsed = SystemClock.elapsedRealtime()
+            if (!p.contains(KEY_LAST_ONLINE_TIMESTAMP) || !p.contains(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP)) {
+                val existingOnline = if (p.contains(KEY_LAST_ONLINE_TIMESTAMP)) p.getLong(KEY_LAST_ONLINE_TIMESTAMP, now) else now
+                val existingCheck = if (p.contains(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP)) p.getLong(KEY_LAST_SUBSCRIPTION_CHECK_TIMESTAMP, now) else now
+                applySignedEdit(
+                    context = context,
+                    prefs = p,
+                    lastOnline = existingOnline,
+                    lastCheck = existingCheck,
+                    lastSeenWallClockMs = maxOf(p.getLong(KEY_LAST_SEEN_WALL_CLOCK_MS, 0L), now),
+                    lastSeenElapsedMs = elapsed
+                )
+            }
+            val paused = p.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+            _isPaused.value = paused
+            _isPausedDueToClockTamper.value = paused && p.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
+            val savedExp = p.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
+            _subscriptionExpirationMs.value = if (savedExp > 0L) savedExp else null
+            _subscriptionWillRenew.value = readWillRenew(p)
+            p
         }
-        val paused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
-        _isPaused.value = paused
-        _isPausedDueToClockTamper.value = paused && prefs.getBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
-        val savedExp = prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L)
-        _subscriptionExpirationMs.value = if (savedExp > 0L) savedExp else null
-        _subscriptionWillRenew.value = readWillRenew(prefs)
 
+        val paused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
         val isOnline = NetworkMonitor.isCurrentlyOnline(context)
         if (!isOnline) {
             val offlineDurationMs = computeOfflineDurationMs(context, updateState = true)
@@ -916,23 +921,27 @@ object SubscriptionFailsafeManager {
         onUnlock: () -> Unit,
         onLock: () -> Unit
     ) {
-        if (AppIntegrityChecker.isAppTampered(context)) {
-            onLock()
-            return
-        }
-        if (!NetworkMonitor.isCurrentlyOnline(context)) {
-            checkOfflineStatus(
-                context = context,
-                isPremium = isPremiumCurrent,
-                onPause = onLock,
-                onUnlock = onUnlock
-            )
-            return
-        }
-
-        val prefs = getPrefs(context)
-
         coroutineScope.launch(Dispatchers.IO) {
+            if (AppIntegrityChecker.isAppTampered(context)) {
+                withContext(Dispatchers.Main) {
+                    onLock()
+                }
+                return@launch
+            }
+            if (!NetworkMonitor.isCurrentlyOnline(context)) {
+                withContext(Dispatchers.Main) {
+                    checkOfflineStatus(
+                        context = context,
+                        isPremium = isPremiumCurrent,
+                        onPause = onLock,
+                        onUnlock = onUnlock
+                    )
+                }
+                return@launch
+            }
+
+            val prefs = getPrefs(context)
+
             checkMutex.withLock {
                 try {
                     if (!NetworkMonitor.isCurrentlyOnline(context)) {

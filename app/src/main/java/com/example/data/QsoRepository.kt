@@ -80,19 +80,19 @@ class QsoRepository(
 
     val allLogProfiles: Flow<List<LogProfile>> =
         combine(logProfileDao.getAllLogProfiles(), SecureCredentialsStore.version) { profiles, _ ->
-            profiles.map(::hydrateProfile)
+            profiles.map { hydrateProfile(it) }
         }
 
     suspend fun getAllLogProfilesSync(): List<LogProfile> =
-        logProfileDao.getAllLogProfilesSync().map(::hydrateProfile)
+        logProfileDao.getAllLogProfilesSync().map { hydrateProfile(it) }
 
     fun getLogProfile(id: Int): Flow<LogProfile?> =
         combine(logProfileDao.getLogProfile(id), SecureCredentialsStore.version) { profile, _ ->
-            profile?.let(::hydrateProfile)
+            profile?.let { hydrateProfile(it) }
         }
 
     suspend fun getLogProfileSync(id: Int): LogProfile? =
-        logProfileDao.getLogProfileSync(id)?.let(::hydrateProfile)
+        logProfileDao.getLogProfileSync(id)?.let { hydrateProfile(it) }
 
     suspend fun insertLogProfile(logProfile: LogProfile): Long {
         val insertedId = logProfileDao.insertLogProfile(logProfile.copy(qrzApiKey = ""))

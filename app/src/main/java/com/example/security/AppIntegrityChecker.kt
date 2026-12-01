@@ -20,6 +20,9 @@ object AppIntegrityChecker {
     @Volatile
     private var testTamperOverride: Boolean? = null
 
+    @Volatile
+    private var cachedReleaseSignatureValid: Boolean? = null
+
     fun setTamperedForTesting(tampered: Boolean?) {
         if (!BuildConfig.DEBUG) return
         testTamperOverride = tampered
@@ -51,20 +54,24 @@ object AppIntegrityChecker {
             }
 
             // 3. Verify signing certificate against official release / Play App Signing keys
-            val signatureSha256 = getSignatureSha256(context)
-            if (signatureSha256.isNullOrBlank()) {
-                Log.e("AppIntegrityChecker", "Integrity check failed: Could not read APK signing certificate")
-                return true
+            val certValid = cachedReleaseSignatureValid ?: run {
+                val signatureSha256 = getSignatureSha256(context)
+                if (signatureSha256.isNullOrBlank()) {
+                    Log.e("AppIntegrityChecker", "Integrity check failed: Could not read APK signing certificate")
+                    false
+                } else {
+                    val allowedCerts = setOf(
+                        OFFICIAL_RELEASE_SHA256.replace(":", "").trim().uppercase(),
+                        OFFICIAL_PLAY_APP_SIGNING_SHA256.replace(":", "").trim().uppercase()
+                    )
+                    val matches = allowedCerts.any { it.equals(signatureSha256, ignoreCase = true) }
+                    if (!matches) {
+                        Log.e("AppIntegrityChecker", "Integrity check failed: APK signature does not match official release or Play App Signing certificate")
+                    }
+                    matches.also { cachedReleaseSignatureValid = it }
+                }
             }
-
-            val allowedCerts = setOf(
-                OFFICIAL_RELEASE_SHA256.replace(":", "").trim().uppercase(),
-                OFFICIAL_PLAY_APP_SIGNING_SHA256.replace(":", "").trim().uppercase()
-            )
-
-            val matchesOfficialCert = allowedCerts.any { it.equals(signatureSha256, ignoreCase = true) }
-            if (!matchesOfficialCert) {
-                Log.e("AppIntegrityChecker", "Integrity check failed: APK signature does not match official release or Play App Signing certificate")
+            if (!certValid) {
                 return true
             }
 

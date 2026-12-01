@@ -110,7 +110,9 @@ class MainActivity : ComponentActivity() {
                 com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener { customerInfo ->
                     customerInfoUpdateJob?.cancel()
                     customerInfoUpdateJob = lifecycleScope.launch {
-                        val onlineNow = com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
+                        val onlineNow = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            com.example.util.NetworkMonitor.isCurrentlyOnline(this@MainActivity)
+                        }
                         val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
                         val expTime = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
                         val resolvedWillRenew = com.example.billing.BillingManager.resolveWillRenew(customerInfo, playStoreStatus)
@@ -337,7 +339,9 @@ class MainActivity : ComponentActivity() {
                         if (event == Lifecycle.Event.ON_RESUME) {
                             lifecycleOwner.lifecycleScope.launch {
                                 try {
-                                    val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                                    val currentOnline = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                        com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                                    }
                                     val autoEnabled = com.example.billing.SubscriptionFailsafeManager.isAutomaticDateTimeEnabled(context)
                                     isAutoTimeEnabled = autoEnabled
                                     val currentIsPremium = viewModel.appSettings.value?.isPremium
