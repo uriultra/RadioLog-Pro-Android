@@ -183,7 +183,9 @@ class MainActivity : ComponentActivity() {
                 if (event == Lifecycle.Event.ON_RESUME) {
                     lifecycleOwner.lifecycleScope.launch {
                         try {
-                            val currentOnline = com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                            val currentOnline = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+                            }
                             isAutoTimeEnabled = isAutomaticDateTimeEnabled(context)
                             if (currentOnline) {
                                 com.example.util.NetworkMonitor.resetOfflineDialogShown(context)
@@ -467,6 +469,13 @@ class MainActivity : ComponentActivity() {
                 )
               }
 
+            }
+          } else {
+            androidx.compose.foundation.layout.Box(
+              modifier = Modifier.fillMaxSize(),
+              contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+              androidx.compose.material3.CircularProgressIndicator()
             }
           }
 

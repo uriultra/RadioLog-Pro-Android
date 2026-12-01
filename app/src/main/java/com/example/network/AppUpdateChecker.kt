@@ -66,12 +66,13 @@ object AppUpdateChecker {
                 val appUpdateInfoTask = appUpdateManager.appUpdateInfo
                 appUpdateInfoTask.addOnSuccessListener { appUpdateInfo: AppUpdateInfo ->
                     val availability = appUpdateInfo.updateAvailability()
-                    val isAvailable = availability == UpdateAvailability.UPDATE_AVAILABLE ||
+                    val availableCode = appUpdateInfo.availableVersionCode()
+                    val isAvailable = (availability == UpdateAvailability.UPDATE_AVAILABLE && availableCode > BuildConfig.VERSION_CODE) ||
                             availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
                     
                     val updateResult = UpdateResult(
                         isUpdateAvailable = isAvailable,
-                        availableVersionCode = appUpdateInfo.availableVersionCode(),
+                        availableVersionCode = availableCode,
                         updateMessage = "A new version of RadioLog Pro is available on Google Play. Please update now to continue using the app.",
                         isMandatory = true
                     )

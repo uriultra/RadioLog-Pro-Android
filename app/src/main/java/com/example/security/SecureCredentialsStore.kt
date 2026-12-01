@@ -42,11 +42,24 @@ object SecureCredentialsStore {
     @Volatile
     private var robolectricTestKey: SecretKey? = null
 
+    private val keystoreLock = Any()
+    private val decryptedCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version.asStateFlow()
 
     fun init(context: Context) {
         appContext = context.applicationContext ?: context
+    }
+
+    fun warmUp(context: Context) {
+        init(context)
+        val prefs = getPrefs(context) ?: return
+        for ((key, value) in prefs.all) {
+            if ((key == KEY_QRZ_PASSWORD || key.startsWith(KEY_PROFILE_API_PREFIX)) && value is String && value.isNotBlank()) {
+                decrypt(value)
+            }
+        }
     }
 
     private fun isRobolectricTest(): Boolean {
@@ -76,28 +89,30 @@ object SecureCredentialsStore {
             }
         }
 
-        return try {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
-            keyStore.load(null)
-            if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
-                val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-                keyGenerator.init(
-                    KeyGenParameterSpec.Builder(
-                        KEYSTORE_ALIAS,
-                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        return synchronized(keystoreLock) {
+            try {
+                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
+                keyStore.load(null)
+                if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+                    val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                    keyGenerator.init(
+                        KeyGenParameterSpec.Builder(
+                            KEYSTORE_ALIAS,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                        )
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
                     )
-                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .setKeySize(256)
-                        .build()
-                )
-                keyGenerator.generateKey()
+                    keyGenerator.generateKey()
+                }
+                val entry = keyStore.getEntry(KEYSTORE_ALIAS, null)
+                (entry as? KeyStore.SecretKeyEntry)?.secretKey
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to access AndroidKeyStore AES key: ${e.message}")
+                null
             }
-            val entry = keyStore.getEntry(KEYSTORE_ALIAS, null)
-            (entry as? KeyStore.SecretKeyEntry)?.secretKey
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to access AndroidKeyStore AES key: ${e.message}")
-            null
         }
     }
 
@@ -121,6 +136,7 @@ object SecureCredentialsStore {
 
     private fun decrypt(encoded: String?): String {
         if (encoded.isNullOrBlank()) return ""
+        decryptedCache[encoded]?.let { return it }
         return try {
             val key = getOrCreateAesKey() ?: return ""
             val combined = Base64.decode(encoded, Base64.NO_WRAP)
@@ -129,7 +145,9 @@ object SecureCredentialsStore {
             val ciphertext = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8).also { plaintext ->
+                decryptedCache[encoded] = plaintext
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Decryption failed (key reset or corrupted value): ${e.message}")
             ""
@@ -184,6 +202,7 @@ object SecureCredentialsStore {
     }
 
     fun clearAll(context: Context? = null) {
+        decryptedCache.clear()
         val prefs = getPrefs(context) ?: return
         prefs.edit().clear().apply()
         _version.value = _version.value + 1

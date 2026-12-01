@@ -38,24 +38,34 @@ class QsoViewModel(
     var sessionMode: String? = null
 
     val appSettings: StateFlow<AppSettings?> = flow {
-        var existing = repository.getSettingsSync()
+        var existing = try {
+            repository.getSettingsSync()
+        } catch (_: Exception) {
+            null
+        }
         if (existing == null) {
-            repository.insertSettingsIgnore(AppSettings())
-            existing = repository.getSettingsSync() ?: AppSettings()
-        } else if (wasSetupCompleted && (existing.currentLogProfileId == -1 || !existing.hasAcceptedPrivacyPolicy)) {
-            val profiles = repository.getAllLogProfilesSync()
-            if (profiles.isNotEmpty()) {
-                val validProfileId = if (profiles.any { it.id == existing!!.currentLogProfileId }) {
-                    existing.currentLogProfileId
-                } else {
-                    profiles.last().id
-                }
-                repository.recoverSetupState(validProfileId)
-                existing = repository.getSettingsSync() ?: existing.copy(
-                    currentLogProfileId = validProfileId,
-                    hasAcceptedPrivacyPolicy = true
-                )
+            existing = try {
+                repository.insertSettingsIgnore(AppSettings())
+                repository.getSettingsSync() ?: AppSettings()
+            } catch (_: Exception) {
+                AppSettings()
             }
+        } else if (wasSetupCompleted && (existing.currentLogProfileId == -1 || !existing.hasAcceptedPrivacyPolicy)) {
+            try {
+                val profiles = repository.getAllLogProfilesSync()
+                if (profiles.isNotEmpty()) {
+                    val validProfileId = if (profiles.any { it.id == existing!!.currentLogProfileId }) {
+                        existing!!.currentLogProfileId
+                    } else {
+                        profiles.last().id
+                    }
+                    repository.recoverSetupState(validProfileId)
+                    existing = repository.getSettingsSync() ?: existing!!.copy(
+                        currentLogProfileId = validProfileId,
+                        hasAcceptedPrivacyPolicy = true
+                    )
+                }
+            } catch (_: Exception) {}
         }
         emit(existing)
         emitAll(repository.appSettings.filterNotNull())
@@ -112,7 +122,9 @@ class QsoViewModel(
         viewModelScope.launch {
             repository.appSettings.collect { settings ->
                 if (settings == null) {
-                    repository.insertSettingsIgnore(AppSettings())
+                    try {
+                        repository.insertSettingsIgnore(AppSettings())
+                    } catch (_: Exception) {}
                 } else if (!hasUserEditedNewQsoFields && _currentQso.value.id == 0 && _currentQso.value.callsign.isEmpty() && _currentQso.value.band.isEmpty()) {
                     val currentMode = sessionMode ?: settings.defaultMode
                     val defaultRst = when (com.example.util.ModeUtils.getModeType(currentMode)) {
