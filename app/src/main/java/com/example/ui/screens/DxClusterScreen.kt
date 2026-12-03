@@ -1061,12 +1061,25 @@ fun DxSpotLogPage(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = qso.country,
-                    onValueChange = { qso = qso.copy(country = it) },
-                    label = { Text("Country") },
-                    readOnly = isQrzConnected,
-                    singleLine = true,
+                com.example.ui.components.CountryPickerField(
+                    country = qso.country,
+                    isQrzConnected = isQrzConnected,
+                    onSelectEntity = { entity ->
+                        qso = qso.copy(
+                            country = entity.country,
+                            dxcc = entity.dxcc,
+                            ituZone = entity.itu,
+                            cqZone = entity.cq
+                        )
+                    },
+                    onClearCountry = {
+                        qso = qso.copy(
+                            country = "",
+                            dxcc = "",
+                            ituZone = "",
+                            cqZone = ""
+                        )
+                    },
                     modifier = Modifier.weight(1.5f)
                 )
                 OutlinedTextField(
