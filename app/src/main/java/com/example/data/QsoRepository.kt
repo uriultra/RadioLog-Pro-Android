@@ -176,6 +176,7 @@ class QsoRepository(
 
     suspend fun checkQrzConnection(username: String, password: String) = qrzService.checkQrzConnection(username, password)
     suspend fun checkQrzApiKey(apiKey: String) = qrzService.checkQrzApiKey(apiKey)
+    suspend fun validateQrzApiKey(apiKey: String) = qrzService.validateQrzApiKey(apiKey)
     suspend fun insertQrzLogbook(adif: String, apiKey: String) = qrzService.insertQso(adif, apiKey)
     suspend fun checkHasQrzPage(callsign: String): Boolean = qrzService.checkHasQrzPage(callsign)
     fun markQrzPageExists(callsign: String, exists: Boolean) = qrzService.markPageExists(callsign, exists)

@@ -796,6 +796,11 @@ class QsoViewModel(
         return repository.checkQrzApiKey(apiKey)
     }
 
+    suspend fun validateQrzApiKey(apiKey: String): com.example.network.QrzApiKeyValidationResult {
+        if (appSettings.value?.isPremium != true) return com.example.network.QrzApiKeyValidationResult.INVALID
+        return repository.validateQrzApiKey(apiKey)
+    }
+
     fun updateQrzCredentials(username: String, password: String, apiKey: String = "") {
         viewModelScope.launch {
             val currentSettings = repository.getOrCreateSettingsSync()
