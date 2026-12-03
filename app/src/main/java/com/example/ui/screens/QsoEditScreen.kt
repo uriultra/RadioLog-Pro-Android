@@ -428,12 +428,25 @@ fun QsoEditForm(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = currentQso.country,
-                onValueChange = { viewModel.updateCurrentQso(country = it) },
-                label = { Text("Country") },
-                readOnly = isQrzConnected,
-                singleLine = true,
+            com.example.ui.components.CountryPickerField(
+                country = currentQso.country,
+                isQrzConnected = isQrzConnected,
+                onSelectEntity = { entity ->
+                    viewModel.updateCurrentQso(
+                        country = entity.country,
+                        dxcc = entity.dxcc,
+                        ituZone = entity.itu,
+                        cqZone = entity.cq
+                    )
+                },
+                onClearCountry = {
+                    viewModel.updateCurrentQso(
+                        country = "",
+                        dxcc = "",
+                        ituZone = "",
+                        cqZone = ""
+                    )
+                },
                 modifier = Modifier.weight(1.5f)
             )
             OutlinedTextField(

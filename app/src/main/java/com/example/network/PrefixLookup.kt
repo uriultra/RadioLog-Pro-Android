@@ -440,6 +440,10 @@ fun getAllDxccEntityNames(): List<String> {
     return ENTITY_MAP.values.map { it.country }.distinct().sorted()
 }
 
+internal fun getAllDxccEntities(): List<DxccData> {
+    return ENTITY_MAP.values.distinctBy { it.country }.sortedBy { it.country.lowercase(java.util.Locale.ROOT) }
+}
+
 fun getDxccCodeForEntity(country: String): String? {
     return ENTITY_MAP.values.firstOrNull { it.country.equals(country, ignoreCase = true) }?.dxcc
 }

@@ -457,7 +457,7 @@ fun SettingsScreen(
             
             ListItem(
                 headlineContent = { Text("Contact Support") },
-                supportingContent = { Text("Get help or report an issue") },
+                supportingContent = { Text("Get help, report an issue or suggest a feature") },
                 leadingContent = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable {
