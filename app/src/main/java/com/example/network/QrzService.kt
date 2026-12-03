@@ -24,6 +24,12 @@ data class QrzResponse(
     val user: String? = null
 )
 
+enum class QrzApiKeyValidationResult {
+    VALID,
+    INVALID,
+    NETWORK_ERROR
+}
+
 class QrzService {
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -40,24 +46,35 @@ class QrzService {
         authenticate(username, password) != null
     }
 
-    suspend fun checkQrzApiKey(apiKey: String): Boolean = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) return@withContext false
+    suspend fun validateQrzApiKey(apiKey: String): QrzApiKeyValidationResult = withContext(Dispatchers.IO) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isBlank()) return@withContext QrzApiKeyValidationResult.INVALID
         val url = "https://logbook.qrz.com/api"
         val requestBody = okhttp3.FormBody.Builder()
-            .add("KEY", apiKey)
+            .add("KEY", trimmed)
             .add("ACTION", "STATUS")
             .build()
         val request = Request.Builder().url(url).post(requestBody).build()
         try {
             client.newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: return@withContext false
-                return@withContext body.contains("RESULT=OK")
+                val body = response.body?.string() ?: return@withContext QrzApiKeyValidationResult.INVALID
+                return@withContext if (body.contains("RESULT=OK")) {
+                    QrzApiKeyValidationResult.VALID
+                } else {
+                    QrzApiKeyValidationResult.INVALID
+                }
             }
+        } catch (e: java.io.IOException) {
+            Log.e("QrzService", "API Key Check Network Error", e)
+            QrzApiKeyValidationResult.NETWORK_ERROR
         } catch (e: Exception) {
             Log.e("QrzService", "API Key Check Error", e)
-            false
+            QrzApiKeyValidationResult.INVALID
         }
     }
+
+    suspend fun checkQrzApiKey(apiKey: String): Boolean =
+        validateQrzApiKey(apiKey) == QrzApiKeyValidationResult.VALID
 
     suspend fun insertQso(adif: String, apiKey: String): Boolean = withContext(Dispatchers.IO) {
         if (apiKey.isBlank() || adif.isBlank()) return@withContext false
