@@ -554,7 +554,6 @@ fun SettingsScreen(
                 SettingsPage.LOGS -> {
                     var profileToDelete by remember { mutableStateOf<com.example.data.LogProfile?>(null) }
                     var pendingImportName by remember { mutableStateOf("") }
-                    var pendingImportApiKey by remember { mutableStateOf("") }
                     var pendingAnalysis by remember { mutableStateOf<com.example.util.AdifHelper.AdifAnalysisResult?>(null) }
                     var pendingImportQsos by remember { mutableStateOf<List<com.example.data.Qso>>(emptyList()) }
                     var pendingOperatorCallsign by remember { mutableStateOf("") }
@@ -595,7 +594,6 @@ fun SettingsScreen(
                                 }
                                 pendingAnalysis = analysis
                                 pendingImportName = defaultName
-                                pendingImportApiKey = ""
                                 pendingOperatorCallsign = analysis.initialOperatorCallsign
                                 pendingOperatorGridSquare = analysis.initialOperatorGridSquare
                                 pendingImportQsos = analysis.validQsos.map { it.qso }
@@ -806,19 +804,14 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Final Step: Import Log Name & Optional QRZ API Key Dialog
+                    // Final Step: Import Log Name Dialog
                     if (showFinalImportDialog) {
-                        val importScope = rememberCoroutineScope()
-                        var importApiKeyError by remember { mutableStateOf<String?>(null) }
-                        var isCheckingImportApiKey by remember { mutableStateOf(false) }
                         val normalizedPendingName = pendingImportName.trim().replace(Regex("\\s+"), " ")
                         val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedPendingName, ignoreCase = true) }
                         androidx.compose.ui.window.Dialog(
                             onDismissRequest = {
-                                if (!isCheckingImportApiKey) {
-                                    showFinalImportDialog = false
-                                    pendingAnalysis = null
-                                }
+                                showFinalImportDialog = false
+                                pendingAnalysis = null
                             },
                             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
                         ) {
@@ -837,15 +830,9 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.height(12.dp))
                                         Text(
                                             if (isNameDuplicate) {
-                                                if (settings?.isPremium == true)
-                                                    "A log with this name already exists. Please enter a different name and optionally enter a QRZ Logbook API key for this log."
-                                                else
-                                                    "A log with this name already exists. Please enter a different name for this log."
+                                                "A log with this name already exists. Please enter a different name for this log."
                                             } else {
-                                                if (settings?.isPremium == true)
-                                                    "Enter a name and optional QRZ Logbook API key for the imported log."
-                                                else
-                                                    "Enter a name for the imported log."
+                                                "Enter a name for the imported log."
                                             },
                                             style = MaterialTheme.typography.bodyMedium
                                         )
@@ -871,106 +858,32 @@ fun SettingsScreen(
                                                 }
                                             }
                                         )
-                                        if (settings?.isPremium == true) {
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            OutlinedTextField(
-                                                value = pendingImportApiKey,
-                                                onValueChange = {
-                                                    pendingImportApiKey = it.trim()
-                                                    importApiKeyError = null
-                                                },
-                                                label = { Text("QRZ Logbook API Key (Optional)") },
-                                                singleLine = true,
-                                                isError = importApiKeyError != null,
-                                                enabled = !isCheckingImportApiKey,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            importApiKeyError?.let { err ->
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = err,
-                                                    color = MaterialTheme.colorScheme.error,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    modifier = Modifier.padding(start = 4.dp)
-                                                )
-                                            }
-                                        }
                                         Spacer(modifier = Modifier.height(24.dp))
                                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                             TextButton(
                                                 onClick = {
                                                     showFinalImportDialog = false
                                                     pendingAnalysis = null
-                                                },
-                                                enabled = !isCheckingImportApiKey
+                                                }
                                             ) {
                                                 Text("Cancel")
                                             }
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Button(
                                                 onClick = {
-                                                    val trimmedKey = if (settings?.isPremium == true) pendingImportApiKey.trim() else ""
-                                                    if (trimmedKey.isBlank()) {
-                                                        viewModel.importValidatedQsosAsNewProfile(
-                                                            qsosToImport = pendingImportQsos,
-                                                            profileName = pendingImportName.trim(),
-                                                            callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
-                                                            gridSquare = pendingOperatorGridSquare.trim(),
-                                                            apiKey = ""
-                                                        )
-                                                        showFinalImportDialog = false
-                                                        pendingAnalysis = null
-                                                    } else if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                                                        importApiKeyError = "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                                    } else {
-                                                        importScope.launch {
-                                                            isCheckingImportApiKey = true
-                                                            importApiKeyError = null
-                                                            val result = viewModel.validateQrzApiKey(trimmedKey)
-                                                            isCheckingImportApiKey = false
-                                                            when (result) {
-                                                                com.example.network.QrzApiKeyValidationResult.VALID -> {
-                                                                    viewModel.importValidatedQsosAsNewProfile(
-                                                                        qsosToImport = pendingImportQsos,
-                                                                        profileName = pendingImportName.trim(),
-                                                                        callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
-                                                                        gridSquare = pendingOperatorGridSquare.trim(),
-                                                                        apiKey = trimmedKey
-                                                                    )
-                                                                    showFinalImportDialog = false
-                                                                    pendingAnalysis = null
-                                                                }
-                                                                com.example.network.QrzApiKeyValidationResult.NETWORK_ERROR -> {
-                                                                    importApiKeyError = "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                                                }
-                                                                com.example.network.QrzApiKeyValidationResult.INVALID -> {
-                                                                    importApiKeyError = if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                                                                        "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                                                    } else {
-                                                                        "Invalid QRZ Logbook API Key. Please check your key and try again."
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
+                                                    viewModel.importValidatedQsosAsNewProfile(
+                                                        qsosToImport = pendingImportQsos,
+                                                        profileName = pendingImportName.trim(),
+                                                        callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
+                                                        gridSquare = pendingOperatorGridSquare.trim(),
+                                                        apiKey = ""
+                                                    )
+                                                    showFinalImportDialog = false
+                                                    pendingAnalysis = null
                                                 },
-                                                enabled = !isCheckingImportApiKey && pendingImportName.trim().isNotBlank() && !isNameDuplicate
+                                                enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
                                             ) {
-                                                if (isCheckingImportApiKey) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(16.dp),
-                                                            color = MaterialTheme.colorScheme.onPrimary,
-                                                            strokeWidth = 2.dp
-                                                        )
-                                                        Text("Checking...")
-                                                    }
-                                                } else {
-                                                    Text("Import")
-                                                }
+                                                Text("Import")
                                             }
                                         }
                                     }
@@ -2524,12 +2437,9 @@ fun SettingsScreen(
             var newGrid by remember { mutableStateOf("") }
             var isNewCallsignFocused by remember { mutableStateOf(false) }
             var newCallsignTouched by remember { mutableStateOf(false) }
-            var newApiKey by remember { mutableStateOf("") }
-            var newApiKeyError by remember { mutableStateOf<String?>(null) }
-            var isCheckingNewApiKey by remember { mutableStateOf(false) }
 
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = { if (!isCheckingNewApiKey) showNewProfileDialog = false }
+                onDismissRequest = { showNewProfileDialog = false }
             ) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
@@ -2644,95 +2554,24 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                            
-                            if (settings?.isPremium == true) {
-                                OutlinedTextField(
-                                    value = newApiKey,
-                                    onValueChange = {
-                                        newApiKey = it.trim()
-                                        newApiKeyError = null
-                                    },
-                                    label = { Text("QRZ Logbook API Key (Optional)") },
-                                    singleLine = true,
-                                    isError = newApiKeyError != null,
-                                    enabled = !isCheckingNewApiKey,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                newApiKeyError?.let { err ->
-                                    Text(
-                                        text = err,
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(start = 4.dp)
-                                    )
-                                }
-                            }
                         }
                         Spacer(modifier = Modifier.height(24.dp))
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                             TextButton(
-                                onClick = { showNewProfileDialog = false },
-                                enabled = !isCheckingNewApiKey
+                                onClick = { showNewProfileDialog = false }
                             ) { Text("Cancel") }
                             Spacer(Modifier.width(8.dp))
                             TextButton(onClick = {
-                                val trimmedKey = if (settings?.isPremium == true) newApiKey.trim() else ""
-                                if (trimmedKey.isBlank()) {
-                                    viewModel.createProfileAndSetCurrent(
-                                        logName = newLogName.trim().ifEmpty { "New Log" },
-                                        callsign = newCallsign,
-                                        name = "",
-                                        gridSquare = newGrid,
-                                        qrzApiKey = ""
-                                    )
-                                    showNewProfileDialog = false
-                                } else if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                                    newApiKeyError = "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                } else {
-                                    scope.launch {
-                                        isCheckingNewApiKey = true
-                                        newApiKeyError = null
-                                        val result = viewModel.validateQrzApiKey(trimmedKey)
-                                        isCheckingNewApiKey = false
-                                        when (result) {
-                                            com.example.network.QrzApiKeyValidationResult.VALID -> {
-                                                viewModel.createProfileAndSetCurrent(
-                                                    logName = newLogName.trim().ifEmpty { "New Log" },
-                                                    callsign = newCallsign,
-                                                    name = "",
-                                                    gridSquare = newGrid,
-                                                    qrzApiKey = trimmedKey
-                                                )
-                                                showNewProfileDialog = false
-                                            }
-                                            com.example.network.QrzApiKeyValidationResult.NETWORK_ERROR -> {
-                                                newApiKeyError = "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                            }
-                                            com.example.network.QrzApiKeyValidationResult.INVALID -> {
-                                                newApiKeyError = if (!com.example.util.NetworkMonitor.isCurrentlyOnline(context)) {
-                                                    "No internet connection. Please connect to the internet to verify your QRZ Logbook API key."
-                                                } else {
-                                                    "Invalid QRZ Logbook API Key. Please check your key and try again."
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }, enabled = !isCheckingNewApiKey && isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {
-                                if (isCheckingNewApiKey) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                        Text("Checking...")
-                                    }
-                                } else {
-                                    Text("Create")
-                                }
+                                viewModel.createProfileAndSetCurrent(
+                                    logName = newLogName.trim().ifEmpty { "New Log" },
+                                    callsign = newCallsign,
+                                    name = "",
+                                    gridSquare = newGrid,
+                                    qrzApiKey = ""
+                                )
+                                showNewProfileDialog = false
+                            }, enabled = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {
+                                Text("Create")
                             }
                         }
                     }
