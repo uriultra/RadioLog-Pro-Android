@@ -688,7 +688,7 @@ fun DxSpotLogPage(
                 dxcc = initialDxcc,
                 ituZone = initialItu,
                 cqZone = initialCq,
-                comment = spot.info ?: "",
+                comment = "",
                 startDate = now,
                 endDate = now
             )
@@ -936,8 +936,9 @@ fun DxSpotLogPage(
                             if (filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
                                 val b = getBandFromFreq(filtered)
                                 if (!isModeOrRstManuallyEdited) {
-                                    val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), qso.comment)
-                                    val newRst = com.example.util.ModeUtils.detectRst(detectedMode, qso.comment)
+                                    val hintText = qso.comment.ifBlank { spot.info }
+                                    val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), hintText)
+                                    val newRst = com.example.util.ModeUtils.detectRst(detectedMode, hintText)
                                     qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
                                 } else {
                                     qso = qso.copy(frequency = filtered, band = b)
