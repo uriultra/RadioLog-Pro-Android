@@ -813,7 +813,6 @@ fun DxSpotLogPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1186,7 +1185,7 @@ fun DxSpotLogPage(
                         onValueChange = { qso = qso.copy(comment = it) },
                         label = { Text("Comment") },
                         modifier = Modifier.fillMaxWidth(),
-                        minLines = 3
+                        minLines = 1
                     )
                 }
             }
