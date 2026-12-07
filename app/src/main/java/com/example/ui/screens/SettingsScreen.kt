@@ -1977,11 +1977,16 @@ fun SettingsScreen(
                         } catch (e: Exception) {
                             null
                         }
-                        val versionName = packageInfo?.versionName ?: "1.0"
+                        val versionName = packageInfo?.versionName ?: com.example.BuildConfig.VERSION_NAME
+                        val versionCode = if (packageInfo != null) {
+                            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageInfo)
+                        } else {
+                            com.example.BuildConfig.VERSION_CODE.toLong()
+                        }
                         var tapCount by remember { mutableStateOf(0) }
                         
                         Text(
-                            text = "Version $versionName",
+                            text = "Version $versionName ($versionCode)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = if (com.example.BuildConfig.DEBUG) {
