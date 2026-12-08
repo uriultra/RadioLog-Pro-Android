@@ -1060,10 +1060,11 @@ fun DxSpotLogPage(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            val isGeoLocked = isQrzConnected && isOnline
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.example.ui.components.CountryPickerField(
                     country = qso.country,
-                    isQrzConnected = isQrzConnected,
+                    isLocked = isGeoLocked,
                     onSelectEntity = { entity ->
                         qso = qso.copy(
                             country = entity.country,
@@ -1086,7 +1087,7 @@ fun DxSpotLogPage(
                     value = qso.dxcc,
                     onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) qso = qso.copy(dxcc = f) },
                     label = { Text("DXCC") },
-                    readOnly = isQrzConnected,
+                    readOnly = isGeoLocked,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -1150,7 +1151,7 @@ fun DxSpotLogPage(
                             value = qso.ituZone,
                             onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(ituZone = f) },
                             label = { Text("ITU Zone") },
-                            readOnly = isQrzConnected,
+                            readOnly = isGeoLocked,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -1160,7 +1161,7 @@ fun DxSpotLogPage(
                             value = qso.cqZone,
                             onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(cqZone = f) },
                             label = { Text("CQ Zone") },
-                            readOnly = isQrzConnected,
+                            readOnly = isGeoLocked,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f),

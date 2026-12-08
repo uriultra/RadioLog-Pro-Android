@@ -427,10 +427,11 @@ fun QsoEditForm(
             modifier = Modifier.fillMaxWidth()
         )
 
+        val isGeoLocked = isQrzConnected && isOnline
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.example.ui.components.CountryPickerField(
                 country = currentQso.country,
-                isQrzConnected = isQrzConnected,
+                isLocked = isGeoLocked,
                 onSelectEntity = { entity ->
                     viewModel.updateCurrentQso(
                         country = entity.country,
@@ -453,7 +454,7 @@ fun QsoEditForm(
                 value = currentQso.dxcc,
                 onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) viewModel.updateCurrentQso(dxcc = f) },
                 label = { Text("DXCC") },
-                readOnly = isQrzConnected,
+                readOnly = isGeoLocked,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
@@ -518,7 +519,7 @@ fun QsoEditForm(
                         value = currentQso.ituZone,
                         onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) viewModel.updateCurrentQso(ituZone = f) },
                         label = { Text("ITU Zone") },
-                        readOnly = isQrzConnected,
+                        readOnly = isGeoLocked,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -528,7 +529,7 @@ fun QsoEditForm(
                         value = currentQso.cqZone,
                         onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) viewModel.updateCurrentQso(cqZone = f) },
                         label = { Text("CQ Zone") },
-                        readOnly = isQrzConnected,
+                        readOnly = isGeoLocked,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
