@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +50,19 @@ import com.example.ui.screens.getFlagEmojiForCountry
 @Composable
 internal fun CountryPickerField(
     country: String,
-    isQrzConnected: Boolean,
+    isLocked: Boolean,
     onSelectEntity: (DxccData) -> Unit,
     onClearCountry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
     var showPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isLocked) {
+        if (isLocked) {
+            showPicker = false
+        }
+    }
 
     Box(modifier = modifier) {
         OutlinedTextField(
@@ -64,7 +71,7 @@ internal fun CountryPickerField(
             label = { Text("Country") },
             readOnly = true,
             singleLine = true,
-            trailingIcon = if (!isQrzConnected) {
+            trailingIcon = if (!isLocked) {
                 {
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
@@ -76,7 +83,7 @@ internal fun CountryPickerField(
             },
             modifier = Modifier.fillMaxWidth()
         )
-        if (!isQrzConnected) {
+        if (!isLocked) {
             Box(
                 modifier = Modifier
                     .matchParentSize()

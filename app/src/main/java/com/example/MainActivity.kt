@@ -68,14 +68,48 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
+    private fun isTabletOrFoldable(config: android.content.res.Configuration): Boolean {
+        val smallestWidthDp = config.smallestScreenWidthDp
+        if (smallestWidthDp != android.content.res.Configuration.SMALLEST_SCREEN_WIDTH_DP_UNDEFINED && smallestWidthDp >= 500) {
+            return true
+        }
+        val minDimDp = minOf(config.screenWidthDp, config.screenHeightDp)
+        if (minDimDp >= 500) {
+            return true
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)) {
+                return true
+            }
+            val sensorManager = getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+            if (sensorManager?.getDefaultSensor(android.hardware.Sensor.TYPE_HINGE_ANGLE) != null) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun updateOrientationLock(config: android.content.res.Configuration) {
+        val targetOrientation = if (isTabletOrFoldable(config)) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (requestedOrientation != targetOrientation) {
+            requestedOrientation = targetOrientation
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         newConfig.setLayoutDirection(java.util.Locale.ENGLISH)
         super.onConfigurationChanged(newConfig)
         window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+        updateOrientationLock(newConfig)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updateOrientationLock(resources.configuration)
         window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
         enableEdgeToEdge()
         com.example.util.NetworkMonitor.init(this)
