@@ -219,7 +219,7 @@ fun QsoListScreen(
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 180.dp)
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (allProfiles.isNotEmpty()) {
                                     Icon(
