@@ -350,9 +350,9 @@ object AdifHelper {
             )
         }
 
-        val upperAdif = adif.uppercase(Locale.US)
-        val eohIdx = upperAdif.indexOf("<EOH>")
-        val content = if (eohIdx >= 0) adif.substring(eohIdx + 5) else adif
+        val normalizedAdif = adif.removePrefix("\uFEFF")
+        val eohMatch = Regex("(?i)<EOH>").find(normalizedAdif)
+        val content = if (eohMatch != null) normalizedAdif.substring(eohMatch.range.last + 1) else normalizedAdif
 
         val hasEor = content.contains(Regex("(?i)<EOR>"))
         val rawRecords = if (hasEor) {
@@ -447,9 +447,15 @@ object AdifHelper {
             // 3. Validate Mode (if present)
             val rawMode = map["MODE"]?.trim()?.uppercase(Locale.US) ?: ""
             val rawSubmode = map["SUBMODE"]?.trim()?.uppercase(Locale.US) ?: ""
+            val normalizedModeAlias = when (rawMode) {
+                "PSK" -> "PSK31"
+                "DIGITALVOICE" -> "DV"
+                "D-STAR" -> "DSTAR"
+                else -> rawMode
+            }
             val resolvedMode = when {
                 rawSubmode.isNotEmpty() && ModeUtils.isValidMode(rawSubmode) -> rawSubmode
-                rawMode.isNotEmpty() && ModeUtils.isValidMode(rawMode) -> rawMode
+                normalizedModeAlias.isNotEmpty() && ModeUtils.isValidMode(normalizedModeAlias) -> normalizedModeAlias
                 rawMode.isEmpty() && rawSubmode.isEmpty() -> ""
                 else -> null
             }
@@ -468,18 +474,18 @@ object AdifHelper {
             }
 
             val rawMyGrid = map["MY_GRIDSQUARE"]?.trim() ?: ""
-            if (rawMyGrid.isNotEmpty() && !LocationHelper.isValidGridSquare(rawMyGrid)) {
+            val cleanMyGrid = LocationHelper.filterGridSquare(rawMyGrid)
+            if (rawMyGrid.isNotEmpty() && (cleanMyGrid.length != rawMyGrid.length || !LocationHelper.isValidGridSquare(cleanMyGrid))) {
                 markInvalid(rawCall)
                 continue
             }
-            val cleanMyGrid = LocationHelper.filterGridSquare(rawMyGrid)
 
             val rawGrid = map["GRIDSQUARE"]?.trim() ?: ""
-            if (rawGrid.isNotEmpty() && !LocationHelper.isValidGridSquare(rawGrid)) {
+            val cleanGrid = LocationHelper.filterGridSquare(rawGrid)
+            if (rawGrid.isNotEmpty() && (cleanGrid.length != rawGrid.length || !LocationHelper.isValidGridSquare(cleanGrid))) {
                 markInvalid(rawCall)
                 continue
             }
-            val cleanGrid = LocationHelper.filterGridSquare(rawGrid)
 
             // 5. Validate Date & Time (if present)
             val rawDate = map["QSO_DATE"]?.trim() ?: ""
