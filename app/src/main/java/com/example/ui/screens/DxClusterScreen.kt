@@ -1126,6 +1126,14 @@ fun DxSpotLogPage(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
+                    OutlinedTextField(
+                        value = qso.comment,
+                        onValueChange = { qso = qso.copy(comment = it) },
+                        label = { Text("Comment") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 1
+                    )
+
                     Text("Date & Time", style = MaterialTheme.typography.labelLarge)
                     Text("Start", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1211,14 +1219,6 @@ fun DxSpotLogPage(
                         mySigInfo = qso.mySigInfo,
                         onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
                         onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
-                    )
-
-                    OutlinedTextField(
-                        value = qso.comment,
-                        onValueChange = { qso = qso.copy(comment = it) },
-                        label = { Text("Comment") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 1
                     )
                 }
             }

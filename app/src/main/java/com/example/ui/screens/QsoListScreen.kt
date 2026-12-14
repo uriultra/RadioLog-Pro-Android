@@ -232,7 +232,8 @@ fun QsoListScreen(
                             DropdownMenu(
                                 expanded = showLogSwitcherMenu,
                                 onDismissRequest = { showLogSwitcherMenu = false },
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.heightIn(max = 296.dp)
                             ) {
                                 allProfiles.forEach { profile ->
                                     val isSelected = profile.id == currentProfile?.id
@@ -1424,7 +1425,7 @@ fun QsoSearchBar(
 private fun UtcClockChip() {
     var utcTime by remember { mutableStateOf("") }
     val formatter = remember {
-        SimpleDateFormat("HH:mm 'UTC'", Locale.US).apply {
+        SimpleDateFormat("HH:mm:ss 'UTC'", Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
     }

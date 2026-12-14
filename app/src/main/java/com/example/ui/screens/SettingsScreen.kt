@@ -409,15 +409,16 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                                         )
-                                        androidx.compose.foundation.lazy.LazyColumn(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(max = 180.dp),
+                                                .heightIn(max = 180.dp)
+                                                .verticalScroll(rememberScrollState()),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            items(invalidCalls.size) { index ->
+                                            invalidCalls.forEach { call ->
                                                 Text(
-                                                    text = "• ${invalidCalls[index]}",
+                                                    text = "• $call",
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
                                             }
@@ -478,15 +479,16 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                                         )
-                                        androidx.compose.foundation.lazy.LazyColumn(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(max = 180.dp),
+                                                .heightIn(max = 180.dp)
+                                                .verticalScroll(rememberScrollState()),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            items(invalidCalls.size) { index ->
+                                            invalidCalls.forEach { call ->
                                                 Text(
-                                                    text = "• ${invalidCalls[index]}",
+                                                    text = "• $call",
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
                                             }
@@ -1729,15 +1731,10 @@ fun SettingsScreen(
                             null
                         }
                         val versionName = packageInfo?.versionName ?: com.example.BuildConfig.VERSION_NAME
-                        val versionCode = if (packageInfo != null) {
-                            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageInfo)
-                        } else {
-                            com.example.BuildConfig.VERSION_CODE.toLong()
-                        }
                         var tapCount by remember { mutableStateOf(0) }
                         
                         Text(
-                            text = "Version $versionName ($versionCode)",
+                            text = "Version $versionName",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = if (com.example.BuildConfig.DEBUG) {
