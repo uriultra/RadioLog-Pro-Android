@@ -391,6 +391,7 @@ fun SettingsScreen(
 
                     // 1. Invalid Log Popup (0 valid QSOs)
                     if (showInvalidLogDialog) {
+                        val invalidCalls = pendingAnalysis?.invalidQsoCallsigns.orEmpty()
                         AlertDialog(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp,
@@ -399,7 +400,31 @@ fun SettingsScreen(
                                 pendingAnalysis = null
                             },
                             title = { Text("Invalid Log") },
-                            text = { Text("This log is invalid because no valid QSOs were found.") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("This log is invalid because no valid QSOs were found.")
+                                    if (invalidCalls.isNotEmpty()) {
+                                        Text(
+                                            text = "Invalid QSO callsigns:",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                        )
+                                        androidx.compose.foundation.lazy.LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 180.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            items(invalidCalls.size) { index ->
+                                                Text(
+                                                    text = "• ${invalidCalls[index]}",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             confirmButton = {
                                 Button(onClick = {
                                     showInvalidLogDialog = false
@@ -435,6 +460,7 @@ fun SettingsScreen(
 
                     // 2. Partial Valid Log Popup (Valid QSOs + Invalid QSOs found)
                     if (showPartialValidLogDialog) {
+                        val invalidCalls = pendingAnalysis?.invalidQsoCallsigns.orEmpty()
                         AlertDialog(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp,
@@ -443,7 +469,31 @@ fun SettingsScreen(
                                 pendingAnalysis = null
                             },
                             title = { Text("Invalid QSOs Found") },
-                            text = { Text("Invalid QSOs were found in this log. All of the valid QSOs will be loaded.") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Invalid QSOs were found in this log. All of the valid QSOs will be loaded.")
+                                    if (invalidCalls.isNotEmpty()) {
+                                        Text(
+                                            text = "Invalid QSO callsigns:",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                        )
+                                        androidx.compose.foundation.lazy.LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 180.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            items(invalidCalls.size) { index ->
+                                                Text(
+                                                    text = "• ${invalidCalls[index]}",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             confirmButton = {
                                 Button(onClick = {
                                     showPartialValidLogDialog = false

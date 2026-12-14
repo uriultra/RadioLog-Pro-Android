@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface QsoDao {
-    @Query("SELECT * FROM qsos WHERE logProfileId = :logProfileId ORDER BY startDate DESC")
+    @Query("SELECT * FROM qsos WHERE logProfileId = :logProfileId ORDER BY startDate DESC, id DESC")
     fun getQsosForProfile(logProfileId: Int): Flow<List<Qso>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertQso(qso: Qso)
+    suspend fun insertQso(qso: Qso): Long
 
     @Update
     suspend fun updateQso(qso: Qso)
@@ -25,7 +25,7 @@ interface QsoDao {
     @Query("DELETE FROM qsos")
     suspend fun deleteAll()
 
-    @Query("SELECT * FROM qsos WHERE logProfileId = :logProfileId ORDER BY startDate DESC")
+    @Query("SELECT * FROM qsos WHERE logProfileId = :logProfileId ORDER BY startDate DESC, id DESC")
     suspend fun getQsosForProfileSync(logProfileId: Int): List<Qso>
 
     @Query("DELETE FROM qsos WHERE logProfileId = :logProfileId")
@@ -33,4 +33,13 @@ interface QsoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQsos(qsos: List<Qso>)
+
+    @Query("UPDATE qsos SET qrzSyncPending = 0 WHERE id = :id")
+    suspend fun markQrzSynced(id: Int)
+
+    @Query("SELECT * FROM qsos WHERE logProfileId = :logProfileId AND qrzSyncPending = 1 ORDER BY startDate ASC, id ASC")
+    suspend fun getPendingQrzSyncQsos(logProfileId: Int): List<Qso>
+
+    @Query("SELECT COUNT(*) FROM qsos WHERE logProfileId = :logProfileId AND qrzSyncPending = 1")
+    fun getPendingQrzSyncCount(logProfileId: Int): Flow<Int>
 }

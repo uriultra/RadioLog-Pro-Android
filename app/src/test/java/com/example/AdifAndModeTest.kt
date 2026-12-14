@@ -350,4 +350,48 @@ class AdifAndModeTest {
         assertEquals("6", alaska["dxcc"])
         assertEquals("Alaska", alaska["country"])
     }
+
+    @Test
+    fun testAnalyzeAdifCollectsInvalidCallsignsAndSkipsMissingCallsign() {
+        val adif = """
+            <EOH>
+            <CALL:4>W1AW <BAND:3>20m <FREQ:6>14.200 <MODE:3>SSB <QSO_DATE:8>20260401 <TIME_ON:6>120000 <EOR>
+            <CALL:5>K1BAD <BAND:3>20m <FREQ:4>9999 <MODE:3>SSB <QSO_DATE:8>20260401 <TIME_ON:6>120500 <EOR>
+            <BAND:3>20m <FREQ:6>14.200 <MODE:3>SSB <QSO_DATE:8>20260401 <TIME_ON:6>121000 <EOR>
+            <CALL:4>BAD! <BAND:3>20m <FREQ:6>14.200 <MODE:3>SSB <QSO_DATE:8>20260401 <TIME_ON:6>121500 <EOR>
+        """.trimIndent()
+
+        val result = AdifHelper.analyzeAdif(adif, logProfileId = 1)
+        assertEquals(1, result.validQsos.size)
+        assertEquals(3, result.invalidQsoCount)
+        assertEquals(listOf("K1BAD", "BAD!"), result.invalidQsoCallsigns)
+    }
+
+    @Test
+    fun testPotaAndSotaAdifRoundTrip() {
+        val qso = com.example.data.Qso(
+            callsign = "K2POTA",
+            band = "20m",
+            mode = "SSB",
+            frequency = "14250",
+            mySig = "SOTA",
+            mySigInfo = "W7W/KG-001",
+            sig = "POTA",
+            sigInfo = "US-1234",
+            startDate = 1700000000000L,
+            endDate = 1700000060000L
+        )
+        val exported = AdifHelper.exportToAdif(listOf(qso), stationCallsign = "4X1AA")
+        assertTrue(exported.contains("<MY_SIG:4>SOTA"))
+        assertTrue(exported.contains("<MY_SIG_INFO:10>W7W/KG-001"))
+        assertTrue(exported.contains("<SIG:4>POTA"))
+        assertTrue(exported.contains("<SIG_INFO:7>US-1234"))
+
+        val reimported = AdifHelper.parseAdif(exported, logProfileId = 1)
+        assertEquals(1, reimported.size)
+        assertEquals("SOTA", reimported[0].mySig)
+        assertEquals("W7W/KG-001", reimported[0].mySigInfo)
+        assertEquals("POTA", reimported[0].sig)
+        assertEquals("US-1234", reimported[0].sigInfo)
+    }
 }

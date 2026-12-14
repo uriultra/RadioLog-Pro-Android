@@ -898,22 +898,45 @@ fun DxSpotLogPage(
                         )
                     }
                     if (showPrev) {
+                        val isSameBandModeDupe = qso.band.isNotBlank() &&
+                            qso.mode.isNotBlank() &&
+                            matchingPreviousQsos.any {
+                                it.band.equals(qso.band, ignoreCase = true) &&
+                                it.mode.equals(qso.mode, ignoreCase = true)
+                            }
+                        val dupeLabel = if (isSameBandModeDupe) {
+                            "DUPE • Worked on ${qso.band} ${qso.mode}"
+                        } else {
+                            "Worked before (${matchingPreviousQsos.size}) • New Band/Mode"
+                        }
                         AssistChip(
                             onClick = { showPreviousQsosDialog = true },
-                            label = { Text("${matchingPreviousQsos.size} previous QSO${if (matchingPreviousQsos.size == 1) "" else "s"}", maxLines = 1) },
+                            label = { Text(dupeLabel, maxLines = 1) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = if (isSameBandModeDupe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = if (isSameBandModeDupe) {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                },
+                                labelColor = if (isSameBandModeDupe) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                }
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isSameBandModeDupe) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            )
                         )
                     }
                 }
@@ -1179,6 +1202,15 @@ fun DxSpotLogPage(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare)
+                    )
+
+                    com.example.ui.components.PortableSigSection(
+                        sig = qso.sig,
+                        sigInfo = qso.sigInfo,
+                        mySig = qso.mySig,
+                        mySigInfo = qso.mySigInfo,
+                        onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
+                        onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
                     )
 
                     OutlinedTextField(

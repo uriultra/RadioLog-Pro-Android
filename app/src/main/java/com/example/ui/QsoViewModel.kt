@@ -86,6 +86,15 @@ class QsoViewModel(
         .flatMapLatest { settings -> repository.getQsosForProfile(settings.currentLogProfileId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pendingQrzSyncCount: StateFlow<Int> = appSettings
+        .filterNotNull()
+        .flatMapLatest { settings -> repository.getPendingQrzSyncCount(settings.currentLogProfileId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val _isSyncingQrzQueue = MutableStateFlow(false)
+    val isSyncingQrzQueue: StateFlow<Boolean> = _isSyncingQrzQueue
+
     private val _currentQso = MutableStateFlow(Qso())
     var autoUpdateTime = true
         private set
@@ -118,6 +127,15 @@ class QsoViewModel(
                     _currentQso.update { it.copy(startDate = now, endDate = now) }
                 }
             }
+        }
+        // Automatically sync pending offline QRZ logbook QSOs when internet returns
+        viewModelScope.launch {
+            com.example.util.NetworkMonitor.isOnline
+                .collect { online ->
+                    if (online) {
+                        syncPendingQrzQsos()
+                    }
+                }
         }
         viewModelScope.launch {
             repository.appSettings.collect { settings ->
@@ -211,7 +229,11 @@ class QsoViewModel(
         ituZone: String? = null,
         cqZone: String? = null,
         myGridSquare: String? = null,
-        gridSquare: String? = null
+        gridSquare: String? = null,
+        mySig: String? = null,
+        mySigInfo: String? = null,
+        sig: String? = null,
+        sigInfo: String? = null
     ) {
         val newModeToSet = mode
         if (_currentQso.value.id == 0 && (mode != null || rstSent != null || rstReceived != null || band != null || frequency != null)) {
@@ -270,7 +292,11 @@ class QsoViewModel(
                 ituZone = ituZone ?: current.ituZone,
                 cqZone = cqZone ?: current.cqZone,
                 myGridSquare = myGridSquare ?: current.myGridSquare,
-                gridSquare = gridSquare ?: current.gridSquare
+                gridSquare = gridSquare ?: current.gridSquare,
+                mySig = mySig ?: current.mySig,
+                mySigInfo = mySigInfo ?: current.mySigInfo,
+                sig = sig ?: current.sig,
+                sigInfo = sigInfo ?: current.sigInfo
             )
         }
     }
@@ -435,20 +461,57 @@ class QsoViewModel(
                         )
                     }
                 }
-                repository.insert(finalQso)
-                
                 val settings = appSettings.value
                 val profile = currentLogProfile.value
                 val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
-                if (settings?.qrzLogSyncEnabled == true && syncKey.isNotBlank() && profile != null) {
-                    val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+                val shouldQueueQrzSync = settings?.qrzLogSyncEnabled == true && syncKey.isNotBlank() && profile != null
+                val insertedId = repository.insert(finalQso.copy(qrzSyncPending = shouldQueueQrzSync)).toInt()
+
+                if (shouldQueueQrzSync && com.example.util.NetworkMonitor.isOnline.value) {
+                    val qrzStationCallsign = profile!!.qrzSyncCallsign.ifBlank {
                         com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
                     }
                     val adif = com.example.util.AdifHelper.exportToAdif(listOf(finalQso), qrzStationCallsign)
-                    repository.insertQrzLogbook(adif, syncKey)
+                    val synced = repository.insertQrzLogbook(adif, syncKey)
+                    if (synced) {
+                        repository.markQrzSynced(insertedId)
+                    }
                 }
             } else {
                 repository.update(qsoToSave)
+            }
+        }
+    }
+
+    fun syncPendingQrzQsos(onResult: ((Int) -> Unit)? = null) {
+        if (_isSyncingQrzQueue.value) return
+        viewModelScope.launch {
+            _isSyncingQrzQueue.value = true
+            var syncedCount = 0
+            try {
+                if (!com.example.util.NetworkMonitor.isOnline.value) return@launch
+                val settings = appSettings.value ?: repository.getSettingsSync() ?: return@launch
+                if (!settings.qrzLogSyncEnabled) return@launch
+                val profile = currentLogProfile.value ?: repository.getLogProfileSync(settings.currentLogProfileId) ?: return@launch
+                val syncKey = profile.qrzApiKey.trim()
+                if (syncKey.isBlank()) return@launch
+                val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+                    com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
+                }
+                val pending = repository.getPendingQrzSyncQsos(profile.id)
+                for (qso in pending) {
+                    if (!com.example.util.NetworkMonitor.isOnline.value) break
+                    val adif = com.example.util.AdifHelper.exportToAdif(listOf(qso), qrzStationCallsign)
+                    val ok = repository.insertQrzLogbook(adif, syncKey)
+                    if (ok) {
+                        repository.markQrzSynced(qso.id)
+                        syncedCount++
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                _isSyncingQrzQueue.value = false
+                onResult?.invoke(syncedCount)
             }
         }
     }
@@ -836,17 +899,21 @@ class QsoViewModel(
                     )
                 }
             }
-            repository.insert(finalQso)
-            
             val settings = appSettings.value
             val profile = currentLogProfile.value
             val syncKey = profile?.qrzApiKey?.trim()?.takeIf { it.isNotBlank() } ?: ""
-            if (settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()) {
-                val qrzStationCallsign = profile.qrzSyncCallsign.ifBlank {
+            val shouldQueueQrzSync = settings?.qrzLogSyncEnabled == true && profile != null && syncKey.isNotBlank()
+            val insertedId = repository.insert(finalQso.copy(qrzSyncPending = shouldQueueQrzSync)).toInt()
+
+            if (shouldQueueQrzSync && com.example.util.NetworkMonitor.isOnline.value) {
+                val qrzStationCallsign = profile!!.qrzSyncCallsign.ifBlank {
                     com.example.util.CallsignHelper.extractBaseCallsign(profile.callsign)
                 }
                 val adif = com.example.util.AdifHelper.exportToAdif(listOf(finalQso), qrzStationCallsign)
-                repository.insertQrzLogbook(adif, syncKey)
+                val synced = repository.insertQrzLogbook(adif, syncKey)
+                if (synced) {
+                    repository.markQrzSynced(insertedId)
+                }
             }
         }
     }

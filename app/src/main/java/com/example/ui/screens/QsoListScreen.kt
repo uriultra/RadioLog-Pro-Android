@@ -47,6 +47,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.runtime.saveable.rememberSaveable
 
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.data.AppSettings
 import androidx.activity.compose.BackHandler
@@ -64,6 +68,12 @@ fun QsoListScreen(
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
+    val allProfiles by viewModel.allLogProfiles.collectAsStateWithLifecycle()
+    val pendingQrzSyncCount by viewModel.pendingQrzSyncCount.collectAsStateWithLifecycle()
+    val isSyncingQrzQueue by viewModel.isSyncingQrzQueue.collectAsStateWithLifecycle()
+    val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+    val isQrzLogbookSyncConfigured = settings?.qrzLogSyncEnabled == true && !currentProfile?.qrzApiKey.isNullOrBlank()
+    var showLogSwitcherMenu by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val scope = rememberCoroutineScope()
     var spotToLog by remember { mutableStateOf<com.example.network.DxSpot?>(null) }
@@ -109,12 +119,15 @@ fun QsoListScreen(
     }
     
     val listState = rememberLazyListState()
+    LaunchedEffect(currentProfile?.id) {
+        listState.scrollToItem(0)
+    }
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
 
     val filteredQsos = remember(qsos, searchCriterion, searchQuery, selectedDxcc, selectedCqZone, selectedItuZone, selectedBand, selectedMode) {
-        when (searchCriterion) {
+        val baseFiltered = when (searchCriterion) {
             QsoSearchCriterion.DXCC -> {
                 if (selectedDxcc.isBlank() || selectedDxcc == "All") {
                     qsos
@@ -176,6 +189,7 @@ fun QsoListScreen(
                 }
             }
         }
+        baseFiltered.sortedWith(compareByDescending<Qso> { it.startDate }.thenByDescending { it.id })
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -191,8 +205,78 @@ fun QsoListScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(text = "RadioLog Pro", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
+                    title = {
+                        Box {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = allProfiles.isNotEmpty()) { showLogSwitcherMenu = true }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = currentProfile?.logName?.takeIf { it.isNotBlank() } ?: "RadioLog Pro",
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 180.dp)
+                                )
+                                if (allProfiles.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Switch log profile",
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showLogSwitcherMenu,
+                                onDismissRequest = { showLogSwitcherMenu = false },
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ) {
+                                allProfiles.forEach { profile ->
+                                    val isSelected = profile.id == currentProfile?.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = profile.logName,
+                                                    fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                )
+                                                if (profile.callsign.isNotBlank()) {
+                                                    Text(
+                                                        text = profile.callsign,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            if (isSelected) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = "Current",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            showLogSwitcherMenu = false
+                                            if (!isSelected) {
+                                                viewModel.switchProfile(profile.id)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
                     actions = {
+                        UtcClockChip()
                         IconButton(onClick = onSettingsClick) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")
                         }
@@ -333,6 +417,24 @@ fun QsoListScreen(
                                             (searchCriterion == QsoSearchCriterion.BAND && selectedBand.isNotBlank() && selectedBand != "All") ||
                                             (searchCriterion == QsoSearchCriterion.MODE && selectedMode.isNotBlank() && selectedMode != "All")
                                         if (!isImporting) {
+                                            if (isQrzLogbookSyncConfigured && pendingQrzSyncCount > 0) {
+                                                PendingQrzSyncBanner(
+                                                    pendingCount = pendingQrzSyncCount,
+                                                    isOnline = isOnline,
+                                                    isSyncing = isSyncingQrzQueue,
+                                                    onSyncNow = {
+                                                        viewModel.syncPendingQrzQsos { synced ->
+                                                            if (synced > 0) {
+                                                                android.widget.Toast.makeText(
+                                                                    context,
+                                                                    "Synced $synced ${if (synced == 1) "QSO" else "QSOs"} to QRZ.com",
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
                                             Text(
                                                 text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -471,6 +573,24 @@ fun QsoListScreen(
                                             (searchCriterion == QsoSearchCriterion.BAND && selectedBand.isNotBlank() && selectedBand != "All") ||
                                             (searchCriterion == QsoSearchCriterion.MODE && selectedMode.isNotBlank() && selectedMode != "All")
                                         if (!isImporting) {
+                                            if (isQrzLogbookSyncConfigured && pendingQrzSyncCount > 0) {
+                                                PendingQrzSyncBanner(
+                                                    pendingCount = pendingQrzSyncCount,
+                                                    isOnline = isOnline,
+                                                    isSyncing = isSyncingQrzQueue,
+                                                    onSyncNow = {
+                                                        viewModel.syncPendingQrzQsos { synced ->
+                                                            if (synced > 0) {
+                                                                android.widget.Toast.makeText(
+                                                                    context,
+                                                                    "Synced $synced ${if (synced == 1) "QSO" else "QSOs"} to QRZ.com",
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
                                             Text(
                                                 text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -1295,6 +1415,99 @@ fun QsoSearchBar(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Clear Search")
+            }
+        }
+    }
+}
+
+@Composable
+private fun UtcClockChip() {
+    var utcTime by remember { mutableStateOf("") }
+    val formatter = remember {
+        SimpleDateFormat("HH:mm 'UTC'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            utcTime = formatter.format(Date())
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+    if (utcTime.isNotEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.padding(end = 4.dp)
+        ) {
+            Text(
+                text = utcTime,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingQrzSyncBanner(
+    pendingCount: Int,
+    isOnline: Boolean,
+    isSyncing: Boolean,
+    onSyncNow: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (isOnline) Icons.Default.Sync else Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isOnline) {
+                        "$pendingCount ${if (pendingCount == 1) "QSO" else "QSOs"} pending QRZ.com sync"
+                    } else {
+                        "$pendingCount ${if (pendingCount == 1) "QSO" else "QSOs"} waiting for internet to sync to QRZ.com"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            if (isOnline) {
+                TextButton(
+                    onClick = onSyncNow,
+                    enabled = !isSyncing,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Sync Now", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
     }
