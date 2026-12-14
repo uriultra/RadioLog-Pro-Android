@@ -61,9 +61,19 @@ class QsoRepository(
 
     suspend fun insertQsos(qsos: List<Qso>) = qsoDao.insertQsos(qsos)
 
-    suspend fun insert(qso: Qso) {
-        qsoDao.insertQso(qso)
+    suspend fun insert(qso: Qso): Long {
+        return qsoDao.insertQso(qso)
     }
+
+    suspend fun markQrzSynced(id: Int) {
+        qsoDao.markQrzSynced(id)
+    }
+
+    suspend fun getPendingQrzSyncQsos(logProfileId: Int): List<Qso> =
+        qsoDao.getPendingQrzSyncQsos(logProfileId)
+
+    fun getPendingQrzSyncCount(logProfileId: Int): Flow<Int> =
+        qsoDao.getPendingQrzSyncCount(logProfileId)
 
     suspend fun update(qso: Qso) {
         qsoDao.updateQso(qso)

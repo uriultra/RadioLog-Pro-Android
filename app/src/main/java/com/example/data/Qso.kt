@@ -22,5 +22,10 @@ data class Qso(
     val ituZone: String = "",
     val cqZone: String = "",
     val myGridSquare: String = "",
-    val gridSquare: String = ""
+    val gridSquare: String = "",
+    val mySig: String = "",
+    val mySigInfo: String = "",
+    val sig: String = "",
+    val sigInfo: String = "",
+    val qrzSyncPending: Boolean = false
 )

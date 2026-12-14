@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [Qso::class, LogProfile::class, AppSettings::class], version = 15, exportSchema = false)
+@Database(entities = [Qso::class, LogProfile::class, AppSettings::class], version = 16, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun qsoDao(): QsoDao
     abstract fun logProfileDao(): LogProfileDao
@@ -52,6 +52,15 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE log_profiles ADD COLUMN qrzSyncCallsign TEXT NOT NULL DEFAULT ''")
             }
         }
+        val MIGRATION_15_16 = object : androidx.room.migration.Migration(15, 16) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE qsos ADD COLUMN mySig TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE qsos ADD COLUMN mySigInfo TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE qsos ADD COLUMN sig TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE qsos ADD COLUMN sigInfo TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE qsos ADD COLUMN qrzSyncPending INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -60,7 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "logbook_database"
                 )
-                .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()

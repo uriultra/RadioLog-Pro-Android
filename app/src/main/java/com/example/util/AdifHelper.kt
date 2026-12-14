@@ -42,6 +42,26 @@ object AdifHelper {
             sb.append(formatTag("RST_RCVD", qso.rstReceived))
             sb.append(formatTag("RST_SENT", qso.rstSent))
             sb.append(formatTag("FREQ", formatFrequencyForAdif(qso.frequency, qso.band)))
+            if (qso.mySigInfo.isNotBlank()) {
+                val resolvedMySig = qso.mySig.ifBlank { if (qso.mySigInfo.contains("/")) "SOTA" else "POTA" }
+                sb.append(formatTag("MY_SIG", resolvedMySig))
+                sb.append(formatTag("MY_SIG_INFO", qso.mySigInfo))
+                if (resolvedMySig.equals("POTA", ignoreCase = true)) {
+                    sb.append(formatTag("MY_POTA_REF", qso.mySigInfo))
+                } else if (resolvedMySig.equals("SOTA", ignoreCase = true)) {
+                    sb.append(formatTag("MY_SOTA_REF", qso.mySigInfo))
+                }
+            }
+            if (qso.sigInfo.isNotBlank()) {
+                val resolvedSig = qso.sig.ifBlank { if (qso.sigInfo.contains("/")) "SOTA" else "POTA" }
+                sb.append(formatTag("SIG", resolvedSig))
+                sb.append(formatTag("SIG_INFO", qso.sigInfo))
+                if (resolvedSig.equals("POTA", ignoreCase = true)) {
+                    sb.append(formatTag("POTA_REF", qso.sigInfo))
+                } else if (resolvedSig.equals("SOTA", ignoreCase = true)) {
+                    sb.append(formatTag("SOTA_REF", qso.sigInfo))
+                }
+            }
             sb.append("<EOR>\n")
         }
         return sb.toString()
@@ -102,7 +122,7 @@ object AdifHelper {
         timeFormat.timeZone = TimeZone.getTimeZone("UTC")
 
         // Header
-        sb.append("CALL,BAND,MODE,QSO_DATE,TIME_ON,COMMENT,COUNTRY,CQZ,DXCC,ITUZ,MY_GRIDSQUARE,GRIDSQUARE,NAME,STATION_CALLSIGN,QSO_DATE_OFF,TIME_OFF,RST_RCVD,RST_SENT,FREQ\n")
+        sb.append("CALL,BAND,MODE,QSO_DATE,TIME_ON,COMMENT,COUNTRY,CQZ,DXCC,ITUZ,MY_GRIDSQUARE,GRIDSQUARE,NAME,STATION_CALLSIGN,QSO_DATE_OFF,TIME_OFF,RST_RCVD,RST_SENT,FREQ,MY_SIG,MY_SIG_INFO,SIG,SIG_INFO\n")
 
         for (qso in qsos) {
             val dateOn = dateFormat.format(Date(qso.startDate))
@@ -129,7 +149,11 @@ object AdifHelper {
                 sanitizeCsvCell(timeOff),
                 sanitizeCsvCell(qso.rstReceived, allowSignedNumber = true),
                 sanitizeCsvCell(qso.rstSent, allowSignedNumber = true),
-                sanitizeCsvCell(qso.frequency, allowSignedNumber = true)
+                sanitizeCsvCell(qso.frequency, allowSignedNumber = true),
+                sanitizeCsvCell(qso.mySig),
+                sanitizeCsvCell(qso.mySigInfo),
+                sanitizeCsvCell(qso.sig),
+                sanitizeCsvCell(qso.sigInfo)
             )
 
             sb.append(fields.joinToString(","))
@@ -152,6 +176,7 @@ object AdifHelper {
     data class AdifAnalysisResult(
         val validQsos: List<ParsedAdifQso>,
         val invalidQsoCount: Int,
+        val invalidQsoCallsigns: List<String> = emptyList(),
         val hasCallsignConflict: Boolean,
         val hasGridSquareConflict: Boolean,
         val initialOperatorCallsign: String,
@@ -305,6 +330,14 @@ object AdifHelper {
     fun analyzeAdif(adif: String, logProfileId: Int = 0): AdifAnalysisResult {
         val validQsos = mutableListOf<ParsedAdifQso>()
         var invalidQsoCount = 0
+        val invalidQsoCallsigns = mutableListOf<String>()
+        fun markInvalid(call: String = "") {
+            invalidQsoCount++
+            val trimmedCall = call.trim()
+            if (trimmedCall.isNotEmpty()) {
+                invalidQsoCallsigns.add(trimmedCall)
+            }
+        }
 
         if (adif.isBlank()) {
             return AdifAnalysisResult(
@@ -376,7 +409,7 @@ object AdifHelper {
             // 1. Validate Callsign
             val rawCall = map["CALL"]?.trim()?.uppercase(Locale.US) ?: ""
             if (rawCall.isEmpty() || !CallsignHelper.isValidCallsign(rawCall)) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
 
@@ -384,29 +417,29 @@ object AdifHelper {
             val rawBand = map["BAND"]?.trim() ?: ""
             var rawFreq = map["FREQ"]?.trim() ?: ""
             if (rawBand.isNotEmpty() && getDefaultFreqForBand(rawBand).isEmpty()) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             if (rawFreq.isEmpty() && rawBand.isNotEmpty()) {
                 rawFreq = getDefaultFreqForBand(rawBand)
             }
             if (rawFreq.isEmpty()) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val freqVal = rawFreq.toDoubleOrNull()
             if (freqVal == null || freqVal <= 0.0) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val formattedFreq = formatFrequency(rawFreq, rawBand)
             val detectedBand = com.example.ui.screens.getBandFromFreq(formattedFreq)
             if (detectedBand.isEmpty()) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             if (rawBand.isNotEmpty() && !detectedBand.equals(rawBand, ignoreCase = true)) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val finalBand = detectedBand
@@ -421,7 +454,7 @@ object AdifHelper {
                 else -> null
             }
             if (resolvedMode == null) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
 
@@ -430,20 +463,20 @@ object AdifHelper {
                 ?: map["OPERATOR"]?.takeIf { it.isNotBlank() }
                 ?: "").trim().uppercase(Locale.US)
             if (rawStationCall.isNotEmpty() && !CallsignHelper.isValidCallsign(rawStationCall)) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
 
             val rawMyGrid = map["MY_GRIDSQUARE"]?.trim() ?: ""
             if (rawMyGrid.isNotEmpty() && !LocationHelper.isValidGridSquare(rawMyGrid)) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val cleanMyGrid = LocationHelper.filterGridSquare(rawMyGrid)
 
             val rawGrid = map["GRIDSQUARE"]?.trim() ?: ""
             if (rawGrid.isNotEmpty() && !LocationHelper.isValidGridSquare(rawGrid)) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val cleanGrid = LocationHelper.filterGridSquare(rawGrid)
@@ -452,13 +485,13 @@ object AdifHelper {
             val rawDate = map["QSO_DATE"]?.trim() ?: ""
             val cleanDate = rawDate.filter { it.isDigit() }
             if (rawDate.isNotEmpty() && cleanDate.length != 8) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val rawTimeOn = map["TIME_ON"]?.trim() ?: ""
             val cleanTimeOnDigits = rawTimeOn.filter { it.isDigit() }
             if (rawTimeOn.isNotEmpty() && cleanTimeOnDigits.length != 4 && cleanTimeOnDigits.length != 6) {
-                invalidQsoCount++
+                markInvalid(rawCall)
                 continue
             }
             val cleanTimeOn = cleanTimeOnDigits.ifEmpty { "000000" }.padEnd(6, '0').take(6)
@@ -471,7 +504,7 @@ object AdifHelper {
                     null
                 }
                 if (parsedStart == null) {
-                    invalidQsoCount++
+                    markInvalid(rawCall)
                     continue
                 }
                 startMillis = parsedStart
@@ -488,6 +521,34 @@ object AdifHelper {
                     endMillis = dateFormat.parse("$cleanDateOff $cleanTimeOff")?.time ?: startMillis
                 } catch (e: Exception) {}
             }
+
+            val rawMyPota = map["MY_POTA_REF"]?.trim().orEmpty()
+            val rawMySota = map["MY_SOTA_REF"]?.trim().orEmpty()
+            val parsedMySigInfo = map["MY_SIG_INFO"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: rawMyPota.takeIf { it.isNotBlank() }
+                ?: rawMySota.takeIf { it.isNotBlank() }
+                ?: ""
+            val parsedMySig = map["MY_SIG"]?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
+                ?: when {
+                    rawMyPota.isNotBlank() -> "POTA"
+                    rawMySota.isNotBlank() -> "SOTA"
+                    parsedMySigInfo.isNotBlank() -> if (parsedMySigInfo.contains("/")) "SOTA" else "POTA"
+                    else -> ""
+                }
+
+            val rawPota = map["POTA_REF"]?.trim().orEmpty()
+            val rawSota = map["SOTA_REF"]?.trim().orEmpty()
+            val parsedSigInfo = map["SIG_INFO"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: rawPota.takeIf { it.isNotBlank() }
+                ?: rawSota.takeIf { it.isNotBlank() }
+                ?: ""
+            val parsedSig = map["SIG"]?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
+                ?: when {
+                    rawPota.isNotBlank() -> "POTA"
+                    rawSota.isNotBlank() -> "SOTA"
+                    parsedSigInfo.isNotBlank() -> if (parsedSigInfo.contains("/")) "SOTA" else "POTA"
+                    else -> ""
+                }
 
             val defaultRst = if (resolvedMode.isNotEmpty()) ModeUtils.detectRst(resolvedMode) else "59"
             val qso = Qso(
@@ -507,7 +568,11 @@ object AdifHelper {
                 ituZone = map["ITUZ"] ?: "",
                 cqZone = map["CQZ"] ?: "",
                 myGridSquare = cleanMyGrid,
-                gridSquare = cleanGrid
+                gridSquare = cleanGrid,
+                mySig = parsedMySig,
+                mySigInfo = parsedMySigInfo,
+                sig = parsedSig,
+                sigInfo = parsedSigInfo
             )
 
             validQsos.add(
@@ -532,6 +597,7 @@ object AdifHelper {
         return AdifAnalysisResult(
             validQsos = validQsos,
             invalidQsoCount = invalidQsoCount,
+            invalidQsoCallsigns = invalidQsoCallsigns,
             hasCallsignConflict = hasCallsignConflict,
             hasGridSquareConflict = hasGridSquareConflict,
             initialOperatorCallsign = initialCallsign,
