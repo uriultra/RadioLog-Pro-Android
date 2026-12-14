@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import com.example.util.CallsignHelper
 import androidx.compose.material3.*
 import androidx.compose.material3.DatePicker
@@ -119,6 +121,7 @@ fun QsoEditForm(
     val keyboardController = LocalSoftwareKeyboardController.current
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val hasQrzPage by viewModel.hasQrzPage.collectAsStateWithLifecycle()
+    val isCommentLocked by viewModel.isCommentLocked.collectAsStateWithLifecycle()
     val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
     val allQsos by viewModel.qsos.collectAsStateWithLifecycle()
 
@@ -492,6 +495,31 @@ fun QsoEditForm(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HorizontalDivider()
+
+                OutlinedTextField(
+                    value = currentQso.comment,
+                    onValueChange = { viewModel.updateCurrentQso(comment = it) },
+                    label = { Text("Comment") },
+                    trailingIcon = {
+                        IconButton(onClick = { viewModel.toggleCommentLock() }) {
+                            Icon(
+                                imageVector = if (isCommentLocked) {
+                                    androidx.compose.material.icons.Icons.Default.Lock
+                                } else {
+                                    androidx.compose.material.icons.Icons.Default.LockOpen
+                                },
+                                contentDescription = if (isCommentLocked) "Unlock comment" else "Lock comment",
+                                tint = if (isCommentLocked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 1
+                )
                 
                 // Dates & Times
                 Text("Date & Time", style = MaterialTheme.typography.labelLarge)
@@ -575,14 +603,6 @@ fun QsoEditForm(
                     mySigInfo = currentQso.mySigInfo,
                     onSigChange = { sig, sigInfo -> viewModel.updateCurrentQso(sig = sig, sigInfo = sigInfo) },
                     onMySigChange = { mySig, mySigInfo -> viewModel.updateCurrentQso(mySig = mySig, mySigInfo = mySigInfo) }
-                )
-                
-                OutlinedTextField(
-                    value = currentQso.comment,
-                    onValueChange = { viewModel.updateCurrentQso(comment = it) },
-                    label = { Text("Comment") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 1
                 )
             }
         }

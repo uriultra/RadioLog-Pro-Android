@@ -95,6 +95,13 @@ class QsoViewModel(
     private val _isSyncingQrzQueue = MutableStateFlow(false)
     val isSyncingQrzQueue: StateFlow<Boolean> = _isSyncingQrzQueue
 
+    private val _isCommentLocked = MutableStateFlow(false)
+    val isCommentLocked: StateFlow<Boolean> = _isCommentLocked
+
+    fun toggleCommentLock() {
+        _isCommentLocked.value = !_isCommentLocked.value
+    }
+
     private val _currentQso = MutableStateFlow(Qso())
     var autoUpdateTime = true
         private set
@@ -705,7 +712,7 @@ class QsoViewModel(
                     }
 
                     if (qsos.isNotEmpty()) {
-                        repository.insertQsos(qsos)
+                        repository.insertQsos(qsos.sortedByDescending { it.startDate })
                     }
                     if (effectiveApiKey.isNotBlank()) {
                         val cur = repository.getOrCreateSettingsSync()
@@ -769,12 +776,14 @@ class QsoViewModel(
             com.example.util.ModeType.RS -> "59"
         }
 
+        val preservedComment = if (_isCommentLocked.value) _currentQso.value.comment else ""
         _currentQso.value = com.example.data.Qso(
             frequency = sessionFrequency ?: "",
             band = sessionBand ?: "",
             mode = currentMode,
             rstSent = defaultRst,
-            rstReceived = defaultRst
+            rstReceived = defaultRst,
+            comment = preservedComment
         )
     }
 
