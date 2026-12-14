@@ -394,4 +394,25 @@ class AdifAndModeTest {
         assertEquals("POTA", reimported[0].sig)
         assertEquals("US-1234", reimported[0].sigInfo)
     }
+
+    @Test
+    fun testQrzExportedAdifWithUppercaseGridsAndBomImportsCleanly() {
+        val qrzAdif = "\uFEFFADIF Export from QRZ Logbook\n" +
+            "<ADIF_VER:5>3.1.0\n" +
+            "<PROGRAMID:10>QRZLogbook\n" +
+            "<PROGRAMVERSION:3>2.0\n" +
+            "<eoh>\n" +
+            "<app_qrzlog_logid:10>1234567890<band:3>20m<call:5>4Z4DX<country:6>Israel<cqz:2>20<dxcc:3>336" +
+            "<freq:8>14.20000<gridsquare:6>KM72KD<ituz:2>39<mode:3>SSB<submode:3>USB<my_gridsquare:6>KM72JC" +
+            "<name:10>Dov Gavish<qso_date:8>20261123<rst_rcvd:2>59<rst_sent:2>59<station_callsign:5>4X5DX" +
+            "<time_on:4>1614<eor>\n"
+
+        val result = AdifHelper.analyzeAdif(qrzAdif, logProfileId = 1)
+        assertEquals(0, result.invalidQsoCount)
+        assertEquals(1, result.validQsos.size)
+        assertEquals("4Z4DX", result.validQsos[0].qso.callsign)
+        assertEquals("KM72kd", result.validQsos[0].qso.gridSquare)
+        assertEquals("KM72jc", result.validQsos[0].qso.myGridSquare)
+        assertEquals("USB", result.validQsos[0].qso.mode)
+    }
 }
