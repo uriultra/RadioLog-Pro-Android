@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -653,6 +654,7 @@ fun DxSpotLogPage(
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val cleanDxCall = spot.dxCall?.removeSuffix("-@") ?: ""
@@ -768,7 +770,6 @@ fun DxSpotLogPage(
     var showMore by remember { mutableStateOf(false) }
     var isCallsignFocused by remember { mutableStateOf(false) }
     var callsignTouched by remember { mutableStateOf(false) }
-    var showQrzDialog by remember { mutableStateOf(false) }
     var showPreviousQsosDialog by remember { mutableStateOf(false) }
     var selectedPreviousQso by remember { mutableStateOf<Qso?>(null) }
 
@@ -880,7 +881,7 @@ fun DxSpotLogPage(
                 ) {
                     if (showQrz) {
                         AssistChip(
-                            onClick = { showQrzDialog = true },
+                            onClick = { com.example.util.ExternalBrowserHelper.openQrzCallsign(context, qso.callsign) },
                             label = { Text("QRZ.com", maxLines = 1) },
                             leadingIcon = {
                                 Icon(
@@ -888,6 +889,14 @@ fun DxSpotLogPage(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open in browser",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(
@@ -1266,13 +1275,6 @@ fun DxSpotLogPage(
                 Text("Cancel")
             }
         }
-    }
-
-    if (showQrzDialog && qso.callsign.isNotBlank()) {
-        com.example.ui.components.QrzWebViewDialog(
-            callsign = qso.callsign,
-            onDismiss = { showQrzDialog = false }
-        )
     }
 
     if (showStartDatePicker) {
