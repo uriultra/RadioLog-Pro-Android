@@ -58,6 +58,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.onFocusChanged
@@ -133,7 +134,6 @@ fun SettingsScreen(
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
     var showCancelSubscriptionDialog by remember { mutableStateOf(false) }
-    var activeWebPopup by remember { mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
     var currentPage by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver(save = { it.name }, restore = { SettingsPage.valueOf(it) })) { mutableStateOf(SettingsPage.MAIN) }
 
     androidx.compose.runtime.LaunchedEffect(currentPage, settings?.isPremium) {
@@ -2058,15 +2058,21 @@ fun SettingsScreen(
                                 if (onTermsClick != null) {
                                     onTermsClick()
                                 } else {
-                                    activeWebPopup = com.example.ui.components.WebPopupData(
-                                        url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
-                                        title = "Terms & Conditions"
+                                    com.example.util.ExternalBrowserHelper.openUrl(
+                                        context,
+                                        com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL
                                     )
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
                             Text("Terms & Conditions")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in browser",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                         
                         Spacer(modifier = Modifier.height(16.dp))
@@ -2076,15 +2082,21 @@ fun SettingsScreen(
                                 if (onPrivacyPolicyClick != null) {
                                     onPrivacyPolicyClick()
                                 } else {
-                                    activeWebPopup = com.example.ui.components.WebPopupData(
-                                        url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
-                                        title = "Privacy Policy"
+                                    com.example.util.ExternalBrowserHelper.openUrl(
+                                        context,
+                                        com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL
                                     )
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
                             Text("Privacy Policy")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in browser",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -2558,16 +2570,20 @@ fun SettingsScreen(
                                     val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                     val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                     if (hasFine || hasCoarse) {
-                                        scope.launch {
-                                            val location = LocationHelper.requestCurrentLocation(context)
-                                            if (location != null) {
-                                                newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                            } else {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Could not get current location. Make sure GPS/Location is enabled.",
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
+                                        if (!LocationHelper.isLocationEnabled(context)) {
+                                            LocationHelper.promptEnableLocation(context)
+                                        } else {
+                                            scope.launch {
+                                                val location = LocationHelper.requestCurrentLocation(context)
+                                                if (location != null) {
+                                                    newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                                } else {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "Could not get current location. Make sure GPS/Location is enabled.",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
                                         }
                                     } else {
@@ -2591,18 +2607,23 @@ fun SettingsScreen(
                             }
                             if (pendingLocationRequest) {
                                 LaunchedEffect(Unit) {
-                                    scope.launch {
-                                        val location = LocationHelper.requestCurrentLocation(context)
-                                        if (location != null) {
-                                            newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                        } else {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                "Could not get current location. Make sure GPS/Location is enabled.",
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
+                                    if (!LocationHelper.isLocationEnabled(context)) {
+                                        LocationHelper.promptEnableLocation(context)
                                         pendingLocationRequest = false
+                                    } else {
+                                        scope.launch {
+                                            val location = LocationHelper.requestCurrentLocation(context)
+                                            if (location != null) {
+                                                newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                            } else {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Could not get current location. Make sure GPS/Location is enabled.",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            pendingLocationRequest = false
+                                        }
                                     }
                                 }
                             }
@@ -2667,15 +2688,6 @@ fun SettingsScreen(
                 }
             )
         }
-
-    activeWebPopup?.let { popup ->
-        com.example.ui.components.WebViewPopupDialog(
-            url = popup.url,
-            title = popup.title,
-            subtitle = popup.subtitle,
-            onDismiss = { activeWebPopup = null }
-        )
-    }
 }
 
 @Composable

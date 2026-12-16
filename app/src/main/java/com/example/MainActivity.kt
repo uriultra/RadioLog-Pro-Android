@@ -150,11 +150,13 @@ class MainActivity : ComponentActivity() {
                         val playStoreStatus = com.example.billing.BillingManager.queryPlayStoreSubscriptionStatus(this@MainActivity)
                         val expTime = com.example.billing.BillingManager.resolveExpirationTimeMs(customerInfo)
                         val resolvedWillRenew = com.example.billing.BillingManager.resolveWillRenew(customerInfo, playStoreStatus)
-                        com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
-                            context = this@MainActivity,
-                            expirationTimeMs = expTime,
-                            willRenew = resolvedWillRenew
-                        )
+                        if (expTime != null || playStoreStatus?.hasActivePurchase == true) {
+                            com.example.billing.SubscriptionFailsafeManager.recordEntitlementMetadata(
+                                context = this@MainActivity,
+                                expirationTimeMs = expTime,
+                                willRenew = resolvedWillRenew
+                            )
+                        }
                         val playStoreSaysExpired = playStoreStatus != null &&
                                 !playStoreStatus.hasActivePurchase &&
                                 (onlineNow || com.example.billing.SubscriptionFailsafeManager.isCanceledOrExpiredInPlayStore(this@MainActivity))
@@ -352,7 +354,6 @@ class MainActivity : ComponentActivity() {
                 var policyUpdateMessage by remember { androidx.compose.runtime.mutableStateOf("Our Terms & Conditions and Privacy Policy have been updated. You can view them in Settings > About.") }
                 var policyUpdateResult by remember { androidx.compose.runtime.mutableStateOf<com.example.network.PolicyUpdateChecker.CheckResult?>(null) }
                 var appUpdateResult by remember { androidx.compose.runtime.mutableStateOf<AppUpdateChecker.UpdateResult?>(null) }
-                var activeWebPopup by remember { androidx.compose.runtime.mutableStateOf<com.example.ui.components.WebPopupData?>(null) }
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 var isInitialSetupSession by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -707,15 +708,15 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onPrivacyPolicyClick = {
-                                        activeWebPopup = com.example.ui.components.WebPopupData(
-                                            url = com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL,
-                                            title = "Privacy Policy"
+                                        com.example.util.ExternalBrowserHelper.openUrl(
+                                            context,
+                                            com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL
                                         )
                                     },
                                     onTermsClick = {
-                                        activeWebPopup = com.example.ui.components.WebPopupData(
-                                            url = com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL,
-                                            title = "Terms & Conditions"
+                                        com.example.util.ExternalBrowserHelper.openUrl(
+                                            context,
+                                            com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL
                                         )
                                     },
                                     onSimulateUpdate = {
@@ -736,15 +737,6 @@ class MainActivity : ComponentActivity() {
                         ) {
                             androidx.compose.material3.CircularProgressIndicator()
                         }
-                    }
-
-                    activeWebPopup?.let { popup ->
-                        com.example.ui.components.WebViewPopupDialog(
-                            url = popup.url,
-                            title = popup.title,
-                            subtitle = popup.subtitle,
-                            onDismiss = { activeWebPopup = null }
-                        )
                     }
                 }
             }

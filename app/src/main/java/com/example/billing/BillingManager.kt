@@ -242,7 +242,7 @@ class BillingManager(
                                             complete(
                                                 PlayStoreSubscriptionStatus(
                                                     hasActivePurchase = false,
-                                                    isAutoRenewing = false,
+                                                    isAutoRenewing = null,
                                                     purchaseTimeMs = null
                                                 )
                                             )
@@ -329,10 +329,19 @@ class BillingManager(
             cachedYearlyPrice = it
         }
 
-        val freeTrialOpt = annualPkg?.product?.subscriptionOptions?.freeTrial
-            ?: monthlyPkg?.product?.subscriptionOptions?.freeTrial
-            ?: annualPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
-            ?: monthlyPkg?.product?.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+        val allPackages = buildList {
+            if (annualPkg != null) add(annualPkg)
+            if (monthlyPkg != null) add(monthlyPkg)
+            offerings.all.values.forEach { off ->
+                off.availablePackages.forEach { pkg ->
+                    if (pkg !in this) add(pkg)
+                }
+            }
+        }
+        val freeTrialOpt = allPackages.firstNotNullOfOrNull { it.product.subscriptionOptions?.freeTrial }
+            ?: allPackages.firstNotNullOfOrNull { pkg ->
+                pkg.product.subscriptionOptions?.find { opt -> opt.pricingPhases.any { it.price.amountMicros == 0L } }
+            }
 
         val hasEverSubscribed = SubscriptionFailsafeManager.hasEverHadSubscription(context)
         val isEligible = freeTrialOpt != null && !hasEverSubscribed

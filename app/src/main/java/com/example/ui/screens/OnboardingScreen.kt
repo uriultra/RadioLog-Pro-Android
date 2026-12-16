@@ -43,8 +43,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import com.example.network.PolicyUpdateChecker
-import com.example.ui.components.WebPopupData
-import com.example.ui.components.WebViewPopupDialog
+import com.example.util.ExternalBrowserHelper
 import com.example.ui.components.PremiumUpgradeDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +61,6 @@ fun OnboardingScreen(
     var callsignTouched by remember { mutableStateOf(false) }
     var callsign by remember { mutableStateOf("") }
     var gridSquare by remember { mutableStateOf("") }
-    var activeWebPopup by remember { mutableStateOf<WebPopupData?>(null) }
     val context = LocalContext.current
     
     val scope = rememberCoroutineScope()
@@ -71,12 +69,16 @@ fun OnboardingScreen(
     ) { permissions ->
         if (permissions.getOrDefault(Manifest.permission.ACCESS_FINE_LOCATION, false) ||
             permissions.getOrDefault(Manifest.permission.ACCESS_COARSE_LOCATION, false)) {
-            scope.launch {
-                val location = LocationHelper.requestCurrentLocation(context)
-                if (location != null) {
-                    gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                } else {
-                    android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
+            if (!LocationHelper.isLocationEnabled(context)) {
+                LocationHelper.promptEnableLocation(context)
+            } else {
+                scope.launch {
+                    val location = LocationHelper.requestCurrentLocation(context)
+                    if (location != null) {
+                        gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                    } else {
+                        android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
@@ -248,12 +250,16 @@ fun OnboardingScreen(
                             val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             if (hasFine || hasCoarse) {
-                                scope.launch {
-                                    val location = LocationHelper.requestCurrentLocation(context)
-                                    if (location != null) {
-                                        gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                    } else {
-                                        android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
+                                if (!LocationHelper.isLocationEnabled(context)) {
+                                    LocationHelper.promptEnableLocation(context)
+                                } else {
+                                    scope.launch {
+                                        val location = LocationHelper.requestCurrentLocation(context)
+                                        if (location != null) {
+                                            gridSquare = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                        } else {
+                                            android.widget.Toast.makeText(context, "Unable to determine location. Please enable GPS or enter grid square manually.", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             } else {
@@ -312,10 +318,7 @@ fun OnboardingScreen(
                         // 1. External Privacy Policy Link Card
                         OutlinedCard(
                             onClick = {
-                                activeWebPopup = WebPopupData(
-                                    url = PolicyUpdateChecker.PRIVACY_POLICY_URL,
-                                    title = "Privacy Policy"
-                                )
+                                ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -348,10 +351,7 @@ fun OnboardingScreen(
                         // 2. External Terms & Conditions Link Card
                         OutlinedCard(
                             onClick = {
-                                activeWebPopup = WebPopupData(
-                                    url = PolicyUpdateChecker.TERMS_CONDITIONS_URL,
-                                    title = "Terms & Conditions"
-                                )
+                                ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -434,15 +434,6 @@ fun OnboardingScreen(
             }
             }
         }
-    }
-
-    activeWebPopup?.let { popup ->
-        WebViewPopupDialog(
-            url = popup.url,
-            title = popup.title,
-            subtitle = popup.subtitle,
-            onDismiss = { activeWebPopup = null }
-        )
     }
 }
 }

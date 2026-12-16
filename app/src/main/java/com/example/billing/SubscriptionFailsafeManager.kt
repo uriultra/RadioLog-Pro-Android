@@ -245,8 +245,7 @@ object SubscriptionFailsafeManager {
         }
         val inferredFromExistingMetadata =
             hadPremiumBeforePause(context) ||
-                prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L) > 0L ||
-                prefs.contains(KEY_SUBSCRIPTION_WILL_RENEW)
+                prefs.getLong(KEY_SUBSCRIPTION_EXPIRATION_MS, -1L) > 0L
         if (inferredFromExistingMetadata) {
             applySignedEdit(
                 context = context,

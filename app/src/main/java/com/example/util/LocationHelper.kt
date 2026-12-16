@@ -46,6 +46,27 @@ object LocationHelper {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun isLocationEnabled(context: Context): Boolean {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return androidx.core.location.LocationManagerCompat.isLocationEnabled(locationManager)
+    }
+
+    fun promptEnableLocation(context: Context) {
+        android.widget.Toast.makeText(
+            context,
+            "Please turn on the device's location",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        val intent = android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+            if (context !is android.app.Activity) {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {}
+    }
+
     @SuppressLint("MissingPermission")
     fun getCurrentLocation(context: Context): Location? {
         if (!hasLocationPermission(context)) return null

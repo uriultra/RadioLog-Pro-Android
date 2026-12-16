@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
@@ -130,7 +131,6 @@ fun QsoEditForm(
     }
 
     var showMore by remember { mutableStateOf(false) }
-    var showQrzDialog by remember { mutableStateOf(false) }
     var showPreviousQsosDialog by remember { mutableStateOf(false) }
     var selectedPreviousQso by remember { mutableStateOf<Qso?>(null) }
 
@@ -300,7 +300,7 @@ fun QsoEditForm(
                     ) {
                         if (showQrz) {
                             AssistChip(
-                                onClick = { showQrzDialog = true },
+                                onClick = { com.example.util.ExternalBrowserHelper.openQrzCallsign(context, currentQso.callsign) },
                                 label = { Text("QRZ.com", maxLines = 1) },
                                 leadingIcon = {
                                     Icon(
@@ -308,6 +308,14 @@ fun QsoEditForm(
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open in browser",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 },
                                 colors = AssistChipDefaults.assistChipColors(
@@ -874,13 +882,6 @@ fun QsoEditForm(
                     )
                 }
             }
-        )
-    }
-
-    if (showQrzDialog && currentQso.callsign.isNotBlank()) {
-        com.example.ui.components.QrzWebViewDialog(
-            callsign = currentQso.callsign,
-            onDismiss = { showQrzDialog = false }
         )
     }
 
