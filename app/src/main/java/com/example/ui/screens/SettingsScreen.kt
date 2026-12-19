@@ -216,15 +216,8 @@ fun SettingsScreen(
         }
     }
 
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val widthDp = configuration.screenWidthDp
-    val heightDp = configuration.screenHeightDp
-    val minDimension = minOf(widthDp, heightDp)
-    val maxDimension = maxOf(widthDp, heightDp)
-    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || widthDp > heightDp
-    val isFoldableLargeScreen = minDimension >= 500 && (maxDimension < 1000 || (maxDimension.toFloat() / minDimension.toFloat()) <= 1.45f)
-    val isTablet = configuration.smallestScreenWidthDp >= 600 || widthDp >= 840 || isFoldableLargeScreen
-    val isSplitView = isFoldableLargeScreen || (isTablet && isLandscape)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val isSplitView = maxWidth >= 680.dp
     var initialPremiumCheckCompleted by remember(currentPage, isSplitView) { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(currentPage, isSplitView) {
@@ -771,14 +764,24 @@ fun SettingsScreen(
                             },
                             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
                         ) {
-                            Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .imePadding()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(28.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     tonalElevation = 0.dp,
                                     modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(24.dp)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(24.dp)
+                                    ) {
                                         Text(
                                             "Conflicting Operator Information",
                                             style = MaterialTheme.typography.headlineSmall
@@ -867,14 +870,24 @@ fun SettingsScreen(
                             },
                             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
                         ) {
-                            Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .imePadding()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(28.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     tonalElevation = 0.dp,
                                     modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(24.dp)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(24.dp)
+                                    ) {
                                         Text(
                                             if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
                                             style = MaterialTheme.typography.headlineSmall
@@ -2503,15 +2516,27 @@ fun SettingsScreen(
             var newCallsignTouched by remember { mutableStateOf(false) }
 
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showNewProfileDialog = false }
+                onDismissRequest = { showNewProfileDialog = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
                     modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(24.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(24.dp)
+                    ) {
                         Text("New Log Profile", style = MaterialTheme.typography.headlineSmall)
                         Spacer(modifier = Modifier.height(16.dp))
                         val normalizedNewLogName = newLogName.trim().replace(Regex("\\s+"), " ")
@@ -2649,6 +2674,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
         }
 
@@ -2688,6 +2714,7 @@ fun SettingsScreen(
                 }
             )
         }
+    }
 }
 
 @Composable

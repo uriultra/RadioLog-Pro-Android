@@ -199,13 +199,12 @@ fun QsoListScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val minDimension = minOf(maxWidth, maxHeight)
-        val maxDimension = maxOf(maxWidth, maxHeight)
-        val isFoldableLargeScreen = minDimension >= 500.dp && (maxDimension < 1000.dp || (maxDimension.value / minDimension.value) <= 1.45f)
-        val isTablet = maxWidth >= 600.dp || isFoldableLargeScreen
-        val isLandscape = maxWidth > maxHeight
-        val isSplitScreen = isFoldableLargeScreen || (isTablet && isLandscape)
-        val isLargeTablet = maxDimension >= 1000.dp
+        val windowWidth = maxWidth
+        val windowHeight = maxHeight
+        val isSplitScreen = windowWidth >= 680.dp && (windowWidth >= windowHeight || (windowWidth.value / windowHeight.value) >= 0.78f)
+        val useNavigationRail = !isSplitScreen && windowWidth >= 560.dp
+        val isTablet = isSplitScreen || useNavigationRail
+        val isCompactTopBar = windowWidth < 360.dp
         val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         
         Scaffold(
@@ -292,7 +291,7 @@ fun QsoListScreen(
                         }
                     },
                     actions = {
-                        UtcClockChip()
+                        UtcClockChip(compact = isCompactTopBar)
                         IconButton(onClick = onSettingsClick) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")
                         }
@@ -310,7 +309,7 @@ fun QsoListScreen(
                 Row(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (isTablet && !isSplitScreen) {
+                    if (useNavigationRail) {
                     NavigationRail(
                         modifier = Modifier.padding(top = 8.dp),
                         containerColor = MaterialTheme.colorScheme.background
@@ -365,6 +364,7 @@ fun QsoListScreen(
                                     DxSpotLogPage(
                                         spot = spot,
                                         viewModel = viewModel,
+                                        isEmbeddedInSplitPane = true,
                                         onDismiss = { spotToLog = null },
                                         onSaved = {
                                             val call = spot.dxCall?.removeSuffix("-@") ?: ""
@@ -593,7 +593,7 @@ fun QsoListScreen(
                                     EmbeddedQsoEditScreen(
                                         viewModel = viewModel,
                                         forceShowMore = false,
-                                        bottomSpacerHeight = if (isImeVisible) 0.dp else 64.dp,
+                                        bottomSpacerHeight = if (useNavigationRail || isImeVisible) 16.dp else 88.dp,
                                         onSave = { 
                                             viewModel.resetCurrentQso()
                                             scope.launch {
@@ -770,7 +770,7 @@ fun QsoListScreen(
                 }
             } // Row end
             
-            if (!isTablet && !isImeVisible) {
+            if (!isSplitScreen && !useNavigationRail && !isImeVisible) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1222,28 +1222,30 @@ fun QsoSearchBar(
         else -> query.isNotBlank()
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Dropdown to choose search criterion
+        val stackSearchInputs = maxWidth < 340.dp
+        val criterionPicker: @Composable (Modifier) -> Unit = { pickerModifier ->
             ExposedDropdownMenuBox(
                 expanded = criterionExpanded,
                 onExpandedChange = { criterionExpanded = it },
-                modifier = Modifier.weight(1f)
+                modifier = pickerModifier
             ) {
                 OutlinedTextField(
                     value = criterion.displayName,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Search by") },
+                    label = {
+                        Text(
+                            "Search by",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = criterionExpanded) },
                     singleLine = true,
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1272,8 +1274,9 @@ fun QsoSearchBar(
                     }
                 }
             }
+        }
 
-            // Secondary input: dropdown for DXCC, CQ Zone, ITU Zone, Band, Mode; or text field for others
+        val secondaryInput: @Composable (Modifier) -> Unit = { inputModifier ->
             when (criterion) {
                 QsoSearchCriterion.DXCC -> {
                     var dxccExpanded by remember { mutableStateOf(false) }
@@ -1281,13 +1284,13 @@ fun QsoSearchBar(
                     ExposedDropdownMenuBox(
                         expanded = dxccExpanded,
                         onExpandedChange = { dxccExpanded = it },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = inputModifier
                     ) {
                         OutlinedTextField(
                             value = if (selectedDxcc.isBlank()) "All" else selectedDxcc,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("DXCC Entity") },
+                            label = { Text("DXCC Entity", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dxccExpanded) },
                             singleLine = true,
                             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1323,13 +1326,13 @@ fun QsoSearchBar(
                     ExposedDropdownMenuBox(
                         expanded = cqExpanded,
                         onExpandedChange = { cqExpanded = it },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = inputModifier
                     ) {
                         OutlinedTextField(
                             value = if (selectedCqZone.isBlank()) "All" else if (selectedCqZone == "All") "All" else "Zone $selectedCqZone",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("CQ Zone") },
+                            label = { Text("CQ Zone", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cqExpanded) },
                             singleLine = true,
                             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1364,13 +1367,13 @@ fun QsoSearchBar(
                     ExposedDropdownMenuBox(
                         expanded = ituExpanded,
                         onExpandedChange = { ituExpanded = it },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = inputModifier
                     ) {
                         OutlinedTextField(
                             value = if (selectedItuZone.isBlank()) "All" else if (selectedItuZone == "All") "All" else "Zone $selectedItuZone",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("ITU Zone") },
+                            label = { Text("ITU Zone", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ituExpanded) },
                             singleLine = true,
                             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1407,13 +1410,13 @@ fun QsoSearchBar(
                     ExposedDropdownMenuBox(
                         expanded = bandExpanded,
                         onExpandedChange = { bandExpanded = it },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = inputModifier
                     ) {
                         OutlinedTextField(
                             value = if (selectedBand.isBlank()) "All" else selectedBand,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Band") },
+                            label = { Text("Band", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bandExpanded) },
                             singleLine = true,
                             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1449,13 +1452,13 @@ fun QsoSearchBar(
                     ExposedDropdownMenuBox(
                         expanded = modeExpanded,
                         onExpandedChange = { modeExpanded = it },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = inputModifier
                     ) {
                         OutlinedTextField(
                             value = if (selectedMode.isBlank()) "All" else selectedMode,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Mode") },
+                            label = { Text("Mode", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeExpanded) },
                             singleLine = true,
                             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -1498,8 +1501,8 @@ fun QsoSearchBar(
                             }
                             onQueryChange(filtered)
                         },
-                        modifier = Modifier.weight(1.3f),
-                        label = { Text("Search") },
+                        modifier = inputModifier,
+                        label = { Text("Search", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -1523,25 +1526,44 @@ fun QsoSearchBar(
             }
         }
 
-        if (isSearchUsed) {
-            OutlinedButton(
-                onClick = onClearSearch,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Clear,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Clear Search")
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (stackSearchInputs) {
+                criterionPicker(Modifier.fillMaxWidth())
+                secondaryInput(Modifier.fillMaxWidth())
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    criterionPicker(Modifier.weight(1.05f))
+                    secondaryInput(Modifier.weight(1.25f))
+                }
+            }
+
+            if (isSearchUsed) {
+                OutlinedButton(
+                    onClick = onClearSearch,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Clear Search")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun UtcClockChip() {
+private fun UtcClockChip(compact: Boolean = false) {
     var utcTime by remember { mutableStateOf("") }
     val formatter = remember {
         SimpleDateFormat("HH:mm:ss 'UTC'", Locale.US).apply {
@@ -1558,14 +1580,16 @@ private fun UtcClockChip() {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.padding(end = 4.dp)
+            modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
         ) {
             Text(
                 text = utcTime,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 4.dp)
             )
         }
     }

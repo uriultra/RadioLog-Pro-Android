@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +70,14 @@ internal fun CountryPickerField(
         OutlinedTextField(
             value = country,
             onValueChange = {},
-            label = { Text("Country") },
+            label = {
+                Text(
+                    "Country",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             readOnly = true,
             singleLine = true,
             trailingIcon = if (!isLocked) {
@@ -144,7 +153,8 @@ internal fun CountryPickerDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier
             .fillMaxWidth(0.92f)
-            .widthIn(max = 560.dp),
+            .widthIn(max = 560.dp)
+            .imePadding(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 6.dp,
@@ -202,7 +212,8 @@ internal fun CountryPickerDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 240.dp, max = 420.dp)
+                            .weight(1f, fill = false)
+                            .heightIn(max = 420.dp)
                     ) {
                         items(filteredEntities, key = { it.dxcc }) { entity ->
                             val isSelected = entity.country.equals(selectedCountry, ignoreCase = true)

@@ -122,21 +122,31 @@ fun OnboardingScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
             ) {
+                val minContentHeight = (maxHeight - 48.dp).coerceAtLeast(0.dp)
+                val scrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .widthIn(max = 600.dp)
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = maxHeight)
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
                         .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minContentHeight),
+                        verticalArrangement = if (targetStep == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     when (targetStep) {
                 0 -> {
-                    Spacer(modifier = Modifier.weight(1f))
-                    
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                     Box(
                         modifier = Modifier
                             .size(100.dp)
@@ -159,7 +169,7 @@ fun OnboardingScreen(
                         )
                     }
                     
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     
                     Text(
                         "Welcome To RadioLog Pro!",
@@ -168,7 +178,7 @@ fun OnboardingScreen(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
-                        maxLines = 1
+                        maxLines = 2
                     )
                     Text(
                         "Your ultimate companion for amateur radio logging.",
@@ -177,7 +187,8 @@ fun OnboardingScreen(
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.weight(1f))
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { step = 1 },
                         modifier = Modifier
@@ -282,7 +293,7 @@ fun OnboardingScreen(
                         Text("Find using location")
                     }
                     
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(8.dp))
                     
                     Button(
                         onClick = {
@@ -431,6 +442,7 @@ fun OnboardingScreen(
                         }
                     )
                 }
+            }
             }
             }
         }

@@ -106,7 +106,7 @@ fun getBandFromFreq(freqStr: String): String {
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun QsoEditForm(
     viewModel: QsoViewModel,
@@ -184,16 +184,9 @@ fun QsoEditForm(
 
     val showQrz = isOnline && isValidCallsignState
     val showPrev = matchingPreviousQsos.isNotEmpty()
-    val canScroll = showMore || forceShowMore || showQrz || showPrev
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(canScroll) {
-        if (!canScroll && scrollState.value != 0) {
-            scrollState.scrollTo(0)
-        }
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clickable(
@@ -201,19 +194,17 @@ fun QsoEditForm(
                 indication = null
             ) { focusManager.clearFocus() }
     ) {
+        val isNarrowPane = maxWidth < 350.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(16.dp)
-                .verticalScroll(scrollState, enabled = canScroll),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-                // Callsign, Flag and Frequency
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                val callsignField: @Composable (Modifier) -> Unit = { fieldMod ->
+                    Column(modifier = fieldMod) {
                         OutlinedTextField(
                             value = currentQso.callsign,
                             onValueChange = { 
@@ -222,7 +213,7 @@ fun QsoEditForm(
                                     viewModel.onCallsignInputChanged(f)
                                 }
                             },
-                            label = { Text("Callsign") },
+                            label = { Text("Callsign", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                             isError = callsignTouched && !isCallsignFocused && currentQso.callsign.isNotBlank() && !isValidCallsignState,
                             trailingIcon = {
@@ -259,9 +250,11 @@ fun QsoEditForm(
                             Text("Invalid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
                         }
                     }
-                    
-                    val isInvalidFreq = currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isBlank()
-                    Column(modifier = Modifier.weight(1f)) {
+                }
+
+                val isInvalidFreq = currentQso.frequency.isNotBlank() && getBandFromFreq(currentQso.frequency).isBlank()
+                val frequencyField: @Composable (Modifier) -> Unit = { fieldMod ->
+                    Column(modifier = fieldMod) {
                         OutlinedTextField(
                             value = currentQso.frequency,
                             onValueChange = { newValue ->
@@ -273,7 +266,7 @@ fun QsoEditForm(
                                     }
                                 }
                             },
-                            label = { Text("Frequency") },
+                            label = { Text("Frequency", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             trailingIcon = { Text("KHz", modifier = Modifier.padding(end = 12.dp)) },
                             isError = isInvalidFreq,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -291,10 +284,24 @@ fun QsoEditForm(
                     }
                 }
 
-                if (showQrz || showPrev) {
+                // Callsign, Flag and Frequency
+                if (isNarrowPane) {
+                    callsignField(Modifier.fillMaxWidth())
+                    frequencyField(Modifier.fillMaxWidth())
+                } else {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        callsignField(Modifier.weight(1f))
+                        frequencyField(Modifier.weight(1f))
+                    }
+                }
+
+                if (showQrz || showPrev) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                     ) {
                         if (showQrz) {
@@ -379,7 +386,7 @@ fun QsoEditForm(
                 value = currentQso.band,
                 onValueChange = {},
                 readOnly = true,
-                label = { Text("Band") },
+                label = { Text("Band", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -394,7 +401,7 @@ fun QsoEditForm(
                     value = currentQso.mode,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Mode") },
+                    label = { Text("Mode", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeDropdownExpanded) },
                     singleLine = true,
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
@@ -461,7 +468,7 @@ fun QsoEditForm(
         )
 
         val isGeoLocked = isQrzConnected && isOnline
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val countryField: @Composable (Modifier) -> Unit = { fieldMod ->
             com.example.ui.components.CountryPickerField(
                 country = currentQso.country,
                 isLocked = isGeoLocked,
@@ -481,18 +488,29 @@ fun QsoEditForm(
                         cqZone = ""
                     )
                 },
-                modifier = Modifier.weight(1.5f)
+                modifier = fieldMod
             )
+        }
+        val dxccField: @Composable (Modifier) -> Unit = { fieldMod ->
             OutlinedTextField(
                 value = currentQso.dxcc,
                 onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) viewModel.updateCurrentQso(dxcc = f) },
-                label = { Text("DXCC") },
+                label = { Text("DXCC", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 readOnly = isGeoLocked,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
+                modifier = fieldMod,
                 isError = currentQso.dxcc.isNotBlank() && !isValidZone(currentQso.dxcc, 999)
             )
+        }
+        if (isNarrowPane) {
+            countryField(Modifier.fillMaxWidth())
+            dxccField(Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                countryField(Modifier.weight(1.5f))
+                dxccField(Modifier.weight(1f))
+            }
         }
                     
         androidx.compose.animation.AnimatedVisibility(
@@ -696,7 +714,7 @@ fun QsoEditForm(
                 }
             }
         }
-        if (canScroll && bottomSpacerHeight > 0.dp) {
+        if (bottomSpacerHeight > 0.dp) {
             Spacer(modifier = Modifier.height(bottomSpacerHeight))
         }
     }
