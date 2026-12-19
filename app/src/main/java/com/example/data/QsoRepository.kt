@@ -170,8 +170,6 @@ class QsoRepository(
     suspend fun checkQrzApiKey(apiKey: String) = qrzService.checkQrzApiKey(apiKey)
     suspend fun validateQrzApiKey(apiKey: String) = qrzService.validateQrzApiKey(apiKey)
     suspend fun insertQrzLogbook(adif: String, apiKey: String) = qrzService.insertQso(adif, apiKey)
-    suspend fun checkHasQrzPage(callsign: String): Boolean = qrzService.checkHasQrzPage(callsign)
-    fun markQrzPageExists(callsign: String, exists: Boolean) = qrzService.markPageExists(callsign, exists)
 
     suspend fun lookupCallsign(callsign: String, username: String, password: String): QrzResponse? {
         var response: QrzResponse? = null

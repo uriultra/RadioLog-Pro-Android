@@ -114,12 +114,8 @@ class QsoViewModel(
     private val _isLookupLoading = MutableStateFlow(false)
     val isLookupLoading: StateFlow<Boolean> = _isLookupLoading
 
-    private val _hasQrzPage = MutableStateFlow(false)
-    val hasQrzPage: StateFlow<Boolean> = _hasQrzPage
-
     private var lookupJob: kotlinx.coroutines.Job? = null
-    private var qrzPageJob: kotlinx.coroutines.Job? = null
-    
+
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
@@ -209,7 +205,6 @@ class QsoViewModel(
         isCallsignChangedByUser = true
         isNameManuallyEntered = false
         isGridManuallyEntered = false
-        _hasQrzPage.value = false
         updateCurrentQso(
             callsign = newCallsign,
             country = "",
@@ -279,10 +274,6 @@ class QsoViewModel(
                 current.rstReceived
             }
 
-            if (callsign != null && callsign != current.callsign) {
-                _hasQrzPage.value = false
-            }
-
             current.copy(
                 callsign = callsign ?: current.callsign,
                 startDate = startDate ?: current.startDate,
@@ -314,21 +305,14 @@ class QsoViewModel(
         return repository.lookupCallsign(callsign.trim(), settings.qrzUsername, settings.qrzPassword)
     }
 
-    suspend fun checkQrzPageExists(callsign: String): Boolean {
-        if (callsign.isBlank() || !com.example.util.CallsignHelper.isValidCallsign(callsign.trim())) return false
-        return repository.checkHasQrzPage(callsign.trim())
-    }
-
     fun lookupCallsign(callsign: String) {
         val settings = appSettings.value ?: return
         val clean = callsign.trim().uppercase()
         val isQrzConnected = settings.qrzUsername.isNotBlank() && settings.qrzPassword.isNotBlank()
 
         lookupJob?.cancel()
-        qrzPageJob?.cancel()
 
         if (clean.isBlank()) {
-            _hasQrzPage.value = false
             _isLookupLoading.value = false
             return
         }
@@ -383,11 +367,6 @@ class QsoViewModel(
                             cqZone = remoteResponse.cq?.takeIf { it.isNotBlank() } ?: _currentQso.value.cqZone,
                             gridSquare = finalGrid
                         )
-
-                        if (!remoteResponse.callsign.isNullOrBlank()) {
-                            _hasQrzPage.value = true
-                            repository.markQrzPageExists(clean, true)
-                        }
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("QsoViewModel", "Error looking up QRZ data", e)
@@ -397,22 +376,6 @@ class QsoViewModel(
             }
         } else {
             _isLookupLoading.value = false
-        }
-
-        // 3. Asynchronously check if QRZ page exists for the callsign in the background
-        if (isOnline && com.example.util.CallsignHelper.isValidCallsign(clean)) {
-            qrzPageJob = viewModelScope.launch {
-                try {
-                    val pageExists = repository.checkHasQrzPage(clean)
-                    if (_currentQso.value.callsign.trim().uppercase() == clean) {
-                        _hasQrzPage.value = pageExists
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.d("QsoViewModel", "Error checking QRZ page: ${e.message}")
-                }
-            }
-        } else {
-            _hasQrzPage.value = false
         }
     }
 
@@ -741,7 +704,6 @@ class QsoViewModel(
         isCallsignChangedByUser = false
         isNameManuallyEntered = false
         isGridManuallyEntered = false
-        _hasQrzPage.value = false
         val settings = appSettings.value ?: AppSettings()
         
         val initialBand = sessionBand ?: ""

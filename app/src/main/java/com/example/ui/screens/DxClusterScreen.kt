@@ -710,7 +710,6 @@ fun DxSpotLogPage(
     var showEndTimePicker by remember { mutableStateOf(false) }
 
     var isLookupLoading by remember { mutableStateOf(false) }
-    var hasQrzPage by remember { mutableStateOf(false) }
     var isCallsignChangedByUser by remember(spot) { mutableStateOf(false) }
     var isNameManuallyEntered by remember(spot) { mutableStateOf(false) }
     var isGridManuallyEntered by remember(spot) { mutableStateOf(false) }
@@ -718,7 +717,6 @@ fun DxSpotLogPage(
 
     LaunchedEffect(qso.callsign, isQrzConnected, isOnline) {
         val call = qso.callsign.trim()
-        hasQrzPage = false
         if (call.isNotBlank()) {
             if (isCallsignChangedByUser) {
                 delay(500)
@@ -731,38 +729,23 @@ fun DxSpotLogPage(
                 cqZone = if (isCallsignChangedByUser) (prefix["cq"] ?: "") else qso.cqZone.ifBlank { prefix["cq"] ?: "" }
             )
 
-            if (isOnline && CallsignHelper.isValidCallsign(call)) {
-                if (isQrzConnected) {
-                    isLookupLoading = true
-                    try {
-                        val response = viewModel.lookupCallsignDirect(call)
-                        if (response != null && qso.callsign.trim() == call) {
-                            val currentCountry = qso.country
-                            qso = qso.copy(
-                                operatorName = if (isNameManuallyEntered) qso.operatorName else (response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName),
-                                country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
-                                dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
-                                ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
-                                cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone,
-                                gridSquare = if (isGridManuallyEntered) qso.gridSquare else qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
-                            )
-                            if (!response.callsign.isNullOrBlank()) {
-                                hasQrzPage = true
-                            }
-                        }
-                    } catch (_: Exception) {}
-                    isLookupLoading = false
-                }
-                if (!hasQrzPage) {
-                    launch {
-                        try {
-                            val exists = viewModel.checkQrzPageExists(call)
-                            if (qso.callsign.trim() == call) {
-                                hasQrzPage = exists
-                            }
-                        } catch (_: Exception) {}
+            if (isOnline && CallsignHelper.isValidCallsign(call) && isQrzConnected) {
+                isLookupLoading = true
+                try {
+                    val response = viewModel.lookupCallsignDirect(call)
+                    if (response != null && qso.callsign.trim() == call) {
+                        val currentCountry = qso.country
+                        qso = qso.copy(
+                            operatorName = if (isNameManuallyEntered) qso.operatorName else (response.name?.takeIf { it.isNotBlank() } ?: qso.operatorName),
+                            country = response.country?.takeIf { it.isNotBlank() } ?: currentCountry,
+                            dxcc = response.dxcc?.takeIf { it.isNotBlank() } ?: qso.dxcc,
+                            ituZone = response.itu?.takeIf { it.isNotBlank() } ?: qso.ituZone,
+                            cqZone = response.cq?.takeIf { it.isNotBlank() } ?: qso.cqZone,
+                            gridSquare = if (isGridManuallyEntered) qso.gridSquare else qso.gridSquare.ifBlank { response.grid?.let { com.example.util.LocationHelper.formatGridSquare(it) } ?: "" }
+                        )
                     }
-                }
+                } catch (_: Exception) {}
+                isLookupLoading = false
             }
         }
     }
@@ -871,7 +854,7 @@ fun DxSpotLogPage(
             if (callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)) {
                 Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
             }
-            val showQrz = isOnline && hasQrzPage && qso.callsign.isNotBlank()
+            val showQrz = isOnline && isValidCallsign(qso.callsign)
             val showPrev = matchingPreviousQsos.isNotEmpty()
             if (showQrz || showPrev) {
                 Row(
