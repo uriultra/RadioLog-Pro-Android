@@ -517,238 +517,178 @@ fun SettingsScreen(
                     if (showOperatorConflictDialog) {
                         val isCallsignValid = com.example.util.CallsignHelper.isValidCallsign(pendingOperatorCallsign)
                         val isGridValid = com.example.util.LocationHelper.isValidGridSquare(pendingOperatorGridSquare)
-                        androidx.compose.ui.window.Dialog(
+                        AlertDialog(
                             onDismissRequest = {
                                 showOperatorConflictDialog = false
                                 pendingAnalysis = null
                             },
-                            properties = androidx.compose.ui.window.DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .systemBarsPadding()
-                                    .imePadding()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        showOperatorConflictDialog = false
-                                        pendingAnalysis = null
-                                    }
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier
-                                        .widthIn(max = 440.dp)
-                                        .fillMaxWidth()
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {}
+                            modifier = Modifier.imePadding(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            title = {
+                                Text(
+                                    "Conflicting Operator Information",
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                            },
+                            text = {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState())
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(24.dp)
-                                    ) {
-                                        Text(
-                                            "Conflicting Operator Information",
-                                            style = MaterialTheme.typography.headlineSmall
-                                        )
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            "There is conflicting information about the operator across different QSOs in this log. Please enter the correct operator information below. Only QSOs with this operator information will be uploaded.",
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        "There is conflicting information about the operator across different QSOs in this log. Please enter the correct operator information below. Only QSOs with this operator information will be uploaded.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
 
-                                        OutlinedTextField(
-                                            value = pendingOperatorCallsign,
-                                            onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
-                                            label = { Text("Callsign") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
-                                            isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
-                                            supportingText = {
-                                                if (pendingOperatorCallsign.isNotBlank() && !isCallsignValid) {
-                                                    Text("Invalid callsign", color = MaterialTheme.colorScheme.error)
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        OutlinedTextField(
-                                            value = pendingOperatorGridSquare,
-                                            onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
-                                            label = { Text("Grid Square") },
-                                            singleLine = true,
-                                            isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
-                                            supportingText = {
-                                                if (pendingOperatorGridSquare.isNotBlank() && !isGridValid) {
-                                                    Text("Invalid grid square", color = MaterialTheme.colorScheme.error)
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = {
-                                                showOperatorConflictDialog = false
-                                                pendingAnalysis = null
-                                            }) {
-                                                Text("Cancel")
+                                    OutlinedTextField(
+                                        value = pendingOperatorCallsign,
+                                        onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
+                                        label = { Text("Callsign") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
+                                        isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
+                                        supportingText = {
+                                            if (pendingOperatorCallsign.isNotBlank() && !isCallsignValid) {
+                                                Text("Invalid callsign", color = MaterialTheme.colorScheme.error)
                                             }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Button(
-                                                onClick = {
-                                                    val analysis = pendingAnalysis
-                                                    showOperatorConflictDialog = false
-                                                    if (analysis != null) {
-                                                        val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
-                                                            analysis = analysis,
-                                                            targetCallsign = pendingOperatorCallsign,
-                                                            targetGridSquare = pendingOperatorGridSquare
-                                                        )
-                                                        if (filtered.isEmpty()) {
-                                                            showNoMatchingQsosDialog = true
-                                                        } else {
-                                                            pendingImportQsos = filtered
-                                                            showFinalImportDialog = true
-                                                        }
-                                                    }
-                                                },
-                                                enabled = isCallsignValid && isGridValid
-                                            ) {
-                                                Text("Continue")
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = pendingOperatorGridSquare,
+                                        onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
+                                        label = { Text("Grid Square") },
+                                        singleLine = true,
+                                        isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
+                                        supportingText = {
+                                            if (pendingOperatorGridSquare.isNotBlank() && !isGridValid) {
+                                                Text("Invalid grid square", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    showOperatorConflictDialog = false
+                                    pendingAnalysis = null
+                                }) {
+                                    Text("Cancel")
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        val analysis = pendingAnalysis
+                                        showOperatorConflictDialog = false
+                                        if (analysis != null) {
+                                            val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
+                                                analysis = analysis,
+                                                targetCallsign = pendingOperatorCallsign,
+                                                targetGridSquare = pendingOperatorGridSquare
+                                            )
+                                            if (filtered.isEmpty()) {
+                                                showNoMatchingQsosDialog = true
+                                            } else {
+                                                pendingImportQsos = filtered
+                                                showFinalImportDialog = true
                                             }
                                         }
-                                    }
+                                    },
+                                    enabled = isCallsignValid && isGridValid
+                                ) {
+                                    Text("Continue")
                                 }
                             }
-                        }
+                        )
                     }
 
                     // Final Step: Import Log Name Dialog
                     if (showFinalImportDialog) {
                         val normalizedPendingName = pendingImportName.trim().replace(Regex("\\s+"), " ")
                         val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedPendingName, ignoreCase = true) }
-                        androidx.compose.ui.window.Dialog(
+                        AlertDialog(
                             onDismissRequest = {
                                 showFinalImportDialog = false
                                 pendingAnalysis = null
                             },
-                            properties = androidx.compose.ui.window.DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .systemBarsPadding()
-                                    .imePadding()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
+                            modifier = Modifier.imePadding(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            title = {
+                                Text(
+                                    if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                            },
+                            text = {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState())
+                                ) {
+                                    Text(
+                                        if (isNameDuplicate) {
+                                            "A log with this name already exists. Please enter a different name for this log."
+                                        } else {
+                                            "Enter a name for the imported log."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    OutlinedTextField(
+                                        value = pendingImportName,
+                                        onValueChange = { if (it.length <= 25) pendingImportName = it },
+                                        label = { Text("Log Name") },
+                                        singleLine = true,
+                                        isError = isNameDuplicate,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        supportingText = {
+                                            if (isNameDuplicate) {
+                                                Text("A log with that name already exists, please enter a different one", color = MaterialTheme.colorScheme.error)
+                                            } else {
+                                                Text(
+                                                    text = "${pendingImportName.length}/25",
+                                                    modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                                    color = if (pendingImportName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
                                         showFinalImportDialog = false
                                         pendingAnalysis = null
                                     }
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier
-                                        .widthIn(max = 440.dp)
-                                        .fillMaxWidth()
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {}
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(24.dp)
-                                    ) {
-                                        Text(
-                                            if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
-                                            style = MaterialTheme.typography.headlineSmall
+                                    Text("Cancel")
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        viewModel.importValidatedQsosAsNewProfile(
+                                            qsosToImport = pendingImportQsos,
+                                            profileName = pendingImportName.trim(),
+                                            callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
+                                            gridSquare = pendingOperatorGridSquare.trim(),
+                                            apiKey = ""
                                         )
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            if (isNameDuplicate) {
-                                                "A log with this name already exists. Please enter a different name for this log."
-                                            } else {
-                                                "Enter a name for the imported log."
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Spacer(modifier = Modifier.height(16.dp))
-                                        
-                                        OutlinedTextField(
-                                            value = pendingImportName, 
-                                            onValueChange = { if (it.length <= 25) pendingImportName = it }, 
-                                            label = { Text("Log Name") }, 
-                                            singleLine = true,
-                                            isError = isNameDuplicate,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            supportingText = {
-                                                if (isNameDuplicate) {
-                                                    Text("A log with that name already exists, please enter a different one", color = MaterialTheme.colorScheme.error)
-                                                } else {
-                                                    Text(
-                                                        text = "${pendingImportName.length}/25",
-                                                        modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
-                                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                                        color = if (pendingImportName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        )
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(
-                                                onClick = {
-                                                    showFinalImportDialog = false
-                                                    pendingAnalysis = null
-                                                }
-                                            ) {
-                                                Text("Cancel")
-                                            }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Button(
-                                                onClick = {
-                                                    viewModel.importValidatedQsosAsNewProfile(
-                                                        qsosToImport = pendingImportQsos,
-                                                        profileName = pendingImportName.trim(),
-                                                        callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
-                                                        gridSquare = pendingOperatorGridSquare.trim(),
-                                                        apiKey = ""
-                                                    )
-                                                    showFinalImportDialog = false
-                                                    pendingAnalysis = null
-                                                },
-                                                enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
-                                            ) {
-                                                Text("Import")
-                                            }
-                                        }
-                                    }
+                                        showFinalImportDialog = false
+                                        pendingAnalysis = null
+                                    },
+                                    enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
+                                ) {
+                                    Text("Import")
                                 }
                             }
-                        }
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1988,140 +1928,77 @@ fun SettingsScreen(
             var isNewCallsignFocused by remember { mutableStateOf(false) }
             var newCallsignTouched by remember { mutableStateOf(false) }
 
-            androidx.compose.ui.window.Dialog(
+            val normalizedNewLogName = newLogName.trim().replace(Regex("\\s+"), " ")
+            val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedNewLogName, ignoreCase = true) }
+
+            AlertDialog(
                 onDismissRequest = { showNewProfileDialog = false },
-                properties = androidx.compose.ui.window.DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false
-                )
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding()
-                        .imePadding()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { showNewProfileDialog = false }
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .widthIn(max = 440.dp)
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {}
-                ) {
+                modifier = Modifier.imePadding(),
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                title = {
+                    Text("New Log Profile", style = MaterialTheme.typography.headlineSmall)
+                },
+                text = {
                     Column(
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp)
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("New Log Profile", style = MaterialTheme.typography.headlineSmall)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        val normalizedNewLogName = newLogName.trim().replace(Regex("\\s+"), " ")
-                        val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedNewLogName, ignoreCase = true) }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = newLogName, 
-                                onValueChange = { if (it.length <= 25) newLogName = it }, 
-                                label = { Text("Log Name") }, 
-                                singleLine = true,
-                                isError = isNameDuplicate,
-                                modifier = Modifier.fillMaxWidth(),
-                                supportingText = {
-                                    if (isNameDuplicate) {
-                                        Text(
-                                            text = "A log with that name already exists, please enter a different one",
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "${newLogName.length}/25",
-                                            modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                            color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                        OutlinedTextField(
+                            value = newLogName,
+                            onValueChange = { if (it.length <= 25) newLogName = it },
+                            label = { Text("Log Name") },
+                            singleLine = true,
+                            isError = isNameDuplicate,
+                            modifier = Modifier.fillMaxWidth(),
+                            supportingText = {
+                                if (isNameDuplicate) {
+                                    Text(
+                                        text = "A log with that name already exists, please enter a different one",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${newLogName.length}/25",
+                                        modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                        color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            )
-                            OutlinedTextField(
-                                value = newCallsign, 
-                                onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30) }, 
-                                label = { Text("Callsign") }, 
-                                singleLine = true,
-                                isError = newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                                    if (state.isFocused) {
-                                        newCallsignTouched = true
-                                    }
-                                    isNewCallsignFocused = state.isFocused
+                            }
+                        )
+                        OutlinedTextField(
+                            value = newCallsign,
+                            onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
+                            label = { Text("Callsign") },
+                            singleLine = true,
+                            isError = newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    newCallsignTouched = true
                                 }
-                            )
-                            if (newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign)) {
-                                Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                                isNewCallsignFocused = state.isFocused
                             }
-                            OutlinedTextField(
-                                value = newGrid,
-                                onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
-                                label = { Text("Grid Square") },
-                                singleLine = true,
-                                isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            
-                            TextButton(
-                                onClick = {
-                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (hasFine || hasCoarse) {
-                                        if (!LocationHelper.isLocationEnabled(context)) {
-                                            LocationHelper.promptEnableLocation(context)
-                                        } else {
-                                            scope.launch {
-                                                val location = LocationHelper.requestCurrentLocation(context)
-                                                if (location != null) {
-                                                    newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                                } else {
-                                                    android.widget.Toast.makeText(
-                                                        context,
-                                                        "Could not get current location. Make sure GPS/Location is enabled.",
-                                                        android.widget.Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        locationPermissionLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
-                                            )
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.align(Alignment.Start)
-                            ) {
-                                androidx.compose.material3.Icon(
-                                    Icons.Default.LocationOn, 
-                                    contentDescription = "Use Location",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Find using location")
-                            }
-                            if (pendingLocationRequest) {
-                                LaunchedEffect(Unit) {
+                        )
+                        if (newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign)) {
+                            Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                        }
+                        OutlinedTextField(
+                            value = newGrid,
+                            onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
+                            label = { Text("Grid Square") },
+                            singleLine = true,
+                            isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        TextButton(
+                            onClick = {
+                                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine || hasCoarse) {
                                     if (!LocationHelper.isLocationEnabled(context)) {
                                         LocationHelper.promptEnableLocation(context)
-                                        pendingLocationRequest = false
                                     } else {
                                         scope.launch {
                                             val location = LocationHelper.requestCurrentLocation(context)
@@ -2134,35 +2011,71 @@ fun SettingsScreen(
                                                     android.widget.Toast.LENGTH_SHORT
                                                 ).show()
                                             }
-                                            pendingLocationRequest = false
                                         }
+                                    }
+                                } else {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.Start)
+                        ) {
+                            androidx.compose.material3.Icon(
+                                Icons.Default.LocationOn,
+                                contentDescription = "Use Location",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Find using location")
+                        }
+                        if (pendingLocationRequest) {
+                            LaunchedEffect(Unit) {
+                                if (!LocationHelper.isLocationEnabled(context)) {
+                                    LocationHelper.promptEnableLocation(context)
+                                    pendingLocationRequest = false
+                                } else {
+                                    scope.launch {
+                                        val location = LocationHelper.requestCurrentLocation(context)
+                                        if (location != null) {
+                                            newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Could not get current location. Make sure GPS/Location is enabled.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        pendingLocationRequest = false
                                     }
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                            TextButton(
-                                onClick = { showNewProfileDialog = false }
-                            ) { Text("Cancel") }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = {
-                                viewModel.createProfileAndSetCurrent(
-                                    logName = newLogName.trim().ifEmpty { "New Log" },
-                                    callsign = newCallsign,
-                                    name = "",
-                                    gridSquare = newGrid,
-                                    qrzApiKey = ""
-                                )
-                                showNewProfileDialog = false
-                            }, enabled = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {
-                                Text("Create")
-                            }
-                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showNewProfileDialog = false }
+                    ) { Text("Cancel") }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.createProfileAndSetCurrent(
+                            logName = newLogName.trim().ifEmpty { "New Log" },
+                            callsign = newCallsign,
+                            name = "",
+                            gridSquare = newGrid,
+                            qrzApiKey = ""
+                        )
+                        showNewProfileDialog = false
+                    }, enabled = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {
+                        Text("Create")
                     }
                 }
-                }
-            }
+            )
         }
     }
 }
