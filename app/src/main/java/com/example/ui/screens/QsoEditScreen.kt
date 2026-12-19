@@ -33,6 +33,8 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -530,7 +532,7 @@ fun QsoEditForm(
                     onValueChange = { viewModel.updateCurrentQso(comment = it) },
                     label = { Text("Comment") },
                     trailingIcon = {
-                        IconButton(onClick = { viewModel.toggleCommentLock() }) {
+                        androidx.compose.material3.IconButton(onClick = { viewModel.toggleCommentLock() }) {
                             Icon(
                                 imageVector = if (isCommentLocked) {
                                     androidx.compose.material.icons.Icons.Default.Lock
@@ -638,28 +640,52 @@ fun QsoEditForm(
                 
 
         if (!forceShowMore) {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 8.dp),
-                contentAlignment = androidx.compose.ui.Alignment.Center
-            ) {
-                Box(
+            if (com.example.ui.components.liquid.LocalLiquidGlassEnabled.current) {
+                OutlinedButton(
+                    onClick = { showMore = !showMore },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .clickable { showMore = !showMore }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .height(40.dp)
+                ) {
+                    Text(if (showMore) "Show Less" else "Show More")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showMore) {
+                            Icons.Default.KeyboardArrowUp
+                        } else {
+                            Icons.Default.KeyboardArrowDown
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 8.dp),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
-                    Text(
-                        if (showMore) "Show Less" else "Show More",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { showMore = !showMore }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Text(
+                            if (showMore) "Show Less" else "Show More",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }
-                Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val actionMinHeight = if (com.example.ui.components.liquid.LocalLiquidGlassEnabled.current) 48.dp else 40.dp
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = {
@@ -668,7 +694,7 @@ fun QsoEditForm(
                     onSave()
                 },
                 enabled = isValid,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).heightIn(min = actionMinHeight)
             ) {
                 Text("Save QSO")
             }
@@ -676,7 +702,7 @@ fun QsoEditForm(
             if (currentQso.id == 0) {
                 OutlinedButton(
                     onClick = { viewModel.resetCurrentQso() },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = actionMinHeight)
                 ) {
                     Text("Empty Fields")
                 }
@@ -686,7 +712,7 @@ fun QsoEditForm(
                 OutlinedButton(
                     onClick = { showDeleteConfirm = true },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = actionMinHeight)
                 ) {
                     Text("Delete QSO")
                 }

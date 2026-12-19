@@ -959,7 +959,7 @@ fun SettingsScreen(
                                             trailingIcon = {
                                                 val image = if (callbookPassVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
                                                 val description = if (callbookPassVisible) "Hide password" else "Show password"
-                                                IconButton(onClick = { callbookPassVisible = !callbookPassVisible }) {
+                                                androidx.compose.material3.IconButton(onClick = { callbookPassVisible = !callbookPassVisible }) {
                                                     Icon(imageVector = image, contentDescription = description)
                                                 }
                                             }

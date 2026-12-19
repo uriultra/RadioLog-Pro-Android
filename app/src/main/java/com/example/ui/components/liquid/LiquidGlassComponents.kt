@@ -148,19 +148,19 @@ private fun Modifier.liquidGlassSurface(
     } else if (isDark) {
         Color.White.copy(alpha = 0.22f)
     } else {
-        Color.White.copy(alpha = 0.72f)
+        Color.Black.copy(alpha = 0.16f)
     }
 
     if (!canUseHardwareBackdrop) {
         val fallbackFill = if (tintColor != Color.Unspecified) {
-            tintColor.copy(alpha = 0.85f)
+            tintColor.copy(alpha = 0.94f)
         } else {
             surfaceColor
         }
         return this
             .clip(shape)
             .background(fallbackFill, shape)
-            .border(1.dp, resolvedBorderColor, shape)
+            .border(0.8.dp, resolvedBorderColor, shape)
     }
 
     return this.drawBackdrop(
@@ -230,12 +230,11 @@ private fun Modifier.liquidGlassSurface(
         },
         onDrawSurface = {
             if (tintColor != Color.Unspecified) {
-                drawRect(tintColor, blendMode = BlendMode.Hue)
-                drawRect(tintColor.copy(alpha = 0.78f))
+                drawRect(tintColor.copy(alpha = 0.94f))
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.18f),
                             Color.Transparent,
                             Color.Black.copy(alpha = 0.08f)
                         )
@@ -246,9 +245,9 @@ private fun Modifier.liquidGlassSurface(
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (isDark) 0.14f else 0.40f),
+                            Color.White.copy(alpha = if (isDark) 0.08f else 0.18f),
                             Color.Transparent,
-                            Color.Black.copy(alpha = if (isDark) 0.10f else 0.03f)
+                            Color.Black.copy(alpha = if (isDark) 0.08f else 0.02f)
                         )
                     )
                 )
@@ -256,12 +255,12 @@ private fun Modifier.liquidGlassSurface(
         }
     ).then(
         if (borderColor != Color.Unspecified) {
-            Modifier.border(0.75.dp, borderColor, shape)
+            Modifier.border(0.8.dp, borderColor, shape)
         } else {
             Modifier.border(
-                width = 0.6.dp,
+                width = 0.8.dp,
                 color = if (tintColor != Color.Unspecified) {
-                    Color.White.copy(alpha = if (isDark) 0.28f else 0.42f)
+                    if (isDark) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.12f)
                 } else {
                     resolvedBorderColor
                 },
@@ -308,25 +307,41 @@ fun LiquidGlassButton(
     }
 
     val glassShape: Shape = if (shape == ButtonDefaults.shape) Capsule() else shape
-    val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
-    val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
+    val containerColor = colors.containerColor
+    val contentColor = if (enabled) {
+        colors.contentColor
+    } else if (isDark) {
+        Color.White.copy(alpha = 0.44f)
+    } else {
+        Color(0xFF3C3C43).copy(alpha = 0.65f)
+    }
     val tint = if (enabled) containerColor else Color.Unspecified
-    val disabledSurface = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF8E95A5).copy(alpha = 0.20f)
+    val disabledSurface = if (isDark) {
+        Color(0xFF3A3C42).copy(alpha = 0.84f)
+    } else {
+        Color(0xFFA8AAB0).copy(alpha = 0.88f)
+    }
+    val disabledBorder = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color.Black.copy(alpha = 0.12f)
+    }
 
     Row(
         modifier = modifier
-            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = 44.dp)
             .liquidGlassSurface(
                 backdrop = resolvedBackdrop,
                 shape = glassShape,
                 surfaceColor = disabledSurface,
                 tintColor = tint,
                 blurRadius = 3.dp,
-                refractionHeight = 10.dp,
-                refractionAmount = 20.dp,
-                highlightAlpha = if (enabled) 1f else 0.4f,
-                shadowRadius = if (enabled) 12.dp else 0.dp,
-                shadowColor = if (enabled) containerColor.copy(alpha = 0.28f) else Color.Transparent,
+                refractionHeight = 8.dp,
+                refractionAmount = 16.dp,
+                highlightAlpha = if (enabled) 0.9f else 0.35f,
+                shadowRadius = if (enabled) 8.dp else 0.dp,
+                shadowColor = if (enabled) Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f) else Color.Transparent,
+                borderColor = if (enabled) Color.Unspecified else disabledBorder,
                 interactiveHighlight = highlight,
                 isInteractive = enabled
             )
@@ -352,7 +367,11 @@ fun LiquidGlassButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(
+                MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+            ) {
                 content()
             }
         }
@@ -398,32 +417,37 @@ fun LiquidGlassOutlinedButton(
     }
 
     val glassShape: Shape = if (shape == ButtonDefaults.outlinedShape) Capsule() else shape
-    val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
-    val surfaceColor = if (isDark) {
-        Color.White.copy(alpha = if (enabled) 0.11f else 0.05f)
+    val defaultOutlinedColors = ButtonDefaults.outlinedButtonColors()
+    val resolvedEnabledContentColor = if (colors.contentColor == defaultOutlinedColors.contentColor) {
+        MaterialTheme.colorScheme.primary
     } else {
-        Color.White.copy(alpha = if (enabled) 0.68f else 0.35f)
+        colors.contentColor
+    }
+    val contentColor = if (enabled) resolvedEnabledContentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val surfaceColor = if (isDark) {
+        Color(0xFF242730).copy(alpha = if (enabled) 0.76f else 0.42f)
+    } else {
+        Color.White.copy(alpha = if (enabled) 0.88f else 0.55f)
     }
     val customBorderColor = when {
-        !enabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        contentColor == MaterialTheme.colorScheme.error -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-        isDark -> Color.White.copy(alpha = 0.24f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        !enabled -> if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+        isDark -> Color.White.copy(alpha = 0.22f)
+        else -> Color.Black.copy(alpha = 0.16f)
     }
 
     Row(
         modifier = modifier
-            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = 44.dp)
             .liquidGlassSurface(
                 backdrop = resolvedBackdrop,
                 shape = glassShape,
                 surfaceColor = surfaceColor,
                 blurRadius = 6.dp,
-                refractionHeight = 10.dp,
-                refractionAmount = 18.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 14.dp,
                 highlightAlpha = if (enabled) 0.95f else 0.4f,
-                shadowRadius = if (enabled) 8.dp else 0.dp,
-                shadowColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
+                shadowRadius = if (enabled) 6.dp else 0.dp,
+                shadowColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.06f),
                 borderColor = customBorderColor,
                 interactiveHighlight = highlight,
                 isInteractive = enabled
@@ -450,7 +474,11 @@ fun LiquidGlassOutlinedButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(
+                MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            ) {
                 content()
             }
         }
@@ -493,16 +521,22 @@ fun LiquidGlassTextButton(
     }
 
     val glassShape: Shape = Capsule()
-    val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
-    val surfaceColor = if (isDark) {
-        Color.White.copy(alpha = if (enabled) 0.08f else 0.03f)
+    val defaultTextColors = ButtonDefaults.textButtonColors()
+    val resolvedEnabledContentColor = if (colors.contentColor == defaultTextColors.contentColor) {
+        MaterialTheme.colorScheme.primary
     } else {
-        Color.White.copy(alpha = if (enabled) 0.52f else 0.25f)
+        colors.contentColor
+    }
+    val contentColor = if (enabled) resolvedEnabledContentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val surfaceColor = if (isDark) {
+        Color(0xFF242730).copy(alpha = if (enabled) 0.72f else 0.38f)
+    } else {
+        Color.White.copy(alpha = if (enabled) 0.86f else 0.50f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = if (enabled) 0.16f else 0.07f)
+        Color.White.copy(alpha = if (enabled) 0.20f else 0.08f)
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.16f else 0.08f)
+        Color.Black.copy(alpha = if (enabled) 0.15f else 0.06f)
     }
 
     Row(
@@ -513,11 +547,11 @@ fun LiquidGlassTextButton(
                 shape = glassShape,
                 surfaceColor = surfaceColor,
                 blurRadius = 4.dp,
-                refractionHeight = 7.dp,
+                refractionHeight = 6.dp,
                 refractionAmount = 12.dp,
-                highlightAlpha = if (enabled) 0.75f else 0.3f,
-                shadowRadius = if (enabled) 4.dp else 0.dp,
-                shadowColor = Color.Black.copy(alpha = if (isDark) 0.18f else 0.05f),
+                highlightAlpha = if (enabled) 0.85f else 0.3f,
+                shadowRadius = if (enabled) 5.dp else 0.dp,
+                shadowColor = Color.Black.copy(alpha = if (isDark) 0.20f else 0.05f),
                 borderColor = borderColor,
                 interactiveHighlight = highlight,
                 isInteractive = enabled
@@ -544,7 +578,11 @@ fun LiquidGlassTextButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(
+                MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            ) {
                 content()
             }
         }
@@ -583,14 +621,19 @@ fun LiquidGlassIconButton(
     }
 
     val orbSurface = if (isDark) {
-        Color.White.copy(alpha = if (enabled) 0.12f else 0.05f)
+        Color(0xFF242730).copy(alpha = if (enabled) 0.78f else 0.42f)
     } else {
-        Color.White.copy(alpha = if (enabled) 0.72f else 0.36f)
+        Color.White.copy(alpha = if (enabled) 0.90f else 0.55f)
     }
     val borderColor = if (isDark) {
         Color.White.copy(alpha = 0.22f)
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+        Color.Black.copy(alpha = 0.16f)
+    }
+    val iconContentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.38f)
+        tint != Color.Unspecified -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onBackground
     }
 
     Box(
@@ -603,11 +646,11 @@ fun LiquidGlassIconButton(
                 surfaceColor = orbSurface,
                 tintColor = if (enabled) tint else Color.Unspecified,
                 blurRadius = 5.dp,
-                refractionHeight = 8.dp,
-                refractionAmount = 16.dp,
+                refractionHeight = 7.dp,
+                refractionAmount = 14.dp,
                 highlightAlpha = if (enabled) 0.95f else 0.4f,
-                shadowRadius = if (enabled) 8.dp else 0.dp,
-                shadowColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
+                shadowRadius = if (enabled) 6.dp else 0.dp,
+                shadowColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.06f),
                 borderColor = borderColor,
                 interactiveHighlight = highlight,
                 isInteractive = enabled
@@ -631,7 +674,9 @@ fun LiquidGlassIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+            content()
+        }
     }
 }
 
@@ -732,8 +777,13 @@ fun LiquidGlassChip(
     }
     val effectiveSurface = when {
         surfaceColor != Color.Unspecified -> surfaceColor
-        isDark -> Color.White.copy(alpha = 0.11f)
-        else -> Color.White.copy(alpha = 0.68f)
+        isDark -> Color(0xFF242730).copy(alpha = 0.76f)
+        else -> Color.White.copy(alpha = 0.88f)
+    }
+    val effectiveBorder = when {
+        borderColor != Color.Unspecified -> borderColor
+        isDark -> Color.White.copy(alpha = 0.22f)
+        else -> Color.Black.copy(alpha = 0.16f)
     }
 
     Row(
@@ -744,12 +794,12 @@ fun LiquidGlassChip(
                 surfaceColor = effectiveSurface,
                 tintColor = effectiveTint,
                 blurRadius = 4.dp,
-                refractionHeight = 8.dp,
-                refractionAmount = 14.dp,
+                refractionHeight = 7.dp,
+                refractionAmount = 12.dp,
                 highlightAlpha = 0.9f,
                 shadowRadius = 6.dp,
-                shadowColor = Color.Black.copy(alpha = if (isDark) 0.20f else 0.07f),
-                borderColor = borderColor,
+                shadowColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.06f),
+                borderColor = effectiveBorder,
                 interactiveHighlight = if (onClick != null) highlight else null,
                 isInteractive = onClick != null
             )
@@ -808,27 +858,38 @@ fun LiquidGlassAssistChip(
     }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val chipSurface = if (colors.containerColor != Color.Unspecified && colors.containerColor != Color.Transparent) {
-        colors.containerColor.copy(alpha = if (isDark) 0.42f else 0.55f)
+    val isErrorChip = colors.labelColor == MaterialTheme.colorScheme.onErrorContainer ||
+        colors.labelColor == MaterialTheme.colorScheme.error
+    val resolvedLabelColor = if (isErrorChip) {
+        MaterialTheme.colorScheme.error
     } else {
-        if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.70f)
+        MaterialTheme.colorScheme.primary
     }
-    val chipBorder = if (isDark) Color.White.copy(alpha = 0.24f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+    val chipSurface = if (isDark) Color(0xFF242730).copy(alpha = 0.76f) else Color.White.copy(alpha = 0.88f)
+    val chipBorder = when {
+        isErrorChip -> MaterialTheme.colorScheme.error.copy(alpha = if (isDark) 0.38f else 0.32f)
+        isDark -> Color.White.copy(alpha = 0.22f)
+        else -> Color.Black.copy(alpha = 0.16f)
+    }
 
     LiquidGlassChip(
         modifier = modifier,
         onClick = if (enabled) onClick else null,
         surfaceColor = chipSurface,
         borderColor = chipBorder,
-        contentColor = colors.labelColor,
+        contentColor = resolvedLabelColor,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             leadingIcon?.invoke()
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(
+                MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            ) {
                 label()
             }
             trailingIcon?.invoke()
@@ -863,10 +924,11 @@ fun LiquidGlassSwitch(
     val animationsEnabled = LocalLiquidGlassAnimations.current
     val resolvedBackdrop = resolveLiquidBackdrop(backdrop, preferLiveBackdrop = false)
     val accentColor = MaterialTheme.colorScheme.primary
-    val trackColor = if (isDark) Color(0xFF787880).copy(alpha = 0.38f) else Color(0xFF787878).copy(alpha = 0.22f)
+    val trackColor = if (isDark) Color(0xFF787880).copy(alpha = 0.42f) else Color(0xFF787880).copy(alpha = 0.32f)
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    // Track: 64dp x 28dp, Thumb: 38dp x 24dp, Inset: 2dp -> travel = 64 - 38 - 4 = 22dp
     val dragWidth = with(density) { 22.dp.toPx() }
     val animationScope = rememberCoroutineScope()
     val currentChecked by rememberUpdatedState(checked)
@@ -960,18 +1022,13 @@ fun LiquidGlassSwitch(
                     val v = dampedDragAnimation.value
                     drawRect(lerp(trackColor, accentColor, v))
                 }
-                .border(
-                    width = 0.6.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
-                    shape = Capsule()
-                )
-                .size(62.dp, 30.dp)
+                .size(64.dp, 28.dp)
         )
 
         val thumbModifier = Modifier
             .graphicsLayer {
                 val v = dampedDragAnimation.value
-                val pad = 3.dp.toPx()
+                val pad = 2.dp.toPx()
                 translationX = if (isLtr) {
                     lerp(pad, pad + dragWidth, v)
                 } else {
@@ -1015,8 +1072,9 @@ fun LiquidGlassSwitch(
                         },
                         shadow = {
                             Shadow(
-                                radius = 4.dp,
-                                color = Color.Black.copy(alpha = 0.14f)
+                                radius = 3.5.dp,
+                                offset = DpOffset(0.dp, 1.dp),
+                                color = Color.Black.copy(alpha = 0.16f)
                             )
                         },
                         innerShadow = {
@@ -1038,14 +1096,14 @@ fun LiquidGlassSwitch(
                             drawRect(Color.White.copy(alpha = 1f - progress * 0.88f))
                         }
                     )
-                    .size(34.dp, 24.dp)
+                    .size(38.dp, 24.dp)
             )
         } else {
             Box(
                 modifier = thumbModifier
                     .clip(Capsule())
                     .background(Color.White)
-                    .size(34.dp, 24.dp)
+                    .size(38.dp, 24.dp)
             )
         }
     }
@@ -1088,8 +1146,7 @@ fun LiquidGlassSlider(
     val animationsEnabled = LocalLiquidGlassAnimations.current
     val resolvedBackdrop = resolveLiquidBackdrop(backdrop, preferLiveBackdrop = false)
     val accentColor = MaterialTheme.colorScheme.primary
-    val trackColor = if (isDark) Color(0xFF787880).copy(alpha = 0.38f) else Color(0xFF787878).copy(alpha = 0.22f)
-    val tickColor = if (isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.16f)
+    val trackColor = if (isDark) Color(0xFF787880).copy(alpha = 0.36f) else Color(0xFF787880).copy(alpha = 0.20f)
 
     val trackBackdrop = rememberLayerBackdrop()
     val currentOnChange by rememberUpdatedState(onValueChange)
@@ -1097,7 +1154,7 @@ fun LiquidGlassSlider(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(28.dp),
+            .height(30.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         val trackWidth = constraints.maxWidth.coerceAtLeast(1)
@@ -1186,25 +1243,6 @@ fun LiquidGlassSlider(
                         }
                     }
             )
-
-            if (steps > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(steps + 2) {
-                        Box(
-                            modifier = Modifier
-                                .size(3.dp)
-                                .clip(CircleShape)
-                                .background(tickColor)
-                        )
-                    }
-                }
-            }
         }
 
         val thumbModifier = Modifier
@@ -1251,7 +1289,8 @@ fun LiquidGlassSlider(
                         shadow = {
                             Shadow(
                                 radius = 5.dp,
-                                color = Color.Black.copy(alpha = 0.16f)
+                                offset = DpOffset(0.dp, 1.5.dp),
+                                color = Color.Black.copy(alpha = 0.15f)
                             )
                         },
                         innerShadow = {
@@ -1273,15 +1312,20 @@ fun LiquidGlassSlider(
                             drawRect(Color.White.copy(alpha = 1f - progress * 0.88f))
                         }
                     )
-                    .size(34.dp, 22.dp)
+                    .border(
+                        width = 0.6.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.11f),
+                        shape = Capsule()
+                    )
+                    .size(36.dp, 24.dp)
             )
         } else {
             Box(
                 modifier = thumbModifier
                     .clip(Capsule())
                     .background(Color.White)
-                    .border(1.dp, accentColor.copy(alpha = 0.4f), Capsule())
-                    .size(34.dp, 22.dp)
+                    .border(0.75.dp, Color.Black.copy(alpha = 0.12f), Capsule())
+                    .size(36.dp, 24.dp)
             )
         }
     }
@@ -1303,19 +1347,22 @@ fun LiquidGlassBottomDock(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val animationsEnabled = LocalLiquidGlassAnimations.current
-    val accentColor = MaterialTheme.colorScheme.primary
     val containerColor = if (isDark) {
-        Color(0xFF1A1C22).copy(alpha = 0.52f)
+        Color(0xFF1E2026).copy(alpha = 0.78f)
     } else {
-        Color(0xFFFAFAFC).copy(alpha = 0.58f)
+        Color.White.copy(alpha = 0.84f)
     }
     val borderColor = if (isDark) {
         Color.White.copy(alpha = 0.22f)
     } else {
-        Color.White.copy(alpha = 0.82f)
+        Color.Black.copy(alpha = 0.15f)
+    }
+    val restingSelectionColor = if (isDark) {
+        Color.White.copy(alpha = 0.15f)
+    } else {
+        Color.Black.copy(alpha = 0.085f)
     }
 
-    val tabsBackdrop = rememberLayerBackdrop()
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
     BoxWithConstraints(
@@ -1323,7 +1370,7 @@ fun LiquidGlassBottomDock(
         contentAlignment = Alignment.CenterStart
     ) {
         val density = LocalDensity.current
-        val horizontalPadPx = with(density) { 6.dp.toPx() }
+        val horizontalPadPx = with(density) { 4.dp.toPx() }
         val tabWidth = ((constraints.maxWidth.toFloat() - horizontalPadPx * 2f) / tabsCount).coerceAtLeast(1f)
 
         val offsetAnimation = remember { Animatable(0f) }
@@ -1348,7 +1395,7 @@ fun LiquidGlassBottomDock(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 1.24f,
+                pressedScale = 1.14f,
                 animationsEnabled = animationsEnabled,
                 onDragStarted = {},
                 onDragStopped = {
@@ -1401,72 +1448,66 @@ fun LiquidGlassBottomDock(
                     shape = { Capsule() },
                     effects = {
                         vibrancy()
-                        blur(10.dp.toPx())
-                        lens(22.dp.toPx(), 24.dp.toPx(), depthEffect = true)
+                        blur(22.dp.toPx())
+                        lens(12.dp.toPx(), 16.dp.toPx(), depthEffect = true)
                     },
                     highlight = {
                         Highlight(
-                            width = 0.9.dp,
+                            width = 0.85.dp,
                             blurRadius = 0.5.dp,
                             style = HighlightStyle.Default(
-                                color = if (isDark) Color.White.copy(alpha = 0.44f) else Color.White.copy(alpha = 0.88f),
+                                color = if (isDark) Color.White.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.92f),
                                 angle = 45f
                             )
                         )
                     },
                     shadow = {
                         Shadow(
-                            radius = 20.dp,
-                            offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(alpha = if (isDark) 0.42f else 0.16f)
+                            radius = 16.dp,
+                            offset = DpOffset(0.dp, 4.dp),
+                            color = Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f)
                         )
                     },
                     layerBlock = if (animationsEnabled) {
                         {
                             val progress = dampedDragAnimation.pressProgress
-                            val s = lerp(1f, 1f + 10.dp.toPx() / size.width.coerceAtLeast(1f), progress)
+                            val s = lerp(1f, 1f + 8.dp.toPx() / size.width.coerceAtLeast(1f), progress)
                             scaleX = s
                             scaleY = s
                         }
                     } else null,
-                    onDrawSurface = { drawRect(containerColor) }
+                    onDrawSurface = {
+                        drawRect(containerColor)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.08f else 0.35f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = if (isDark) 0.10f else 0.02f)
+                                )
+                            )
+                        )
+                    }
                 )
-                .border(0.75.dp, borderColor, Capsule())
+                .border(0.8.dp, borderColor, Capsule())
         } else {
             Modifier
                 .clip(Capsule())
                 .background(containerColor, Capsule())
-                .border(0.75.dp, borderColor, Capsule())
+                .border(0.8.dp, borderColor, Capsule())
         }
 
-        // Hidden accent-tinted capture layer for the refractive active lens thumb
-        if (canUseHardwareBackdrop) {
-            CompositionLocalProvider(LocalContentColor provides accentColor) {
-                Row(
-                    modifier = Modifier
-                        .clearAndSetSemantics {}
-                        .alpha(0f)
-                        .layerBackdrop(tabsBackdrop)
-                        .graphicsLayer { translationX = panelOffset }
-                        .height(60.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = tabContent
-                )
-            }
-        }
-
-        // Main Liquid Glass floating dock container
+        // Main iOS 26/27 Liquid Glass floating dock container
         Box(
             modifier = dockModifier
                 .then(interactiveHighlight.modifier)
-                .height(64.dp)
+                .height(62.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 4.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            // Sliding refractive Liquid Glass active tab lens pill
+            // Sliding iOS Liquid Glass active tab capsule (soft neutral frosted pill at rest,
+            // morphing into a clear chromatic-aberration refractive lens while pressing/scrubbing)
             val thumbOffsetX = with(density) { (dampedDragAnimation.value * tabWidth).toDp() }
             val thumbWidthDp = with(density) { tabWidth.toDp() }
 
@@ -1481,72 +1522,72 @@ fun LiquidGlassBottomDock(
                             }
                         }
                         .drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                            backdrop = backdrop,
                             shape = { Capsule() },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
                                 vibrancy()
-                                blur(4.dp.toPx() * (1f - progress))
-                                lens(
-                                    refractionHeight = lerp(8.dp.toPx(), 14.dp.toPx(), progress),
-                                    refractionAmount = lerp(14.dp.toPx(), 20.dp.toPx(), progress),
-                                    chromaticAberration = true
-                                )
+                                blur(8.dp.toPx() * (1f - progress * 0.85f))
+                                if (progress > 0.01f) {
+                                    lens(
+                                        refractionHeight = lerp(4.dp.toPx(), 14.dp.toPx(), progress),
+                                        refractionAmount = lerp(8.dp.toPx(), 20.dp.toPx(), progress),
+                                        chromaticAberration = true
+                                    )
+                                }
                             },
                             highlight = {
+                                val progress = dampedDragAnimation.pressProgress
                                 Highlight(
-                                    width = 0.8.dp,
+                                    width = 0.75.dp,
                                     blurRadius = 0.4.dp,
+                                    alpha = lerp(0.35f, 1f, progress),
                                     style = HighlightStyle.Default(
-                                        color = Color.White.copy(alpha = if (isDark) 0.55f else 0.85f),
+                                        color = Color.White.copy(alpha = if (isDark) 0.45f else 0.85f),
                                         angle = 45f
                                     )
                                 )
                             },
-                            shadow = {
-                                Shadow(
-                                    radius = 10.dp,
-                                    color = accentColor.copy(alpha = 0.28f)
-                                )
-                            },
+                            shadow = null,
                             innerShadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 InnerShadow(
-                                    radius = 6.dp * progress,
-                                    alpha = progress * 0.6f
+                                    radius = 5.dp * progress,
+                                    alpha = progress * 0.45f
                                 )
                             },
                             layerBlock = {
                                 scaleX = dampedDragAnimation.scaleX
                                 scaleY = dampedDragAnimation.scaleY
                                 val velocity = dampedDragAnimation.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.18f, 0.18f)
+                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.18f, 0.18f)
                             },
                             onDrawSurface = {
                                 val progress = dampedDragAnimation.pressProgress
-                                drawRect(accentColor.copy(alpha = lerp(0.84f, 0.22f, progress)))
+                                val alphaScale = lerp(1f, 0.30f, progress)
+                                drawRect(restingSelectionColor.copy(alpha = restingSelectionColor.alpha * alphaScale))
                             }
                         )
                         .width(thumbWidthDp)
-                        .height(52.dp)
+                        .height(54.dp)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .offset(x = thumbOffsetX)
                         .clip(Capsule())
-                        .background(accentColor.copy(alpha = 0.85f))
+                        .background(restingSelectionColor)
                         .width(thumbWidthDp)
-                        .height(52.dp)
+                        .height(54.dp)
                 )
             }
 
-            // Tab icons row (interactive for taps + supports horizontal drag across the dock)
+            // Tab items row (icon + label stacked vertically, interactive for taps + horizontal drag)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .then(interactiveHighlight.gestureModifier)
                     .pointerInput(tabsCount, tabWidth, isLtr, animationsEnabled) {
                         detectHorizontalDragGestures(
@@ -1607,32 +1648,51 @@ fun LiquidGlassNavigationRail(
     content: @Composable () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val animationsEnabled = LocalLiquidGlassAnimations.current
     val containerColor = if (isDark) {
-        Color(0xFF1A1C22).copy(alpha = 0.55f)
+        Color(0xFF1E2026).copy(alpha = 0.78f)
     } else {
-        Color(0xFFFAFAFC).copy(alpha = 0.65f)
+        Color.White.copy(alpha = 0.84f)
     }
-    val borderColor = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.82f)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.15f)
+    val selectionColor = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.085f)
+    val targetOffsetY = (selectedIndex.coerceIn(0, (itemsCount - 1).coerceAtLeast(0)) * 52).dp
+    val indicatorOffsetY by if (animationsEnabled) {
+        animateDpAsState(
+            targetValue = targetOffsetY,
+            animationSpec = spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+            label = "verticalDockIndicatorY"
+        )
+    } else {
+        rememberUpdatedState(targetOffsetY)
+    }
 
     Box(
         modifier = modifier
             .padding(vertical = 16.dp, horizontal = 10.dp)
             .liquidGlassSurface(
                 backdrop = backdrop,
-                shape = RoundedRectangle(28.dp),
+                shape = Capsule(),
                 surfaceColor = containerColor,
-                blurRadius = 10.dp,
-                refractionHeight = 16.dp,
-                refractionAmount = 20.dp,
+                blurRadius = 14.dp,
+                refractionHeight = 14.dp,
+                refractionAmount = 18.dp,
                 shadowRadius = 16.dp,
-                shadowColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                shadowColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
                 borderColor = borderColor
             )
-            .padding(vertical = 10.dp, horizontal = 6.dp)
+            .padding(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .offset(y = indicatorOffsetY)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(selectionColor)
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             content()
         }
@@ -1654,16 +1714,25 @@ fun LiquidGlassSegmentedControl(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val resolvedBackdrop = resolveLiquidBackdrop(backdrop, preferLiveBackdrop = false)
-    val accentColor = MaterialTheme.colorScheme.primary
     val trackColor = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
+        Color(0xFF767680).copy(alpha = 0.28f)
     } else {
-        Color(0xFFE4E8F0).copy(alpha = 0.72f)
+        Color(0xFF767680).copy(alpha = 0.12f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.12f)
     } else {
-        Color.White.copy(alpha = 0.85f)
+        Color.Black.copy(alpha = 0.06f)
+    }
+    val pillSurfaceColor = if (isDark) {
+        Color(0xFF636366).copy(alpha = 0.88f)
+    } else {
+        Color.White.copy(alpha = 0.96f)
+    }
+    val pillBorderColor = if (isDark) {
+        Color.White.copy(alpha = 0.18f)
+    } else {
+        Color.Black.copy(alpha = 0.08f)
     }
 
     val trackBackdrop = rememberLayerBackdrop()
@@ -1685,7 +1754,7 @@ fun LiquidGlassSegmentedControl(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(40.dp)
             .onSizeChanged { containerWidth = it.width }
     ) {
         // Track background
@@ -1695,17 +1764,17 @@ fun LiquidGlassSegmentedControl(
                 .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
                 .clip(Capsule())
                 .background(trackColor)
-                .border(0.75.dp, borderColor, Capsule())
+                .border(0.5.dp, borderColor, Capsule())
         )
 
-        // Sliding refractive glass capsule indicator
+        // Sliding iOS frosted glass capsule indicator
         if (containerWidth > 0) {
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(segmentWidthDp)
                     .fillMaxHeight()
-                    .padding(4.dp)
+                    .padding(3.dp)
                     .liquidGlassSurface(
                         backdrop = if (canUseHardwareBackdrop) {
                             rememberCombinedBackdrop(resolvedBackdrop, trackBackdrop)
@@ -1713,14 +1782,13 @@ fun LiquidGlassSegmentedControl(
                             resolvedBackdrop
                         },
                         shape = Capsule(),
-                        surfaceColor = accentColor.copy(alpha = 0.85f),
-                        tintColor = accentColor,
-                        blurRadius = 3.dp,
-                        refractionHeight = 8.dp,
-                        refractionAmount = 14.dp,
-                        chromaticAberration = true,
-                        shadowRadius = 8.dp,
-                        shadowColor = accentColor.copy(alpha = 0.28f)
+                        surfaceColor = pillSurfaceColor,
+                        blurRadius = 4.dp,
+                        refractionHeight = 6.dp,
+                        refractionAmount = 10.dp,
+                        shadowRadius = 4.dp,
+                        shadowColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.10f),
+                        borderColor = pillBorderColor
                     )
             )
         }
@@ -1741,13 +1809,17 @@ fun LiquidGlassSegmentedControl(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onSelected(index) },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     androidx.compose.material3.Text(
                         text = title,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (isSelected) {
+                            androidx.compose.ui.text.font.FontWeight.SemiBold
+                        } else {
+                            androidx.compose.ui.text.font.FontWeight.Medium
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1
                     )
