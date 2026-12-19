@@ -121,7 +121,6 @@ fun QsoEditForm(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
-    val hasQrzPage by viewModel.hasQrzPage.collectAsStateWithLifecycle()
     val isCommentLocked by viewModel.isCommentLocked.collectAsStateWithLifecycle()
     val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
     val allQsos by viewModel.qsos.collectAsStateWithLifecycle()
@@ -183,7 +182,7 @@ fun QsoEditForm(
         com.example.util.ModeUtils.getReportOptionsForMode(currentQso.mode)
     }
 
-    val showQrz = isOnline && hasQrzPage && currentQso.callsign.isNotBlank()
+    val showQrz = isOnline && isValidCallsignState
     val showPrev = matchingPreviousQsos.isNotEmpty()
     val canScroll = showMore || forceShowMore || showQrz || showPrev
     val scrollState = rememberScrollState()
