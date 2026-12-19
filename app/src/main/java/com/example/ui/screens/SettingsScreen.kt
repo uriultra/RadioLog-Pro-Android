@@ -762,12 +762,23 @@ fun SettingsScreen(
                                 showOperatorConflictDialog = false
                                 pendingAnalysis = null
                             },
-                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                            properties = androidx.compose.ui.window.DialogProperties(
+                                usePlatformDefaultWidth = false,
+                                decorFitsSystemWindows = false
+                            )
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .systemBarsPadding()
                                     .imePadding()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        showOperatorConflictDialog = false
+                                        pendingAnalysis = null
+                                    }
                                     .padding(16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -775,7 +786,13 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(28.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     tonalElevation = 0.dp,
-                                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                                    modifier = Modifier
+                                        .widthIn(max = 440.dp)
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {}
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -868,12 +885,23 @@ fun SettingsScreen(
                                 showFinalImportDialog = false
                                 pendingAnalysis = null
                             },
-                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                            properties = androidx.compose.ui.window.DialogProperties(
+                                usePlatformDefaultWidth = false,
+                                decorFitsSystemWindows = false
+                            )
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .systemBarsPadding()
                                     .imePadding()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        showFinalImportDialog = false
+                                        pendingAnalysis = null
+                                    }
                                     .padding(16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -881,7 +909,13 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(28.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     tonalElevation = 0.dp,
-                                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                                    modifier = Modifier
+                                        .widthIn(max = 440.dp)
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {}
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -2517,12 +2551,20 @@ fun SettingsScreen(
 
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { showNewProfileDialog = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .systemBarsPadding()
                         .imePadding()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showNewProfileDialog = false }
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2530,7 +2572,13 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
-                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                    modifier = Modifier
+                        .widthIn(max = 440.dp)
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
                 ) {
                     Column(
                         modifier = Modifier
