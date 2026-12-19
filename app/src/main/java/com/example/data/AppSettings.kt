@@ -16,8 +16,12 @@ data class AppSettings(
     val defaultMode: String = "USB",
     val animationsEnabled: Boolean = true,
     val saveCurrentSession: Boolean = true,
-    val hasAcceptedPrivacyPolicy: Boolean = false
+    val hasAcceptedPrivacyPolicy: Boolean = false,
+    val liquidGlassEnabled: Boolean = true
 )
 
 val AppSettings?.effectiveAnimationsEnabled: Boolean
     get() = this?.animationsEnabled != false
+
+val AppSettings?.effectiveLiquidGlassEnabled: Boolean
+    get() = this?.liquidGlassEnabled != false

@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.ui.components.liquid.LocalLiquidGlassAnimations
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 
 private val DarkColorScheme =
   darkColorScheme(
@@ -67,6 +69,8 @@ fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
   dynamicColor: Boolean = false,
   primaryColorOverride: Long? = null,
+  liquidGlassEnabled: Boolean = false,
+  animationsEnabled: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val baseColorScheme =
@@ -102,7 +106,11 @@ fun MyApplicationTheme(
       baseColorScheme.copy(surfaceTint = Color.Transparent)
   }
 
-  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+  CompositionLocalProvider(
+    LocalLayoutDirection provides LayoutDirection.Ltr,
+    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+    LocalLiquidGlassAnimations provides animationsEnabled
+  ) {
     MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
   }
 }

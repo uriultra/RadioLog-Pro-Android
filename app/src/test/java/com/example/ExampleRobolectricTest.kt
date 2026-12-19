@@ -140,7 +140,8 @@ class ExampleRobolectricTest {
           com.example.data.AppDatabase.MIGRATION_13_14,
           com.example.data.AppDatabase.MIGRATION_14_15,
           com.example.data.AppDatabase.MIGRATION_15_16,
-          com.example.data.AppDatabase.MIGRATION_16_17
+          com.example.data.AppDatabase.MIGRATION_16_17,
+          com.example.data.AppDatabase.MIGRATION_17_18
         )
         .allowMainThreadQueries()
         .build()
@@ -148,6 +149,7 @@ class ExampleRobolectricTest {
         val migratedSettings = roomDb.appSettingsDao().getSettingsSync()!!
         assertEquals(1, migratedSettings.currentLogProfileId)
         assertEquals(true, migratedSettings.hasAcceptedPrivacyPolicy)
+        assertEquals(true, migratedSettings.liquidGlassEnabled)
         assertEquals("CW", migratedSettings.defaultMode)
         val profiles = roomDb.logProfileDao().getAllLogProfilesSync()
         assertEquals(1, profiles.size)

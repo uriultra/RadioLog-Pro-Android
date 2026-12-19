@@ -29,6 +29,12 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
+import com.example.ui.components.liquid.LiquidGlassAssistChip as AssistChip
+import com.example.ui.components.liquid.LiquidGlassButton as Button
+import com.example.ui.components.liquid.LiquidGlassFab
+import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
+import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
+import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -222,15 +228,14 @@ fun EmbeddedDxClusterScreen(
                     enter = if (animationsEnabled) fadeIn() else androidx.compose.animation.EnterTransition.None,
                     exit = if (animationsEnabled) fadeOut() else androidx.compose.animation.ExitTransition.None
                 ) {
-                    SmallFloatingActionButton(
+                    LiquidGlassFab(
                         onClick = {
                             coroutineScope.launch {
                                 if (animationsEnabled) listState.animateScrollToItem(0) else listState.scrollToItem(0)
                             }
                         },
                         containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp)
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = "Scroll to top")
                     }
@@ -1024,7 +1029,7 @@ fun DxSpotLogPage(
                         expanded = modeDropdownExpanded,
                         onDismissRequest = { modeDropdownExpanded = false },
                         modifier = Modifier
-                            .exposedDropdownSize(matchTextFieldWidth = true)
+                            .exposedDropdownSize(matchAnchorWidth = true)
                             .heightIn(max = (48 * 6).dp)
                     ) {
                         com.example.util.ModeUtils.SUPPORTED_MODES.forEach { modeOption ->

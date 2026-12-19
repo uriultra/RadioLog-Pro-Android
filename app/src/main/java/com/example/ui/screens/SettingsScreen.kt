@@ -46,6 +46,13 @@ import androidx.compose.foundation.BorderStroke
 
 import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
+import com.example.ui.components.liquid.LiquidGlassButton as Button
+import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
+import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
+import com.example.ui.components.liquid.LiquidGlassSegmentedControl
+import com.example.ui.components.liquid.LiquidGlassSwitch as Switch
+import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Save
@@ -169,7 +176,7 @@ fun SettingsScreen(
             
             ListItem(
                 headlineContent = { Text("Display and Style") },
-                supportingContent = { Text("App theme and colors") },
+                supportingContent = { Text("App theme, colors and Liquid Glass") },
                 leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable { currentPage = SettingsPage.DISPLAY },
@@ -1184,13 +1191,28 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text("UI Animations", style = MaterialTheme.typography.bodyLarge)
                                 Text("Enable or disable app animations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = settings?.animationsEnabled ?: true,
                                 onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text("Liquid Glass", style = MaterialTheme.typography.bodyLarge)
+                                Text("Translucent refractive glass on buttons, dock and sliders", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = settings?.liquidGlassEnabled ?: true,
+                                onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
                             )
                         }
 
@@ -2146,6 +2168,15 @@ fun ProfileEditor(
 @Composable
 fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onModeSelected: (Int) -> Unit) {
     val modes = listOf("System", "Light", "Dark")
+    if (LocalLiquidGlassEnabled.current) {
+        LiquidGlassSegmentedControl(
+            options = modes,
+            selectedIndex = selectedMode,
+            onSelected = onModeSelected,
+            animationsEnabled = animationsEnabled
+        )
+        return
+    }
     var containerWidth by remember { mutableStateOf(0) }
     
     val targetOffset = with(LocalDensity.current) { if (containerWidth == 0) 0.dp else (containerWidth / 3 * selectedMode).toDp() }
