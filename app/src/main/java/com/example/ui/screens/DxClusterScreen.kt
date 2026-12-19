@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.WifiOff
@@ -1231,25 +1233,49 @@ fun DxSpotLogPage(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                TextButton(
+            if (com.example.ui.components.liquid.LocalLiquidGlassEnabled.current) {
+                OutlinedButton(
                     onClick = { showMore = !showMore },
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .height(40.dp)
                 ) {
-                    Text(
-                        text = if (showMore) "Show Less" else "Show More",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge
+                    Text(if (showMore) "Show Less" else "Show More")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showMore) {
+                            Icons.Default.KeyboardArrowUp
+                        } else {
+                            Icons.Default.KeyboardArrowDown
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = { showMore = !showMore },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (showMore) "Show Less" else "Show More",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
 
             var isSaving by remember { mutableStateOf(false) }
+            val spotActionMinHeight = if (com.example.ui.components.liquid.LocalLiquidGlassEnabled.current) 48.dp else 40.dp
 
             Button(
                 onClick = {
@@ -1262,14 +1288,16 @@ fun DxSpotLogPage(
                 enabled = isValid && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = spotActionMinHeight)
             ) {
                 Text("Save QSO")
             }
             OutlinedButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(bottom = 16.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = spotActionMinHeight)
             ) {
                 Text("Cancel")
             }

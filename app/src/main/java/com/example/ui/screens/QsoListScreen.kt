@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.*
@@ -757,26 +758,41 @@ fun QsoListScreen(
                     ) {
                         val railAnimated = settings?.animationsEnabled != false
                         val railItems = listOf(
-                            Pair(Icons.Default.List, "Recent"),
-                            Pair(Icons.Default.Add, "Add"),
+                            Pair(Icons.AutoMirrored.Filled.FormatListBulleted, "Recent"),
+                            Pair(Icons.Default.Add, "Add QSO"),
                             Pair(Icons.Default.Language, "Cluster")
                         )
                         railItems.forEachIndexed { idx, (icon, label) ->
                             val isSelected = pagerState.currentPage == idx
-                            LiquidGlassIconButton(
-                                onClick = {
-                                    scope.launch {
-                                        if (railAnimated) pagerState.animateScrollToPage(idx)
-                                        else pagerState.scrollToPage(idx)
-                                    }
-                                },
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
-                                backdrop = contentBackdrop
+                            val iconTint by if (railAnimated) {
+                                animateColorAsState(
+                                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    label = "railIconTint"
+                                )
+                            } else {
+                                androidx.compose.runtime.rememberUpdatedState(
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        scope.launch {
+                                            if (railAnimated) pagerState.animateScrollToPage(idx)
+                                            else pagerState.scrollToPage(idx)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = iconTint,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -790,7 +806,7 @@ fun QsoListScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 24.dp),
+                        .padding(bottom = if (isLiquidGlass) 16.dp else 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val dockAnimated = settings?.animationsEnabled != false
@@ -805,25 +821,28 @@ fun QsoListScreen(
                             },
                             tabsCount = 3,
                             backdrop = contentBackdrop,
-                            modifier = Modifier.width(216.dp)
+                            modifier = Modifier
+                                .widthIn(min = 256.dp, max = 288.dp)
+                                .fillMaxWidth(0.69f)
                         ) {
-                            DockItem(
+                            LiquidDockTabItem(
                                 selected = pagerState.currentPage == 0,
                                 onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
-                                icon = Icons.Default.List,
+                                icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                                 label = "Recent",
                                 modifier = Modifier.weight(1f),
                                 isAnimated = dockAnimated
                             )
-                            DockItem(
+                            LiquidDockTabItem(
                                 selected = pagerState.currentPage == 1,
                                 onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1) } },
                                 icon = Icons.Default.Add,
-                                label = "Add",
+                                label = "Add QSO",
+                                iconSize = 24.dp,
                                 modifier = Modifier.weight(1f),
                                 isAnimated = dockAnimated
                             )
-                            DockItem(
+                            LiquidDockTabItem(
                                 selected = pagerState.currentPage == 2,
                                 onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(2) else pagerState.scrollToPage(2) } },
                                 icon = Icons.Default.Language,
@@ -1157,6 +1176,61 @@ fun getFlagEmojiForCountry(countryName: String): String {
         return String(Character.toChars(firstChar)) + String(Character.toChars(secondChar))
     }
     return ""
+}
+
+@Composable
+fun LiquidDockTabItem(
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    isAnimated: Boolean = true
+) {
+    val targetContentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val contentColor by if (isAnimated) {
+        androidx.compose.animation.animateColorAsState(
+            targetValue = targetContentColor,
+            label = "liquidDockContentColor"
+        )
+    } else {
+        androidx.compose.runtime.rememberUpdatedState(targetContentColor)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(27.dp))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+    ) {
+        Box(
+            modifier = Modifier.height(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+            lineHeight = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }
 
 @Composable

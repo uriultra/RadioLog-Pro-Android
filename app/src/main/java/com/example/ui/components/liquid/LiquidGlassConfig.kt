@@ -57,24 +57,16 @@ fun rememberAmbientGlassBackdrop(): Backdrop {
     val isDark = colorScheme.background.luminance() < 0.5f
     val bg = colorScheme.background
     val surface = colorScheme.surface
-    val primary = colorScheme.primary
-    val topLight = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.95f)
-    val bottomTint = if (isDark) primary.copy(alpha = 0.22f) else primary.copy(alpha = 0.12f)
-    val midSurface = if (isDark) surface else Color(0xFFF2F5FA)
+    val topLight = if (isDark) Color(0xFF282B33) else Color.White
+    val midSurface = if (isDark) surface else Color(0xFFFAFBFD)
+    val bottomLight = if (isDark) bg else Color(0xFFF3F5F8)
 
     return rememberCanvasBackdrop {
         drawRect(
             brush = Brush.linearGradient(
-                colors = listOf(topLight, midSurface, bg),
+                colors = listOf(topLight, midSurface, bottomLight),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
-            )
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(bottomTint, Color.Transparent),
-                center = Offset(size.width * 0.8f, size.height * 0.85f),
-                radius = size.maxDimension.coerceAtLeast(1f) * 0.9f
             )
         )
     }
