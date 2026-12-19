@@ -326,8 +326,7 @@ fun EmbeddedDxClusterScreen(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     }
                     item {
-                        val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-                        Spacer(modifier = Modifier.height(if (!isTablet) 140.dp else 16.dp))
+                        Spacer(modifier = Modifier.height(32.dp))
                     }
                 }
             }
@@ -408,9 +407,13 @@ fun FilterDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text("Filter DX Cluster") }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 item { DropdownSelector("Country", country, countryOptions) { country = it } }
                 item { DropdownSelector("ITU Zone", itu, ituOptions) { itu = it } }
                 item { DropdownSelector("CQ Zone", cq, cqOptions) { cq = it } }
@@ -580,9 +583,13 @@ fun AddSpotDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text("Report DX Spot") }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = deCall,
                     onValueChange = { deCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
@@ -646,11 +653,12 @@ fun AddSpotDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DxSpotLogPage(
     spot: DxSpot,
     viewModel: QsoViewModel,
+    isEmbeddedInSplitPane: Boolean = false,
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
@@ -782,8 +790,10 @@ fun DxSpotLogPage(
     }
 
     Scaffold(
+        contentWindowInsets = if (isEmbeddedInSplitPane) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
+                windowInsets = if (isEmbeddedInSplitPane) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
                 title = { Text("Log DX Spot", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
@@ -797,6 +807,7 @@ fun DxSpotLogPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -857,9 +868,9 @@ fun DxSpotLogPage(
             val showQrz = isOnline && isValidCallsign(qso.callsign)
             val showPrev = matchingPreviousQsos.isNotEmpty()
             if (showQrz || showPrev) {
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                 ) {
                     if (showQrz) {
