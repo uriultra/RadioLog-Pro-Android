@@ -6,7 +6,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Slider
+import com.example.ui.components.liquid.LiquidGlassAssistChip as AssistChip
+import com.example.ui.components.liquid.LiquidGlassButton as Button
+import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
+import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
+import com.example.ui.components.liquid.LiquidGlassSlider as Slider
+import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 
@@ -40,7 +45,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import java.util.Calendar
 import androidx.compose.runtime.*
@@ -414,7 +418,7 @@ fun QsoEditForm(
                     expanded = modeDropdownExpanded,
                     onDismissRequest = { modeDropdownExpanded = false },
                     modifier = Modifier
-                        .exposedDropdownSize(matchTextFieldWidth = true)
+                        .exposedDropdownSize(matchAnchorWidth = true)
                         .heightIn(max = (48 * 6).dp)
                 ) {
                     com.example.util.ModeUtils.SUPPORTED_MODES.forEach { modeOption ->

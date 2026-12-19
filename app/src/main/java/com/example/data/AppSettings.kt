@@ -17,8 +17,19 @@ data class AppSettings(
     val animationsEnabled: Boolean = true,
     val saveCurrentSession: Boolean = true,
     val isPremium: Boolean = false,
-    val hasAcceptedPrivacyPolicy: Boolean = false
+    val hasAcceptedPrivacyPolicy: Boolean = false,
+    val liquidGlassEnabled: Boolean = true
 )
+
+/**
+ * Temporary testing override: keeps Liquid Glass active even when the user does not have
+ * an active Premium subscription (Display & Style remains locked behind Premium).
+ * Set to false to permanently restrict Liquid Glass to Premium users only.
+ */
+const val LIQUID_GLASS_TESTING_OVERRIDE: Boolean = true
 
 val AppSettings?.effectiveAnimationsEnabled: Boolean
     get() = if (this?.isPremium == true) animationsEnabled else true
+
+val AppSettings?.effectiveLiquidGlassEnabled: Boolean
+    get() = if (this?.isPremium == true) liquidGlassEnabled else LIQUID_GLASS_TESTING_OVERRIDE

@@ -25,7 +25,7 @@ android {
     minSdk = 24
     //noinspection OldTargetApi
     targetSdk = 36
-    versionCode = 321
+    versionCode = 322
     versionName = "1.0.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -132,6 +132,8 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.revenuecat.purchases)
   implementation(libs.play.app.update)
+  implementation(libs.kyant.backdrop)
+  implementation(libs.kyant.shapes)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

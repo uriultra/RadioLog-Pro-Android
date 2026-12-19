@@ -36,6 +36,8 @@ import com.example.ui.QsoViewModel
 import com.example.ui.QsoViewModelFactory
 import com.example.ui.screens.QsoEditScreen
 import com.example.ui.screens.QsoListScreen
+import com.example.data.effectiveLiquidGlassEnabled
+import com.example.ui.components.liquid.LiquidGlassTextButton
 import com.example.ui.theme.MyApplicationTheme
 
 import androidx.compose.material.icons.Icons
@@ -231,6 +233,7 @@ class MainActivity : ComponentActivity() {
             }
             val primaryColor = if (isPremiumActive) (settings?.primaryColor ?: 0xFF0050D1L) else 0xFF0050D1L
             val effectiveAnimationsEnabled = if (isPremiumActive) (settings?.animationsEnabled != false) else true
+            val effectiveLiquidGlassEnabled = settings.effectiveLiquidGlassEnabled
             val actualPrimaryColor = if (primaryColor == 0xFF0050D1L && isDarkTheme) {
                 0xFF3584E4L
             } else {
@@ -238,7 +241,9 @@ class MainActivity : ComponentActivity() {
             }
             MyApplicationTheme(
                 darkTheme = isDarkTheme,
-                primaryColorOverride = actualPrimaryColor
+                primaryColorOverride = actualPrimaryColor,
+                liquidGlassEnabled = effectiveLiquidGlassEnabled,
+                animationsEnabled = effectiveAnimationsEnabled
             ) {
                 val localFocusManager = LocalFocusManager.current
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -518,7 +523,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             confirmButton = {
-                                androidx.compose.material3.TextButton(
+                                LiquidGlassTextButton(
                                     onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) }
                                 ) {
                                     androidx.compose.material3.Text(
@@ -559,7 +564,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             confirmButton = {
-                                androidx.compose.material3.TextButton(
+                                LiquidGlassTextButton(
                                     onClick = { showNoInternetDialog = false }
                                 ) {
                                     androidx.compose.material3.Text(
@@ -613,7 +618,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             confirmButton = {
-                                androidx.compose.material3.TextButton(
+                                LiquidGlassTextButton(
                                     onClick = {
                                         com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
                                         showPolicyUpdate = false

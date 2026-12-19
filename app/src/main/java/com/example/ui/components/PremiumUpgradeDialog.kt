@@ -15,6 +15,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
+import com.example.ui.components.liquid.LiquidGlassButton as Button
+import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
+import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
+import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -247,7 +251,7 @@ fun PremiumUpgradeContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 CompactFeatureItem("Built-In DX Cluster with real-time spots")
-                CompactFeatureItem("Display & style customization (themes, colors)")
+                CompactFeatureItem("Display & style customization (themes, colors, Liquid Glass)")
                 CompactFeatureItem("QRZ.com integration & log synchronization")
                 CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
                 CompactFeatureItem("Export & import ADIF / CSV log files")
@@ -263,7 +267,7 @@ fun PremiumUpgradeContent(
                 )
                 PremiumFeatureItem(
                     title = "Display and Style Settings",
-                    description = "App themes, primary colors & animation toggles"
+                    description = "App themes, primary colors, Liquid Glass & animations"
                 )
                 PremiumFeatureItem(
                     title = "QRZ.com integration:",

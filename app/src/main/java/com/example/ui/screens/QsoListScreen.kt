@@ -57,6 +57,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.components.PremiumUpgradeDialog
 import com.example.ui.components.PremiumLockedContainer
 import com.example.data.AppSettings
+import com.example.ui.components.liquid.LiquidGlassBottomDock
+import com.example.ui.components.liquid.LiquidGlassButton
+import com.example.ui.components.liquid.LiquidGlassChip
+import com.example.ui.components.liquid.LiquidGlassFab
+import com.example.ui.components.liquid.LiquidGlassIconButton
+import com.example.ui.components.liquid.LiquidGlassNavigationRail
+import com.example.ui.components.liquid.LiquidGlassOutlinedButton
+import com.example.ui.components.liquid.LiquidGlassSegmentedControl
+import com.example.ui.components.liquid.LiquidGlassTextButton
+import com.example.ui.components.liquid.LocalLiquidBackdrop
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
+import com.example.ui.components.liquid.canUseHardwareBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.activity.compose.BackHandler
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,32 +220,58 @@ fun QsoListScreen(
         val isTablet = isSplitScreen || useNavigationRail
         val isCompactTopBar = windowWidth < 360.dp
         val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        val isLiquidGlass = LocalLiquidGlassEnabled.current
+        val contentBackdrop = rememberLayerBackdrop()
         
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         Box {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = allProfiles.isNotEmpty()) { showLogSwitcherMenu = true }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = currentProfile?.logName?.takeIf { it.isNotBlank() } ?: "RadioLog Pro",
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (allProfiles.isNotEmpty()) {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = "Switch log profile",
-                                        modifier = Modifier.size(22.dp)
+                            if (isLiquidGlass) {
+                                LiquidGlassChip(
+                                    onClick = if (allProfiles.isNotEmpty()) { { showLogSwitcherMenu = true } } else null,
+                                    contentColor = MaterialTheme.colorScheme.onBackground,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = currentProfile?.logName?.takeIf { it.isNotBlank() } ?: "RadioLog Pro",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (allProfiles.isNotEmpty()) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = "Switch log profile",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = allProfiles.isNotEmpty()) { showLogSwitcherMenu = true }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = currentProfile?.logName?.takeIf { it.isNotBlank() } ?: "RadioLog Pro",
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (allProfiles.isNotEmpty()) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = "Switch log profile",
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                             DropdownMenu(
@@ -292,7 +332,10 @@ fun QsoListScreen(
                     },
                     actions = {
                         UtcClockChip(compact = isCompactTopBar)
-                        IconButton(onClick = onSettingsClick) {
+                        LiquidGlassIconButton(
+                            onClick = onSettingsClick,
+                            modifier = Modifier.padding(end = if (isLiquidGlass) 6.dp else 0.dp)
+                        ) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")
                         }
                     },
@@ -307,9 +350,24 @@ fun QsoListScreen(
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 Row(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isLiquidGlass && canUseHardwareBackdrop) {
+                                Modifier.layerBackdrop(contentBackdrop)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .then(
+                            if (useNavigationRail && isLiquidGlass) {
+                                Modifier.padding(start = 76.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
-                    if (useNavigationRail) {
+                    if (useNavigationRail && !isLiquidGlass) {
                     NavigationRail(
                         modifier = Modifier.padding(top = 8.dp),
                         containerColor = MaterialTheme.colorScheme.background
@@ -383,31 +441,56 @@ fun QsoListScreen(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Column(modifier = Modifier.fillMaxSize()) {
                             val rightPagerState = rememberPagerState(pageCount = { 2 })
-                            TabRow(selectedTabIndex = rightPagerState.currentPage) {
-                                Tab(
-                                    selected = rightPagerState.currentPage == 0,
-                                    onClick = { scope.launch { rightPagerState.animateScrollToPage(0) } },
-                                    text = { Text("Recent") }
-                                )
-                                Tab(
-                                    selected = rightPagerState.currentPage == 1,
-                                    onClick = {
-                                        scope.launch { rightPagerState.animateScrollToPage(1) }
+                            if (isLiquidGlass) {
+                                LiquidGlassSegmentedControl(
+                                    options = listOf("Recent", "Cluster"),
+                                    selectedIndex = rightPagerState.currentPage,
+                                    onSelected = { idx ->
+                                        scope.launch {
+                                            if (isAnimated) rightPagerState.animateScrollToPage(idx)
+                                            else rightPagerState.scrollToPage(idx)
+                                        }
                                     },
-                                    text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("Cluster")
-                                            if (!isPremium) {
-                                                Icon(
-                                                    Icons.Default.Lock,
-                                                    contentDescription = "Locked",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
+                                    animationsEnabled = isAnimated,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    itemTrailing = { idx ->
+                                        if (idx == 1 && !isPremium) {
+                                            Icon(
+                                                Icons.Default.Lock,
+                                                contentDescription = "Locked",
+                                                tint = if (rightPagerState.currentPage == 1) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(13.dp)
+                                            )
                                         }
                                     }
                                 )
+                            } else {
+                                TabRow(selectedTabIndex = rightPagerState.currentPage) {
+                                    Tab(
+                                        selected = rightPagerState.currentPage == 0,
+                                        onClick = { scope.launch { rightPagerState.animateScrollToPage(0) } },
+                                        text = { Text("Recent") }
+                                    )
+                                    Tab(
+                                        selected = rightPagerState.currentPage == 1,
+                                        onClick = {
+                                            scope.launch { rightPagerState.animateScrollToPage(1) }
+                                        },
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("Cluster")
+                                                if (!isPremium) {
+                                                    Icon(
+                                                        Icons.Default.Lock,
+                                                        contentDescription = "Locked",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                             }
                             HorizontalPager(state = rightPagerState, modifier = Modifier.fillMaxSize().weight(1f)) { page ->
                                 if (page == 0) {
@@ -523,11 +606,10 @@ fun QsoListScreen(
                                                         .align(Alignment.BottomEnd)
                                                         .padding(end = 16.dp, bottom = 24.dp)
                                                 ) {
-                                                    SmallFloatingActionButton(
+                                                    LiquidGlassFab(
                                                         onClick = { scope.launch { listState.animateScrollToItem(0) } },
                                                         containerColor = MaterialTheme.colorScheme.primary,
-                                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                                        elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp)
+                                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                                     ) {
                                                         Icon(Icons.Default.ArrowUpward, contentDescription = "Scroll to top")
                                                     }
@@ -553,7 +635,7 @@ fun QsoListScreen(
                                                 .padding(24.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Button(
+                                            LiquidGlassButton(
                                                 onClick = { showPremiumDialogForFeature = "DX Cluster" },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -708,11 +790,10 @@ fun QsoListScreen(
                                                         .align(Alignment.BottomEnd)
                                                         .padding(end = 16.dp, bottom = 88.dp)
                                                 ) {
-                                                    SmallFloatingActionButton(
+                                                    LiquidGlassFab(
                                                         onClick = { scope.launch { listState.animateScrollToItem(0) } },
                                                         containerColor = MaterialTheme.colorScheme.primary,
-                                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                                        elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp)
+                                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                                     ) {
                                                         Icon(Icons.Default.ArrowUpward, contentDescription = "Scroll to top")
                                                     }
@@ -737,7 +818,7 @@ fun QsoListScreen(
                                                 .padding(24.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Button(
+                                            LiquidGlassButton(
                                                 onClick = { showPremiumDialogForFeature = "DX Cluster" },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -770,6 +851,55 @@ fun QsoListScreen(
                 }
             } // Row end
             
+            if (useNavigationRail && isLiquidGlass) {
+                Box(
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    LiquidGlassNavigationRail(
+                        selectedIndex = pagerState.currentPage,
+                        itemsCount = 3,
+                        backdrop = contentBackdrop
+                    ) {
+                        val railAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
+                        val railItems = listOf(
+                            Triple(Icons.Default.List, "Recent", false),
+                            Triple(Icons.Default.Add, "Add", false),
+                            Triple(Icons.Default.Language, "Cluster", !isPremium)
+                        )
+                        railItems.forEachIndexed { idx, (icon, label, locked) ->
+                            val isSelected = pagerState.currentPage == idx
+                            LiquidGlassIconButton(
+                                onClick = {
+                                    scope.launch {
+                                        if (railAnimated) pagerState.animateScrollToPage(idx)
+                                        else pagerState.scrollToPage(idx)
+                                    }
+                                },
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+                                backdrop = contentBackdrop
+                            ) {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (locked) {
+                                        Icon(
+                                            Icons.Default.Lock,
+                                            contentDescription = "Locked",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(11.dp).offset(x = 5.dp, y = (-2).dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!isSplitScreen && !useNavigationRail && !isImeVisible) {
                 Box(
                     modifier = Modifier
@@ -778,64 +908,105 @@ fun QsoListScreen(
                         .padding(bottom = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 8.dp
-                    ) {
-                        Box(modifier = Modifier.padding(8.dp)) {
-                            val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
-                            val indicatorOffset by if (isAnimated) {
-                                androidx.compose.animation.core.animateDpAsState(
-                                    targetValue = (pagerState.currentPage * 52).dp,
-                                    animationSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
-                                    label = "dockIndicatorOffset"
-                                )
-                            } else {
-                                androidx.compose.runtime.rememberUpdatedState((pagerState.currentPage * 52).dp)
-                            }
-                            
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = indicatorOffset)
-                                    .size(48.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
+                    val dockAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
+                    if (isLiquidGlass) {
+                        LiquidGlassBottomDock(
+                            selectedTabIndex = pagerState.currentPage,
+                            onTabSelected = { targetPage ->
+                                scope.launch {
+                                    if (dockAnimated) pagerState.animateScrollToPage(targetPage)
+                                    else pagerState.scrollToPage(targetPage)
+                                }
+                            },
+                            tabsCount = 3,
+                            backdrop = contentBackdrop,
+                            modifier = Modifier.width(216.dp)
+                        ) {
+                            DockItem(
+                                selected = pagerState.currentPage == 0,
+                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
+                                icon = Icons.Default.List,
+                                label = "Recent",
+                                modifier = Modifier.weight(1f),
+                                isAnimated = dockAnimated
                             )
-                            
-                            Row(
-                                modifier = Modifier.height(48.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                DockItem(
-                                    selected = pagerState.currentPage == 0,
-                                    onClick = { scope.launch { if (isAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
-                                    icon = Icons.Default.List,
-                                    label = "Recent",
-                                    modifier = Modifier.width(48.dp),
-                                    isAnimated = isAnimated
+                            DockItem(
+                                selected = pagerState.currentPage == 1,
+                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1) } },
+                                icon = Icons.Default.Add,
+                                label = "Add",
+                                modifier = Modifier.weight(1f),
+                                isAnimated = dockAnimated
+                            )
+                            DockItem(
+                                selected = pagerState.currentPage == 2,
+                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(2) else pagerState.scrollToPage(2) } },
+                                icon = Icons.Default.Language,
+                                label = "Cluster",
+                                modifier = Modifier.weight(1f),
+                                isAnimated = dockAnimated,
+                                isLocked = !isPremium
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 8.dp
+                        ) {
+                            Box(modifier = Modifier.padding(8.dp)) {
+                                val indicatorOffset by if (dockAnimated) {
+                                    androidx.compose.animation.core.animateDpAsState(
+                                        targetValue = (pagerState.currentPage * 52).dp,
+                                        animationSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+                                        label = "dockIndicatorOffset"
+                                    )
+                                } else {
+                                    androidx.compose.runtime.rememberUpdatedState((pagerState.currentPage * 52).dp)
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset)
+                                        .size(48.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
-                                DockItem(
-                                    selected = pagerState.currentPage == 1,
-                                    onClick = { scope.launch { if (isAnimated) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1) } },
-                                    icon = Icons.Default.Add,
-                                    label = "Add",
-                                    modifier = Modifier.width(48.dp),
-                                    isAnimated = isAnimated
-                                )
-                                DockItem(
-                                    selected = pagerState.currentPage == 2,
-                                    onClick = {
-                                        scope.launch { if (isAnimated) pagerState.animateScrollToPage(2) else pagerState.scrollToPage(2) }
-                                    },
-                                    icon = Icons.Default.Language,
-                                    label = "Cluster",
-                                    modifier = Modifier.width(48.dp),
-                                    isAnimated = isAnimated,
-                                    isLocked = !isPremium
-                                )
+
+                                Row(
+                                    modifier = Modifier.height(48.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    DockItem(
+                                        selected = pagerState.currentPage == 0,
+                                        onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
+                                        icon = Icons.Default.List,
+                                        label = "Recent",
+                                        modifier = Modifier.width(48.dp),
+                                        isAnimated = dockAnimated
+                                    )
+                                    DockItem(
+                                        selected = pagerState.currentPage == 1,
+                                        onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1) } },
+                                        icon = Icons.Default.Add,
+                                        label = "Add",
+                                        modifier = Modifier.width(48.dp),
+                                        isAnimated = dockAnimated
+                                    )
+                                    DockItem(
+                                        selected = pagerState.currentPage == 2,
+                                        onClick = {
+                                            scope.launch { if (dockAnimated) pagerState.animateScrollToPage(2) else pagerState.scrollToPage(2) }
+                                        },
+                                        icon = Icons.Default.Language,
+                                        label = "Cluster",
+                                        modifier = Modifier.width(48.dp),
+                                        isAnimated = dockAnimated,
+                                        isLocked = !isPremium
+                                    )
+                                }
                             }
                         }
                     }
@@ -1259,7 +1430,7 @@ fun QsoSearchBar(
                     expanded = criterionExpanded,
                     onDismissRequest = { criterionExpanded = false },
                     modifier = Modifier
-                        .exposedDropdownSize(matchTextFieldWidth = false)
+                        .exposedDropdownSize(matchAnchorWidth = false)
                         .widthIn(min = 200.dp)
                         .heightIn(max = (48 * 6).dp)
                 ) {
@@ -1304,7 +1475,7 @@ fun QsoSearchBar(
                             expanded = dxccExpanded,
                             onDismissRequest = { dxccExpanded = false },
                             modifier = Modifier
-                                .exposedDropdownSize(matchTextFieldWidth = false)
+                                .exposedDropdownSize(matchAnchorWidth = false)
                                 .widthIn(min = 220.dp)
                                 .heightIn(max = (48 * 6).dp)
                         ) {
@@ -1346,7 +1517,7 @@ fun QsoSearchBar(
                             expanded = cqExpanded,
                             onDismissRequest = { cqExpanded = false },
                             modifier = Modifier
-                                .exposedDropdownSize(matchTextFieldWidth = true)
+                                .exposedDropdownSize(matchAnchorWidth = true)
                                 .heightIn(max = (48 * 6).dp)
                         ) {
                             zones.forEach { zone ->
@@ -1387,7 +1558,7 @@ fun QsoSearchBar(
                             expanded = ituExpanded,
                             onDismissRequest = { ituExpanded = false },
                             modifier = Modifier
-                                .exposedDropdownSize(matchTextFieldWidth = true)
+                                .exposedDropdownSize(matchAnchorWidth = true)
                                 .heightIn(max = (48 * 6).dp)
                         ) {
                             zones.forEach { zone ->
@@ -1430,7 +1601,7 @@ fun QsoSearchBar(
                             expanded = bandExpanded,
                             onDismissRequest = { bandExpanded = false },
                             modifier = Modifier
-                                .exposedDropdownSize(matchTextFieldWidth = false)
+                                .exposedDropdownSize(matchAnchorWidth = false)
                                 .widthIn(min = 200.dp)
                                 .heightIn(max = (48 * 6).dp)
                         ) {
@@ -1472,7 +1643,7 @@ fun QsoSearchBar(
                             expanded = modeExpanded,
                             onDismissRequest = { modeExpanded = false },
                             modifier = Modifier
-                                .exposedDropdownSize(matchTextFieldWidth = false)
+                                .exposedDropdownSize(matchAnchorWidth = false)
                                 .widthIn(min = 200.dp)
                                 .heightIn(max = (48 * 6).dp)
                         ) {
@@ -1545,7 +1716,7 @@ fun QsoSearchBar(
             }
 
             if (isSearchUsed) {
-                OutlinedButton(
+                LiquidGlassOutlinedButton(
                     onClick = onClearSearch,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1577,20 +1748,36 @@ private fun UtcClockChip(compact: Boolean = false) {
         }
     }
     if (utcTime.isNotEmpty()) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
-        ) {
-            Text(
-                text = utcTime,
-                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 4.dp)
-            )
+        if (LocalLiquidGlassEnabled.current) {
+            LiquidGlassChip(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentPadding = PaddingValues(horizontal = if (compact) 8.dp else 11.dp, vertical = 5.dp),
+                modifier = Modifier.padding(end = if (compact) 4.dp else 6.dp)
+            ) {
+                Text(
+                    text = utcTime,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
+            ) {
+                Text(
+                    text = utcTime,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -1638,10 +1825,10 @@ private fun PendingQrzSyncBanner(
                 )
             }
             if (isOnline) {
-                TextButton(
+                LiquidGlassTextButton(
                     onClick = onSyncNow,
                     enabled = !isSyncing,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                 ) {
                     if (isSyncing) {
                         CircularProgressIndicator(
