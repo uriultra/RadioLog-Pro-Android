@@ -232,7 +232,7 @@ fun QsoListScreen(
                                 expanded = showLogSwitcherMenu,
                                 onDismissRequest = { showLogSwitcherMenu = false },
                                 containerColor = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.heightIn(max = 296.dp)
+                                modifier = Modifier.heightIn(max = 256.dp)
                             ) {
                                 allProfiles.forEach { profile ->
                                     val isSelected = profile.id == currentProfile?.id
