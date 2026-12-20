@@ -2,6 +2,7 @@ package com.example.ui.components.liquid
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.VisibilityThreshold
@@ -24,19 +25,23 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastCoerceIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Non-consuming gesture observer used by [LiquidInteractiveHighlight] so press/drag
- * specular glows never interfere with clickables or parent vertical scroll containers.
+ * Non-consuming gesture observer used by [LiquidInteractiveHighlight] so even feather-light,
+ * single-frame taps trigger an immediate press pulse without interfering with [clickable]
+ * or parent scroll containers.
  */
 internal suspend fun PointerInputScope.observePressAndDragGestures(
     onPressStart: (down: PointerInputChange) -> Unit = {},
@@ -44,25 +49,38 @@ internal suspend fun PointerInputScope.observePressAndDragGestures(
     onPressCancel: () -> Unit = {},
     onMove: (change: PointerInputChange, dragAmount: Offset) -> Unit = { _, _ -> }
 ) {
+    val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         onPressStart(down)
         val pointerId = down.id
+        var totalMove = Offset.Zero
         var cancelled = false
         try {
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                if (change.changedToUpIgnoreConsumed()) {
-                    break
-                }
-                if (change.isConsumed) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == pointerId }
+                if (change == null) {
                     cancelled = true
                     break
                 }
-                val delta = change.positionChange()
-                if (delta != Offset.Zero) {
-                    onMove(change, delta)
+                if (change.changedToUpIgnoreConsumed()) {
+                    break
+                }
+                val rawDelta = change.positionChangeIgnoreConsumed()
+                totalMove += rawDelta
+                // Only cancel if a parent scroll container consumed movement beyond touch slop
+                // or the finger slid outside the control bounds.
+                val outOfBounds = change.position.x < -slop ||
+                    change.position.y < -slop ||
+                    change.position.x > size.width + slop ||
+                    change.position.y > size.height + slop
+                if (outOfBounds || (change.isConsumed && totalMove.getDistance() > slop)) {
+                    cancelled = true
+                    break
+                }
+                if (rawDelta != Offset.Zero) {
+                    onMove(change, rawDelta)
                 }
             }
         } finally {
@@ -115,14 +133,19 @@ class LiquidInteractiveHighlight(
     val animationsEnabled: Boolean = true,
     val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset }
 ) {
-    private val pressProgressAnimationSpec = spring(0.5f, 300f, 0.001f)
-    private val positionAnimationSpec = spring(0.5f, 300f, Offset.VisibilityThreshold)
+    private val pressInAnimationSpec = spring(0.76f, 2200f, 0.001f)
+    private val pressOutAnimationSpec = spring(0.70f, 480f, 0.001f)
+    private val positionAnimationSpec = spring(0.7f, 600f, Offset.VisibilityThreshold)
 
     private val pressProgressAnimation = Animatable(0f, 0.001f)
     private val positionAnimation =
         Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
 
     private var startPosition = Offset.Zero
+    private var pressDownUptimeMs = 0L
+    private var activePressJob: Job? = null
+    private var isCurrentlyDown = false
+
     val pressProgress: Float get() = pressProgressAnimation.value
     val offset: Offset get() = positionAnimation.value - startPosition
 
@@ -138,7 +161,7 @@ uniform float2 position;
 
 half4 main(float2 coord) {
     float dist = distance(coord, position);
-    float intensity = smoothstep(radius, radius * 0.5, dist);
+    float intensity = smoothstep(radius, radius * 0.35, dist);
     return color * intensity;
 }"""
                 )
@@ -154,14 +177,14 @@ half4 main(float2 coord) {
         if (progress > 0f && size.width > 0f && size.height > 0f) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
                 drawRect(
-                    Color.White.copy(alpha = 0.08f * progress),
+                    Color.White.copy(alpha = 0.04f * progress),
                     blendMode = BlendMode.Plus
                 )
                 shader.apply {
                     val pos = position(size, positionAnimation.value)
                     setFloatUniform("size", size.width, size.height)
-                    setColorUniform("color", Color.White.copy(alpha = 0.16f * progress).toArgb())
-                    setFloatUniform("radius", (size.minDimension * 1.5f).coerceAtLeast(1f))
+                    setColorUniform("color", Color.White.copy(alpha = 0.12f * progress).toArgb())
+                    setFloatUniform("radius", (size.minDimension * 1.6f).coerceAtLeast(1f))
                     setFloatUniform(
                         "position",
                         pos.x.fastCoerceIn(0f, size.width),
@@ -174,7 +197,7 @@ half4 main(float2 coord) {
                 )
             } else {
                 drawRect(
-                    Color.White.copy(alpha = 0.20f * progress),
+                    Color.White.copy(alpha = 0.22f * progress),
                     blendMode = BlendMode.Plus
                 )
             }
@@ -185,35 +208,70 @@ half4 main(float2 coord) {
     val gestureModifier: Modifier = Modifier.pointerInput(animationScope, animationsEnabled) {
         observePressAndDragGestures(
             onPressStart = { down ->
+                isCurrentlyDown = true
+                activePressJob?.cancel()
+                pressDownUptimeMs = SystemClock.uptimeMillis()
                 startPosition = down.position
-                animationScope.launch {
-                    if (animationsEnabled) {
-                        launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-                    } else {
-                        launch { pressProgressAnimation.snapTo(1f) }
-                    }
+                activePressJob = animationScope.launch {
                     launch { positionAnimation.snapTo(startPosition) }
+                    if (animationsEnabled) {
+                        // Immediate first-frame response even on feather-light single-frame taps,
+                        // followed by a snappy spring to full Liquid Glass peak.
+                        if (pressProgressAnimation.value < 0.35f) {
+                            pressProgressAnimation.snapTo(0.35f)
+                        }
+                        pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
+                    } else {
+                        pressProgressAnimation.snapTo(1f)
+                    }
                 }
             },
             onPressEnd = {
-                animationScope.launch {
+                isCurrentlyDown = false
+                val downTime = pressDownUptimeMs
+                val minPulseMs = 135L
+                activePressJob?.cancel()
+                activePressJob = animationScope.launch {
                     if (animationsEnabled) {
-                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-                        launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+                        // Guarantee that even a 10-45ms light tap completes full Liquid Glass
+                        // press peak before smoothly springing back.
+                        if (pressProgressAnimation.value < 0.96f) {
+                            if (pressProgressAnimation.value < 0.35f) {
+                                pressProgressAnimation.snapTo(0.35f)
+                            }
+                            pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
+                        }
+                        val remainingMs = minPulseMs - (SystemClock.uptimeMillis() - downTime)
+                        if (remainingMs > 0L) {
+                            delay(remainingMs)
+                        }
+                        if (!isCurrentlyDown) {
+                            launch { pressProgressAnimation.animateTo(0f, pressOutAnimationSpec) }
+                            launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+                        }
                     } else {
-                        launch { pressProgressAnimation.snapTo(0f) }
-                        launch { positionAnimation.snapTo(startPosition) }
+                        val elapsedMs = (SystemClock.uptimeMillis() - downTime).coerceAtLeast(0L)
+                        pressProgressAnimation.snapTo(1f)
+                        if (elapsedMs < 85L) {
+                            delay(85L - elapsedMs)
+                        }
+                        if (!isCurrentlyDown) {
+                            pressProgressAnimation.snapTo(0f)
+                            positionAnimation.snapTo(startPosition)
+                        }
                     }
                 }
             },
             onPressCancel = {
-                animationScope.launch {
+                isCurrentlyDown = false
+                activePressJob?.cancel()
+                activePressJob = animationScope.launch {
                     if (animationsEnabled) {
-                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+                        launch { pressProgressAnimation.animateTo(0f, pressOutAnimationSpec) }
                         launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
                     } else {
-                        launch { pressProgressAnimation.snapTo(0f) }
-                        launch { positionAnimation.snapTo(startPosition) }
+                        pressProgressAnimation.snapTo(0f)
+                        positionAnimation.snapTo(startPosition)
                     }
                 }
             },

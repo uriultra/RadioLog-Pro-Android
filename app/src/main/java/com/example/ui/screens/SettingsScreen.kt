@@ -74,6 +74,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -2777,9 +2778,13 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
         return
     }
     var containerWidth by remember { mutableStateOf(0) }
-    
-    val targetOffset = with(LocalDensity.current) { if (containerWidth == 0) 0.dp else (containerWidth / 3 * selectedMode).toDp() }
-    val indicatorOffset by if (animationsEnabled) {
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val currentOnModeSelected by rememberUpdatedState(onModeSelected)
+    val density = LocalDensity.current
+
+    val activeFraction = dragFraction ?: selectedMode.coerceIn(0, 2).toFloat()
+    val targetOffset = with(density) { if (containerWidth == 0) 0.dp else ((containerWidth / 3f) * activeFraction).toDp() }
+    val indicatorOffset by if (animationsEnabled && dragFraction == null) {
         animateDpAsState(
             targetValue = targetOffset,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -2795,12 +2800,38 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
             .height(48.dp)
             .background(if (selectedMode == 1) Color.LightGray else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
             .onSizeChanged { containerWidth = it.width }
+            .pointerInput(containerWidth) {
+                if (containerWidth <= 0) return@pointerInput
+                val segW = (containerWidth / 3f).coerceAtLeast(1f)
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        dragFraction = ((startOffset.x / segW) - 0.5f).coerceIn(0f, 2f)
+                    },
+                    onDragEnd = {
+                        val finalIdx = kotlin.math.round(dragFraction ?: selectedMode.toFloat()).toInt().coerceIn(0, 2)
+                        dragFraction = null
+                        currentOnModeSelected(finalIdx)
+                    },
+                    onDragCancel = {
+                        dragFraction = null
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = ((dragFraction ?: selectedMode.toFloat()) + dragAmount / segW).coerceIn(0f, 2f)
+                        dragFraction = next
+                        val liveIdx = kotlin.math.round(next).toInt().coerceIn(0, 2)
+                        if (liveIdx != selectedMode) {
+                            currentOnModeSelected(liveIdx)
+                        }
+                    }
+                )
+            }
     ) {
         if (containerWidth > 0) {
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
-                    .width(with(LocalDensity.current) { (containerWidth / 3).toDp() })
+                    .width(with(density) { (containerWidth / 3).toDp() })
                     .fillMaxHeight()
                     .padding(4.dp)
                     .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
@@ -2811,6 +2842,7 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val visualIdx = kotlin.math.round(activeFraction).toInt().coerceIn(0, 2)
             modes.forEachIndexed { index, title ->
                 Box(
                     modifier = Modifier
@@ -2819,12 +2851,12 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { onModeSelected(index) },
+                        ) { currentOnModeSelected(index) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = title,
-                        color = if (selectedMode == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (visualIdx == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
                     )
