@@ -1,9 +1,15 @@
 package com.example.ui.components
 
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -36,9 +43,12 @@ import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.ui.platform.LocalContext
 import com.example.billing.BillingManager
+import com.example.network.PolicyUpdateChecker
 import com.example.ui.components.ios.IosCloseButton
 import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.liquid.LocalLiquidGlassAnimations
 import com.example.ui.components.liquid.LocalLiquidGlassEnabled
+import com.example.util.ExternalBrowserHelper
 
 @Composable
 fun PremiumUpgradeDialog(
@@ -81,31 +91,72 @@ fun PremiumUpgradeDialog(
         }
     }
 
+    val animationsEnabled = LocalLiquidGlassAnimations.current
+    val appearProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    val animateOutAndPerform: (() -> Unit) -> Unit = { action ->
+        if (!animationsEnabled) {
+            action()
+        } else if (!isDismissing) {
+            isDismissing = true
+            coroutineScope.launch {
+                appearProgress.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                action()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            appearProgress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f))
+        } else {
+            appearProgress.snapTo(1f)
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { animateOutAndPerform(onDismissRequest) },
         properties = DialogProperties(
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f * appearProgress.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { animateOutAndPerform(onDismissRequest) }
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             val screenHeight = maxHeight
-            val isCompact = screenHeight < 760.dp
-
+            val isCompact = screenHeight < 780.dp
             val isIosDesign = LocalLiquidGlassEnabled.current
+
             Surface(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
-                    .heightIn(max = maxHeight),
-                shape = RoundedCornerShape(if (isIosDesign) 28.dp else 24.dp),
+                    .heightIn(max = maxHeight)
+                    .graphicsLayer {
+                        val p = appearProgress.value
+                        val s = 0.86f + 0.14f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = p.coerceIn(0f, 1f)
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {},
+                shape = RoundedCornerShape(24.dp),
                 color = if (isIosDesign) IosTokens.listRowBackground else MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
-                shadowElevation = if (isIosDesign) 14.dp else 8.dp,
+                shadowElevation = 16.dp,
                 border = if (isIosDesign) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
@@ -115,8 +166,8 @@ fun PremiumUpgradeDialog(
                 ) {
                     PremiumUpgradeContent(
                         featureTitle = featureTitle,
-                        onDismissRequest = onDismissRequest,
-                        onUpgradeSuccess = onUpgradeSuccess,
+                        onDismissRequest = { animateOutAndPerform(onDismissRequest) },
+                        onUpgradeSuccess = { animateOutAndPerform(onUpgradeSuccess) },
                         billingManager = billingManager,
                         showDismissButtons = true,
                         isCompact = isCompact
@@ -144,17 +195,25 @@ fun PremiumUpgradeContent(
     val yearlyPrice by billingManager.yearlyPrice.collectAsState()
     val hasFreeTrial by billingManager.hasFreeTrial.collectAsState()
     val freeTrialDays by billingManager.freeTrialDays.collectAsState()
+    val animationsEnabled = LocalLiquidGlassAnimations.current
+    val effectiveTrialDays = freeTrialDays.coerceAtLeast(1)
+    val badgeLabel = when {
+        !hasFreeTrial -> "PREMIUM"
+        effectiveTrialDays == 7 -> "1-WEEK FREE TRIAL"
+        else -> "$effectiveTrialDays-DAY FREE TRIAL"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
                 horizontal = if (showDismissButtons) 18.dp else 0.dp,
-                vertical = if (showDismissButtons) (if (isCompact) 10.dp else 14.dp) else 0.dp
+                vertical = if (showDismissButtons) (if (isCompact) 12.dp else 18.dp) else 0.dp
             ),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
     ) {
-        // Top close button row / Badge row
+        // Top badge & close button row matching PremiumUpgradeView.swift
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (showDismissButtons && onDismissRequest != null) Arrangement.SpaceBetween else Arrangement.Start,
@@ -165,7 +224,7 @@ fun PremiumUpgradeContent(
                 shape = CircleShape
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 3.dp else 5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 4.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -173,11 +232,11 @@ fun PremiumUpgradeContent(
                         Icons.Default.Star,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
+                        modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
                     )
                     Text(
-                        text = if (hasFreeTrial) "1-WEEK FREE TRIAL" else "PREMIUM",
-                        style = if (isCompact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                        text = badgeLabel,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -190,49 +249,46 @@ fun PremiumUpgradeContent(
                 } else {
                     IconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(if (isCompact) 32.dp else 36.dp)
+                        modifier = Modifier.size(if (isCompact) 34.dp else 38.dp)
                     ) {
                         Icon(
                             Icons.Default.Close,
                             contentDescription = "Close",
-                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                            modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
-
         // Title
         Text(
-            text = if (hasFreeTrial) "Try Premium Free for $freeTrialDays Days" else "Upgrade to Premium",
-            style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            text = if (hasFreeTrial) "Try Premium Free for $effectiveTrialDays Days" else "Upgrade to Premium",
+            fontSize = if (isCompact) 20.sp else 24.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
 
         if (!featureTitle.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
             Surface(
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = if (isCompact) 2.dp else 4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         Icons.Default.Lock,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = "$featureTitle is a Premium feature",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
@@ -240,33 +296,29 @@ fun PremiumUpgradeContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
-
         Text(
-            text = if (hasFreeTrial) "Enjoy full access free for 1 week. Cancel anytime before trial ends without being charged."
-                   else "Unlock full functionality for your amateur radio operations:",
-            style = MaterialTheme.typography.bodySmall,
+            text = "Unlock full functionality for your amateur radio operations:",
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
-
-        // Feature List (concise and dynamically sized)
+        // Feature List matching iOS spacing and typography
         if (isCompact) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 CompactFeatureItem("Built-In DX Cluster with real-time spots")
-                CompactFeatureItem("Display & style customization (themes, colors, iOS design)")
+                CompactFeatureItem("Display & style customization (themes, colors)")
                 CompactFeatureItem("QRZ.com integration & log synchronization")
                 CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
                 CompactFeatureItem("Export & import ADIF / CSV log files")
             }
         } else {
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 PremiumFeatureItem(
@@ -275,7 +327,7 @@ fun PremiumUpgradeContent(
                 )
                 PremiumFeatureItem(
                     title = "Display and Style Settings",
-                    description = "App themes, primary colors, iOS design & animations"
+                    description = "App themes, primary colors & animation toggles"
                 )
                 PremiumFeatureItem(
                     title = "QRZ.com integration:",
@@ -296,57 +348,55 @@ fun PremiumUpgradeContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
-
         Text(
             text = "Choose Your Subscription Plan:",
-            style = if (isCompact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.Start)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp)
         )
 
-        Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
+        // Plan Cards matching iOS height, subtitles, and selection scale
+        val displayMonthly = monthlyPrice.ifBlank { "—" }
+        val displayYearly = yearlyPrice.ifBlank { "—" }
+        val selectedPriceLoaded = if (selectedPlanIsYearly) yearlyPrice.isNotBlank() else monthlyPrice.isNotBlank()
 
-        // Plan Cards
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 96.dp else 106.dp),
+                .height(if (isCompact) 104.dp else 118.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Monthly Card
             PlanCard(
                 title = "Monthly",
-                price = monthlyPrice.ifBlank { "$3.00" },
-                subtitle = "Billed monthly",
+                price = displayMonthly,
+                subtitle = if (hasFreeTrial) "$effectiveTrialDays days free, then billed monthly" else "Billed monthly",
                 badgeText = null,
                 isSelected = !selectedPlanIsYearly,
                 onClick = { selectedPlanIsYearly = false },
-                isCompact = isCompact,
+                animationsEnabled = animationsEnabled,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             )
 
-            // Yearly Card
             PlanCard(
                 title = "Yearly",
-                price = yearlyPrice.ifBlank { "$24.90" },
-                subtitle = "Billed annually",
+                price = displayYearly,
+                subtitle = if (hasFreeTrial) "$effectiveTrialDays days free, then billed annually" else "Billed annually",
                 badgeText = "SAVE ~30%",
                 isSelected = selectedPlanIsYearly,
                 onClick = { selectedPlanIsYearly = true },
-                isCompact = isCompact,
+                animationsEnabled = animationsEnabled,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             )
         }
 
-        Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
-
-        // Subscribe Button
+        // 1. Primary CTA Button
         Button(
             onClick = {
                 val activity = context.getActivity()
@@ -361,83 +411,125 @@ fun PremiumUpgradeContent(
                     ).show()
                 }
             },
+            enabled = selectedPriceLoaded || monthlyPrice.isBlank() && yearlyPrice.isBlank(),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 42.dp else 46.dp),
+                .height(46.dp),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             val targetPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/yr" else "${monthlyPrice.ifBlank { "$3.00" }}/mo"
-            val buttonText = if (hasFreeTrial) {
-                "Start $freeTrialDays-Day Free Trial"
-            } else {
-                "Subscribe for $targetPrice"
+            val buttonText = when {
+                hasFreeTrial -> "Start $effectiveTrialDays-Day Free Trial"
+                !selectedPriceLoaded -> "Loading..."
+                else -> "Subscribe for $targetPrice"
             }
             Text(
                 text = buttonText,
-                style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
         }
 
-        if (hasFreeTrial) {
-            Spacer(modifier = Modifier.height(4.dp))
-            val targetPeriodPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/year" else "${monthlyPrice.ifBlank { "$3.00" }}/month"
-            Text(
-                text = "Then $targetPeriodPrice after $freeTrialDays days. Cancel anytime.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Spacer(modifier = Modifier.height(if (isCompact) 2.dp else 4.dp))
+        // 2. Renewal summary caption matching iOS copy adapted for Google Play
+        val targetPeriodPrice = if (selectedPlanIsYearly) "$displayYearly/year" else "$displayMonthly/month"
         Text(
-            text = if (hasFreeTrial) "No charge today. You can cancel anytime in Google Play at least 24 hours before the trial ends."
-                   else "Cancel anytime in Google Play Store.",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            text = if (hasFreeTrial) {
+                "After $effectiveTrialDays-day free trial, $targetPeriodPrice is charged to your Google Play account. Subscriptions renew automatically unless canceled at least 24 hours before the end of the current period in Google Play Store."
+            } else {
+                "Payment of $targetPeriodPrice is charged to your Google Play account. Subscriptions renew automatically unless canceled at least 24 hours before the end of the current period in Google Play Store."
+            },
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
+        // 3. "Maybe Later" BEFORE "Restore Purchases" matching iOS order
+        if (showDismissButtons && onDismissRequest != null) {
+            OutlinedButton(
+                onClick = onDismissRequest,
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text(
+                    text = "Maybe Later",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // 4. "Restore Purchases" full-width capsule button
         if (showDismissButtons) {
-            TextButton(
+            OutlinedButton(
                 onClick = {
                     billingManager.restorePurchases { hasSub ->
                         if (hasSub) {
                             PremiumToastHelper.showPreviousPurchasesFound(context)
                             onUpgradeSuccess()
                         } else {
-                            android.widget.Toast.makeText(context, "No active subscription found for this Google account", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(
+                                context,
+                                "No active subscription found for this Google account",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 },
-                modifier = Modifier.padding(top = 2.dp)
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
             ) {
                 Text(
                     text = "Restore Purchases",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
 
-        if (showDismissButtons && onDismissRequest != null) {
-            Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
-
-            TextButton(
-                onClick = onDismissRequest,
+        // 5. Legal links row opening external browser
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 2.dp)
+        ) {
+            Text(
+                text = "Privacy Policy",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (isCompact) 32.dp else 36.dp)
-            ) {
-                Text(
-                    text = "Maybe Later",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                    .clip(CircleShape)
+                    .clickable {
+                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+            Text(
+                text = "•",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Terms of Use",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
         }
 
         if (bottomContent != null) {
@@ -457,11 +549,11 @@ fun CompactFeatureItem(text: String) {
             Icons.Default.CheckCircle,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -475,25 +567,25 @@ fun PremiumFeatureItem(
 ) {
     Row(
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Icon(
             Icons.Default.CheckCircle,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp).padding(top = 2.dp)
+            modifier = Modifier.size(16.dp).padding(top = 2.dp)
         )
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -508,23 +600,33 @@ private fun PlanCard(
     badgeText: String?,
     isSelected: Boolean,
     onClick: () -> Unit,
-    isCompact: Boolean = false,
+    animationsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
+    val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
+    val cardScale by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0.97f,
+        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.78f, stiffness = 450f) else tween(0),
+        label = "planCardScale"
+    )
 
     Card(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .border(2.dp, borderColor, RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = if (isCompact) 4.dp else 6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             if (badgeText != null) {
                 Surface(
@@ -536,7 +638,7 @@ private fun PlanCard(
                 ) {
                     Text(
                         text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -548,26 +650,29 @@ private fun PlanCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.Center)
-                    .padding(top = if (badgeText != null) 16.dp else 0.dp),
+                    .padding(top = if (badgeText != null) 20.dp else 4.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
             ) {
                 Text(
                     text = title,
-                    style = if (isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = price,
-                    style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
                 )
             }
         }

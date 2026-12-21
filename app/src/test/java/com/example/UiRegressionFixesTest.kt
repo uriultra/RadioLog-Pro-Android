@@ -25,15 +25,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.ui.DxClusterViewModel
 import com.example.ui.components.CountryPickerDialog
+import com.example.ui.components.ios.IosBackButton
 import com.example.ui.components.ios.IosCardPopupPickerCell
 import com.example.ui.components.ios.IosFormCard
 import com.example.ui.components.ios.IosModalSheet
 import com.example.ui.components.ios.IosOverlayHost
+import com.example.ui.components.ios.IosUtcTimePickerSheet
 import com.example.ui.components.liquid.LiquidGlassSwitch
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.NetworkMonitor
@@ -135,6 +139,70 @@ class UiRegressionFixesTest {
         assertTrue("Right edge tap should toggle switch ON", checked)
         assertEquals(3, switchCallbacks)
         assertEquals(0, parentClicks)
+
+        // Top edge tap (inside expanded 44dp touch target)
+        node.performTouchInput { click(Offset(width * 0.5f, height * 0.08f)) }
+        composeTestRule.waitForIdle()
+        assertTrue("Top edge tap should toggle switch OFF", !checked)
+        assertEquals(4, switchCallbacks)
+        assertEquals(0, parentClicks)
+
+        // Bottom edge tap (inside expanded 44dp touch target)
+        node.performTouchInput { click(Offset(width * 0.5f, height * 0.92f)) }
+        composeTestRule.waitForIdle()
+        assertTrue("Bottom edge tap should toggle switch ON", checked)
+        assertEquals(5, switchCallbacks)
+        assertEquals(0, parentClicks)
+
+        // Manual horizontal drag OFF then ON
+        node.performTouchInput { swipeLeft(startX = width * 0.85f, endX = width * 0.1f) }
+        composeTestRule.waitForIdle()
+        assertTrue("Swipe left should drag switch OFF", !checked)
+        assertEquals(6, switchCallbacks)
+        assertEquals(0, parentClicks)
+
+        node.performTouchInput { swipeRight(startX = width * 0.15f, endX = width * 0.9f) }
+        composeTestRule.waitForIdle()
+        assertTrue("Swipe right should drag switch ON", checked)
+        assertEquals(7, switchCallbacks)
+        assertEquals(0, parentClicks)
+    }
+
+    @Test
+    fun iosUtcTimePickerSheet_displaysFullUtcTitle() {
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
+                IosOverlayHost {
+                    IosUtcTimePickerSheet(
+                        title = "Start Time (UTC)",
+                        initialMillis = 0L,
+                        onDismiss = {},
+                        onSelect = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Start Time (UTC)").assertExists()
+    }
+
+    @Test
+    fun iosBackButton_rendersInIosAndAndroidModes() {
+        val useIos = mutableStateOf(true)
+        var clicks = 0
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = useIos.value, animationsEnabled = false) {
+                IosBackButton(onClick = { clicks++ }, modifier = Modifier.testTag("back_btn"))
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("back_btn").performClick()
+        assertEquals(1, clicks)
+
+        useIos.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("back_btn").performClick()
+        assertEquals(2, clicks)
     }
 
     @Test
