@@ -297,16 +297,21 @@ class LiquidDampedDragAnimation(
     val initialScale: Float,
     val pressedScale: Float,
     val animationsEnabled: Boolean = true,
+    valueDampingRatio: Float = 1f,
+    valueStiffness: Float = 1000f,
+    scaleDampingRatio: Float = 0.6f,
+    scaleStiffness: Float = 250f,
     val onDragStarted: LiquidDampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: LiquidDampedDragAnimation.() -> Unit,
     val onDrag: LiquidDampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
-    private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
+    private val valueAnimationSpec = spring(valueDampingRatio, valueStiffness, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressInAnimationSpec = spring(0.76f, 2200f, 0.001f)
     private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
-    private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
-    private val scaleYAnimationSpec = spring(0.7f, 250f, 0.001f)
+    private val pressInScaleSpec = spring(scaleDampingRatio, (scaleStiffness * 1.6f).coerceAtLeast(350f), 0.001f)
+    private val scaleXAnimationSpec = spring(scaleDampingRatio, scaleStiffness, 0.001f)
+    private val scaleYAnimationSpec = spring((scaleDampingRatio + 0.08f).coerceAtMost(0.95f), scaleStiffness, 0.001f)
 
     private val valueAnimation = Animatable(initialValue, visibilityThreshold)
     private val velocityAnimation = Animatable(0f, 5f)
@@ -316,6 +321,7 @@ class LiquidDampedDragAnimation(
 
     private val mutatorMutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
+    private var velocityJob: Job? = null
     private var pressDownUptimeMs = 0L
     private var isCurrentlyDown = false
 
@@ -358,8 +364,8 @@ class LiquidDampedDragAnimation(
         animationScope.launch {
             if (animationsEnabled) {
                 launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-                launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
-                launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+                launch { scaleXAnimation.animateTo(pressedScale, pressInScaleSpec) }
+                launch { scaleYAnimation.animateTo(pressedScale, pressInScaleSpec) }
             } else {
                 launch { pressProgressAnimation.snapTo(1f) }
                 launch { scaleXAnimation.snapTo(initialScale) }
@@ -412,15 +418,27 @@ class LiquidDampedDragAnimation(
         val target = newValue.coerceIn(valueRange)
         animationScope.launch {
             valueAnimation.snapTo(target)
+            velocityJob?.cancel()
             velocityAnimation.snapTo(0f)
+            if (!isCurrentlyDown && pressProgressAnimation.value > 0f) {
+                pressProgressAnimation.snapTo(0f)
+                scaleXAnimation.snapTo(initialScale)
+                scaleYAnimation.snapTo(initialScale)
+            }
         }
     }
 
     fun slideToValueWithoutPress(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
         animationScope.launch {
+            if (!isCurrentlyDown && pressProgressAnimation.value > 0f) {
+                pressProgressAnimation.snapTo(0f)
+                scaleXAnimation.snapTo(initialScale)
+                scaleYAnimation.snapTo(initialScale)
+            }
             launch { valueAnimation.animateTo(target, valueAnimationSpec) }
             if (velocity != 0f) {
+                velocityJob?.cancel()
                 launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
             }
         }
@@ -432,8 +450,13 @@ class LiquidDampedDragAnimation(
         val target = targetValue.coerceIn(valueRange)
         animationScope.launch {
             if (animationsEnabled) {
-                launch { valueAnimation.animateTo(target, valueAnimationSpec) }
-                launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                val valueJob = launch {
+                    valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
+                    velocityJob?.cancel()
+                    velocityJob = animationScope.launch {
+                        velocityAnimation.animateTo(0f, velocityAnimationSpec)
+                    }
+                }
                 if (pressProgressAnimation.value < 0.92f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
@@ -452,7 +475,12 @@ class LiquidDampedDragAnimation(
                     launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
                     launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
                 }
+                // Ensure velocity settles back to zero once the spring reaches target.
+                if (valueJob.isActive && !isCurrentlyDown) {
+                    valueJob.join()
+                }
             } else {
+                velocityJob?.cancel()
                 launch { valueAnimation.snapTo(target) }
                 launch { velocityAnimation.snapTo(0f) }
                 launch { pressProgressAnimation.snapTo(0f) }
@@ -479,11 +507,15 @@ class LiquidDampedDragAnimation(
 
     private fun updateVelocity() {
         velocityTracker.addPosition(
-            System.currentTimeMillis(),
+            SystemClock.uptimeMillis(),
             Offset(value, 0f)
         )
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
         val targetVelocity = velocityTracker.calculateVelocity().x / span
-        animationScope.launch { velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec) }
+        if (abs(targetVelocity - velocityAnimation.targetValue) < 0.05f) return
+        velocityJob?.cancel()
+        velocityJob = animationScope.launch {
+            velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec)
+        }
     }
 }

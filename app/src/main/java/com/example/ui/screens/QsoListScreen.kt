@@ -268,7 +268,7 @@ fun QsoListScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
                                         .clickable(enabled = allProfiles.isNotEmpty()) { showLogSwitcherMenu = true }
                                         .padding(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
@@ -882,8 +882,8 @@ fun QsoListScreen(
                             },
                             tabsCount = 3,
                             backdrop = contentBackdrop,
-                            pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
-                            isPagerScrolling = pagerState.isScrollInProgress,
+                            pagerPositionProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                            isPagerScrollingProvider = { pagerState.isScrollInProgress },
                             modifier = Modifier
                                 .widthIn(min = 256.dp, max = 288.dp)
                                 .fillMaxWidth(0.69f)

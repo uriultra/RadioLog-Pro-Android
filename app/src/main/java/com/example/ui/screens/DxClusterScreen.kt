@@ -2064,7 +2064,7 @@ fun DxSpotLogPage(
     if (showStartTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Select Start Time (UTC)",
+                title = "Start Time (UTC)",
                 initialMillis = qso.startDate,
                 onDismiss = { showStartTimePicker = false },
                 onSelect = { qso = qso.copy(startDate = it) }
@@ -2175,7 +2175,7 @@ fun DxSpotLogPage(
     if (showEndTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Select End Time (UTC)",
+                title = "End Time (UTC)",
                 initialMillis = qso.endDate,
                 onDismiss = { showEndTimePicker = false },
                 onSelect = { qso = qso.copy(endDate = it) }

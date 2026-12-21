@@ -44,7 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
@@ -563,9 +563,11 @@ fun IosBackButton(
     ) {
         if (isIos) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
+                imageVector = Icons.Rounded.ArrowBackIosNew,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier
+                    .size(18.dp)
+                    .offset(x = (-0.5).dp)
             )
         } else {
             Icon(
@@ -669,10 +671,11 @@ fun IosLiquidGlassPopupMenu(
     val rootBackdrop = LocalRootLiquidBackdrop.current
     val useInWindowOverlay = overlayHost != null && anchorBoundsInRoot != null
 
-    // Keep menu mounted during quick spring scale-down dismiss animation
+    // Keep menu mounted during iOS-matching aspect-morph collapse animation back to anchor
     var keepVisible by remember { mutableStateOf(expanded) }
-    val scaleAnim = remember { Animatable(if (expanded) 0.45f else 0.45f) }
-    val alphaAnim = remember { Animatable(if (expanded) 0f else 0f) }
+    val scaleXAnim = remember { Animatable(if (expanded) 0.35f else 0.35f) }
+    val scaleYAnim = remember { Animatable(if (expanded) 0.22f else 0.22f) }
+    val alphaAnim = remember { Animatable(0f) }
     var transformOrigin by remember { mutableStateOf(TransformOrigin(if (alignEnd) 0.85f else 0.15f, 0.04f)) }
     val overlayKey = remember { Any() }
 
@@ -680,19 +683,31 @@ fun IosLiquidGlassPopupMenu(
         if (expanded) {
             keepVisible = true
             if (animationsEnabled) {
-                scaleAnim.snapTo(0.45f)
-                scaleAnim.animateTo(
+                scaleXAnim.snapTo(0.35f)
+                scaleYAnim.snapTo(0.22f)
+                launch {
+                    scaleXAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f, visibilityThreshold = 0.001f)
+                    )
+                }
+                scaleYAnim.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 430f, visibilityThreshold = 0.001f)
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f, visibilityThreshold = 0.001f)
                 )
             } else {
-                scaleAnim.snapTo(1f)
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
             }
         } else if (keepVisible) {
             if (animationsEnabled) {
-                scaleAnim.animateTo(0.68f, tween(130, easing = FastOutSlowInEasing))
+                launch {
+                    scaleXAnim.animateTo(0.35f, tween(160, easing = FastOutSlowInEasing))
+                }
+                scaleYAnim.animateTo(0.22f, tween(160, easing = FastOutSlowInEasing))
             } else {
-                scaleAnim.snapTo(0.68f)
+                scaleXAnim.snapTo(0.35f)
+                scaleYAnim.snapTo(0.22f)
             }
             keepVisible = false
         }
@@ -702,13 +717,13 @@ fun IosLiquidGlassPopupMenu(
         if (expanded) {
             if (animationsEnabled) {
                 alphaAnim.snapTo(0f)
-                alphaAnim.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
+                alphaAnim.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
             } else {
                 alphaAnim.snapTo(1f)
             }
         } else if (keepVisible) {
             if (animationsEnabled) {
-                alphaAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                alphaAnim.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
             } else {
                 alphaAnim.snapTo(0f)
             }
@@ -882,15 +897,16 @@ fun IosLiquidGlassPopupMenu(
                             indication = null
                         ) { currentOnDismiss() }
                 ) {
+                    val isMeasured = panelSize.width > 0 && panelSize.height > 0 && rootSize.height > 0
                     val containerMod = modifier
                         .onSizeChanged { panelSize = it }
                         .graphicsLayer {
                             translationX = clampedX.toFloat()
                             translationY = clampedY.toFloat()
                             this.transformOrigin = TransformOrigin(pivotX, pivotY)
-                            scaleX = scaleAnim.value
-                            scaleY = scaleAnim.value
-                            alpha = alphaAnim.value
+                            scaleX = scaleXAnim.value
+                            scaleY = scaleYAnim.value
+                            alpha = if (isMeasured) alphaAnim.value else 0f
                         }
                         .widthIn(min = minWidth, max = maxWidth)
                         .heightIn(max = effectiveMaxHeight)
@@ -980,8 +996,8 @@ fun IosLiquidGlassPopupMenu(
         val containerMod = modifier
             .graphicsLayer {
                 this.transformOrigin = transformOrigin
-                scaleX = scaleAnim.value
-                scaleY = scaleAnim.value
+                scaleX = scaleXAnim.value
+                scaleY = scaleYAnim.value
                 alpha = alphaAnim.value
             }
             .widthIn(min = minWidth, max = maxWidth)
@@ -1537,7 +1553,7 @@ fun IosModalSheet(
                                 Text(
                                     text = title,
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 17.sp,
+                                        fontSize = if (title.length > 18) 15.5.sp else 17.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1546,7 +1562,7 @@ fun IosModalSheet(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .padding(horizontal = 82.dp)
+                                        .padding(horizontal = 70.dp)
                                 )
 
                                 if (trailingActionLabel != null && currentTrailingAction != null) {

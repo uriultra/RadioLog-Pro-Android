@@ -1379,7 +1379,7 @@ fun QsoEditForm(
     if (showStartTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Select Start Time (UTC)",
+                title = "Start Time (UTC)",
                 initialMillis = currentQso.startDate,
                 onDismiss = { showStartTimePicker = false },
                 onSelect = { newMillis ->
@@ -1494,7 +1494,7 @@ fun QsoEditForm(
     if (showEndTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Select End Time (UTC)",
+                title = "End Time (UTC)",
                 initialMillis = currentQso.endDate,
                 onDismiss = { showEndTimePicker = false },
                 onSelect = { newMillis ->
