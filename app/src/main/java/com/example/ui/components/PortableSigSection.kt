@@ -191,12 +191,14 @@ private fun SigRefRow(
                 FilterChip(
                     selected = activeProgram == "POTA",
                     onClick = { onChange("POTA", sigInfo) },
-                    label = { Text("POTA", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text("POTA", style = MaterialTheme.typography.labelSmall) },
+                    shape = CircleShape
                 )
                 FilterChip(
                     selected = activeProgram == "SOTA",
                     onClick = { onChange("SOTA", sigInfo) },
-                    label = { Text("SOTA", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text("SOTA", style = MaterialTheme.typography.labelSmall) },
+                    shape = CircleShape
                 )
             }
         }

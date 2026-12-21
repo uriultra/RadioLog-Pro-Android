@@ -135,7 +135,7 @@ fun IosUtcDatePickerSheet(
                     ) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .clickable { showMonthYearWheel = !showMonthYearWheel }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +447,7 @@ fun IosUtcTimePickerSheet(
                             onValueChange = { raw ->
                                 hourText = raw.filter { it.isDigit() }.take(2)
                             },
-                            placeholder = "00",
+                            placeholder = "",
                             textAlign = TextAlign.Center,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 18.sp,
@@ -477,7 +477,7 @@ fun IosUtcTimePickerSheet(
                             onValueChange = { raw ->
                                 minuteText = raw.filter { it.isDigit() }.take(2)
                             },
-                            placeholder = "00",
+                            placeholder = "",
                             textAlign = TextAlign.Center,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 18.sp,
@@ -507,7 +507,7 @@ fun IosUtcTimePickerSheet(
                             onValueChange = { raw ->
                                 secondText = raw.filter { it.isDigit() }.take(2)
                             },
-                            placeholder = "00",
+                            placeholder = "",
                             textAlign = TextAlign.Center,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 18.sp,

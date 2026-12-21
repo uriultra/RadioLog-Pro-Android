@@ -120,7 +120,7 @@ internal fun IosDateTimePillButton(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(androidx.compose.foundation.shape.CircleShape)
             .background(IosTokens.fieldFill)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -832,7 +832,7 @@ fun QsoEditForm(
                                 title = "Grid Square",
                                 value = currentQso.gridSquare,
                                 onValueChange = { viewModel.setGridSquareManually(com.example.util.LocationHelper.filterGridSquare(it)) },
-                                placeholder = "e.g. KM72",
+                                placeholder = "",
                                 isError = currentQso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(currentQso.gridSquare),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                 modifier = Modifier.fillMaxWidth()

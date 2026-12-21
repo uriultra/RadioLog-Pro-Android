@@ -303,6 +303,7 @@ class LiquidDampedDragAnimation(
 ) {
     private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
+    private val pressInAnimationSpec = spring(0.76f, 2200f, 0.001f)
     private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
     private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
     private val scaleYAnimationSpec = spring(0.7f, 250f, 0.001f)
@@ -330,7 +331,7 @@ class LiquidDampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
-    val modifier: Modifier = Modifier.pointerInput(animationScope, valueRange) {
+    val modifier: Modifier = Modifier.pointerInput(this, animationScope, valueRange) {
         inspectDragGestures(
             onDragStart = { down ->
                 onDragStarted(down.position)
@@ -407,17 +408,67 @@ class LiquidDampedDragAnimation(
         }
     }
 
+    fun snapValueWithoutPress(newValue: Float) {
+        val target = newValue.coerceIn(valueRange)
+        animationScope.launch {
+            valueAnimation.snapTo(target)
+            velocityAnimation.snapTo(0f)
+        }
+    }
+
+    fun slideToValueWithoutPress(newValue: Float) {
+        val target = newValue.coerceIn(valueRange)
+        animationScope.launch {
+            launch { valueAnimation.animateTo(target, valueAnimationSpec) }
+            if (velocity != 0f) {
+                launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+            }
+        }
+    }
+
+    fun settleAndRelease(targetValue: Float) {
+        isCurrentlyDown = false
+        val downTime = pressDownUptimeMs
+        val target = targetValue.coerceIn(valueRange)
+        animationScope.launch {
+            if (animationsEnabled) {
+                launch { valueAnimation.animateTo(target, valueAnimationSpec) }
+                launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                if (pressProgressAnimation.value < 0.92f) {
+                    pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
+                }
+                val remainingPulseMs = 155L - (SystemClock.uptimeMillis() - downTime)
+                if (remainingPulseMs > 0L) {
+                    delay(remainingPulseMs)
+                }
+                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.025f).coerceAtLeast(0.001f)
+                if (!isCurrentlyDown && abs(valueAnimation.value - target) >= threshold) {
+                    snapshotFlow { isCurrentlyDown to valueAnimation.value }
+                        .filter { (down, current) -> down || abs(current - target) < threshold }
+                        .first()
+                }
+                if (!isCurrentlyDown) {
+                    launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+                    launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
+                    launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+                }
+            } else {
+                launch { valueAnimation.snapTo(target) }
+                launch { velocityAnimation.snapTo(0f) }
+                launch { pressProgressAnimation.snapTo(0f) }
+                launch { scaleXAnimation.snapTo(initialScale) }
+                launch { scaleYAnimation.snapTo(initialScale) }
+            }
+        }
+    }
+
     fun animateToValue(newValue: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
                 val target = newValue.coerceIn(valueRange)
                 if (animationsEnabled) {
                     press()
-                    launch { valueAnimation.animateTo(target, valueAnimationSpec) }
-                    if (velocity != 0f) {
-                        launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
-                    }
-                    release()
+                    settleAndRelease(target)
                 } else {
                     valueAnimation.snapTo(target)
                     velocityAnimation.snapTo(0f)

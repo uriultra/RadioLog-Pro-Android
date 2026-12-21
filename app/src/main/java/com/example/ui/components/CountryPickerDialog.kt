@@ -200,9 +200,7 @@ internal fun CountryPickerDialog(
         IosModalSheet(
             onDismissRequest = onDismiss,
             title = "Select Country / Region",
-            leadingActionLabel = "Cancel",
-            trailingActionLabel = if (selectedCountry.isNotBlank()) "Clear" else null,
-            onTrailingAction = if (selectedCountry.isNotBlank()) onClear else null
+            leadingActionLabel = "Cancel"
         ) {
             Column(
                 modifier = Modifier
@@ -435,13 +433,6 @@ internal fun CountryPickerDialog(
                             )
                         }
                     }
-                }
-            }
-        },
-        dismissButton = {
-            if (selectedCountry.isNotBlank()) {
-                TextButton(onClick = onClear) {
-                    Text("Clear")
                 }
             }
         },

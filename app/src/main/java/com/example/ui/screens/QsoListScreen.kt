@@ -882,13 +882,15 @@ fun QsoListScreen(
                             },
                             tabsCount = 3,
                             backdrop = contentBackdrop,
+                            pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                            isPagerScrolling = pagerState.isScrollInProgress,
                             modifier = Modifier
                                 .widthIn(min = 256.dp, max = 288.dp)
                                 .fillMaxWidth(0.69f)
                         ) {
                             LiquidDockTabItem(
                                 selected = pagerState.currentPage == 0,
-                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(0) else pagerState.scrollToPage(0) } },
+                                onClick = null,
                                 icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                                 label = "Recent",
                                 modifier = Modifier.weight(1f),
@@ -896,7 +898,7 @@ fun QsoListScreen(
                             )
                             LiquidDockTabItem(
                                 selected = pagerState.currentPage == 1,
-                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1) } },
+                                onClick = null,
                                 icon = Icons.Default.Add,
                                 label = "Add QSO",
                                 iconSize = 24.dp,
@@ -905,7 +907,7 @@ fun QsoListScreen(
                             )
                             LiquidDockTabItem(
                                 selected = pagerState.currentPage == 2,
-                                onClick = { scope.launch { if (dockAnimated) pagerState.animateScrollToPage(2) else pagerState.scrollToPage(2) } },
+                                onClick = null,
                                 icon = Icons.Default.Language,
                                 label = "Cluster",
                                 modifier = Modifier.weight(1f),
@@ -1336,7 +1338,7 @@ fun getFlagEmojiForCountry(countryName: String): String {
 @Composable
 fun LiquidDockTabItem(
     selected: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     modifier: Modifier = Modifier,
@@ -1356,11 +1358,17 @@ fun LiquidDockTabItem(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(27.dp))
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
@@ -1847,7 +1855,7 @@ fun QsoSearchBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(androidx.compose.foundation.shape.CircleShape)
                         .background(IosTokens.listRowBackground)
                         .clickable(onClick = onClearSearch)
                         .padding(vertical = 10.dp),
@@ -2243,7 +2251,7 @@ private fun UtcClockChip(compact: Boolean = false) {
             }
         } else {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = androidx.compose.foundation.shape.CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
             ) {
