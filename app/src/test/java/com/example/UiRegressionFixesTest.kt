@@ -1,0 +1,213 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.ui.DxClusterViewModel
+import com.example.ui.components.CountryPickerDialog
+import com.example.ui.components.ios.IosCardPopupPickerCell
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosModalSheet
+import com.example.ui.components.ios.IosOverlayHost
+import com.example.ui.components.liquid.LiquidGlassSwitch
+import com.example.ui.theme.MyApplicationTheme
+import com.example.util.NetworkMonitor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [36])
+class UiRegressionFixesTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun countryPickerDialog_hidesClearButton_iosAndAndroid() {
+        val useIos = mutableStateOf(true)
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = useIos.value, animationsEnabled = false) {
+                IosOverlayHost {
+                    CountryPickerDialog(
+                        selectedCountry = "United States",
+                        onSelect = {},
+                        onClear = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Cancel").assertExists()
+        composeTestRule.onNodeWithText("Clear").assertDoesNotExist()
+
+        useIos.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Cancel").assertExists()
+        composeTestRule.onNodeWithText("Clear").assertDoesNotExist()
+    }
+
+    @Test
+    fun liquidGlassSwitch_togglesAcrossEntireBounds_withoutParentRowDoubleToggle() {
+        var checked = false
+        var switchCallbacks = 0
+        var parentClicks = 0
+
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
+                var state by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            parentClicks++
+                            state = !state
+                            checked = state
+                        }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Save Current Session", modifier = Modifier.weight(1f))
+                    LiquidGlassSwitch(
+                        checked = state,
+                        onCheckedChange = { next ->
+                            switchCallbacks++
+                            state = next
+                            checked = next
+                        },
+                        modifier = Modifier.testTag("lg_switch")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val node = composeTestRule.onNodeWithTag("lg_switch")
+
+        // Left edge tap
+        node.performTouchInput { click(Offset(width * 0.1f, height * 0.5f)) }
+        composeTestRule.waitForIdle()
+        assertTrue("Left edge tap should toggle switch ON", checked)
+        assertEquals(1, switchCallbacks)
+        assertEquals(0, parentClicks)
+
+        // Center tap
+        node.performTouchInput { click(Offset(width * 0.5f, height * 0.5f)) }
+        composeTestRule.waitForIdle()
+        assertTrue("Center tap should toggle switch OFF", !checked)
+        assertEquals(2, switchCallbacks)
+        assertEquals(0, parentClicks)
+
+        // Right edge tap
+        node.performTouchInput { click(Offset(width * 0.9f, height * 0.5f)) }
+        composeTestRule.waitForIdle()
+        assertTrue("Right edge tap should toggle switch ON", checked)
+        assertEquals(3, switchCallbacks)
+        assertEquals(0, parentClicks)
+    }
+
+    @Test
+    fun iosModalSheet_doesNotResize_whenPopupMenuOpensInside() {
+        val options = (1..25).map { "Option $it" }
+        var sheetHeightPx by mutableIntStateOf(0)
+
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    IosOverlayHost {
+                        IosModalSheet(
+                            onDismissRequest = {},
+                            title = "Filter DX Cluster",
+                            leadingActionLabel = "Cancel",
+                            trailingActionLabel = "Apply",
+                            onTrailingAction = {}
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { sheetHeightPx = it.height }
+                                    .padding(16.dp)
+                            ) {
+                                IosFormCard {
+                                    IosCardPopupPickerCell(
+                                        title = "Mode",
+                                        displayValue = "Option 1",
+                                        options = options,
+                                        selectedId = "Option 1",
+                                        onSelect = {},
+                                        showUpDownChevron = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val heightBefore = sheetHeightPx
+        assertTrue("Sheet content height should be measured", heightBefore > 0)
+
+        composeTestRule.onNodeWithText("Mode").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Option 2").assertExists()
+        assertEquals("Opening popup menu must not resize the sheet", heightBefore, sheetHeightPx)
+    }
+
+    @Test
+    fun dxClusterViewModel_backgroundDoesNotError_andResumeClearsErrorImmediately() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prevLaunchFlag = DxClusterViewModel.isAppLaunchConnection
+        val vm = DxClusterViewModel(autoStart = false)
+        try {
+            DxClusterViewModel.isAppLaunchConnection = false
+            NetworkMonitor.setOnlineForTesting(false)
+
+            vm.onAppBackgrounded()
+            assertNull("Backgrounding must not set an error", vm.error.value)
+
+            vm.refreshSpots()
+            assertNotNull("Offline refresh should set connection error", vm.error.value)
+
+            vm.onAppResumed(context)
+            assertNull("Resuming must immediately clear stale connection error", vm.error.value)
+            assertEquals("Connecting to Telnet cluster...", vm.connectionStatus.value)
+        } finally {
+            vm.stopTelnetSession()
+            NetworkMonitor.setOnlineForTesting(null)
+            DxClusterViewModel.isAppLaunchConnection = prevLaunchFlag
+        }
+    }
+}

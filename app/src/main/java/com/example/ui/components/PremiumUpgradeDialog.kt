@@ -364,7 +364,7 @@ fun PremiumUpgradeContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (isCompact) 42.dp else 46.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             val targetPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/yr" else "${monthlyPrice.ifBlank { "$3.00" }}/mo"

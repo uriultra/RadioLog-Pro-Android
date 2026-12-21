@@ -11,10 +11,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -52,6 +55,8 @@ class DxClusterViewModel @JvmOverloads constructor(
     private var activeSocket: Socket? = null
     private var activeWriter: PrintWriter? = null
     private var operatorCallsign: String = "N0CALL"
+    @Volatile
+    private var wasBackgrounded: Boolean = false
     private val stagedSpotsLock = Any()
     private val stagedSpots = mutableListOf<DxSpot>()
 
@@ -96,6 +101,32 @@ class DxClusterViewModel @JvmOverloads constructor(
         }
     }
 
+    fun onAppBackgrounded() {
+        wasBackgrounded = true
+        stopTelnetSession()
+    }
+
+    fun onAppResumed(context: android.content.Context) {
+        val shouldReconnect = wasBackgrounded ||
+            !_isConnected.value ||
+            _error.value != null ||
+            streamJob?.isActive != true
+        wasBackgrounded = false
+        if (!shouldReconnect) return
+
+        _error.value = null
+        _isLoading.value = _spots.value.isEmpty()
+        _connectionStatus.value = "Connecting to Telnet cluster..."
+
+        val appContext = context.applicationContext ?: context
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                com.example.util.NetworkMonitor.isCurrentlyOnline(appContext)
+            } catch (_: Exception) {}
+            startTelnetSession()
+        }
+    }
+
     fun ensureTelnetSessionActive() {
         if (streamJob?.isActive != true) {
             startTelnetSession()
@@ -137,7 +168,9 @@ class DxClusterViewModel @JvmOverloads constructor(
                     _connectionStatus.value = "There is a problem with the connection. Please try again later."
                     _error.value = "There is a problem with the connection. Please try again later."
                     isAppLaunchConnection = false
-                    delay(5000)
+                    withTimeoutOrNull(5000L) {
+                        com.example.util.NetworkMonitor.isOnline.first { it }
+                    }
                     continue
                 }
 
@@ -267,7 +300,9 @@ class DxClusterViewModel @JvmOverloads constructor(
                         _error.value = "There is a problem with the connection. Please try again later."
                     }
                     if (isActive) {
-                        delay(10000)
+                        withTimeoutOrNull(10000L) {
+                            com.example.util.NetworkMonitor.isOnline.drop(1).first { it }
+                        }
                     }
                 } else {
                     _connectionStatus.value = "Connection lost. Reconnecting..."
@@ -369,7 +404,7 @@ class DxClusterViewModel @JvmOverloads constructor(
                 return
             }
         }
-        if (!_isConnected.value && streamJob?.isActive != true) {
+        if (!_isConnected.value) {
             startTelnetSession()
         }
         viewModelScope.launch {

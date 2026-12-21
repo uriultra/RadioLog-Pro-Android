@@ -20,16 +20,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +72,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,6 +87,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -560,9 +565,7 @@ fun IosBackButton(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
                 contentDescription = contentDescription,
-                modifier = Modifier
-                    .size(18.dp)
-                    .offset(x = 3.dp)
+                modifier = Modifier.size(18.dp)
             )
         } else {
             Icon(
@@ -628,19 +631,11 @@ private class IosAnchorMenuPositionProvider(
         }
         val clampedX = rawX.coerceIn(marginPx, (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx))
 
-        val spaceBelow = windowSize.height - anchorBounds.bottom - marginPx
-        val spaceAbove = anchorBounds.top - marginPx
-        val openAbove = spaceBelow < popupContentSize.height && spaceAbove > spaceBelow
-
-        val rawY = if (openAbove) {
-            anchorBounds.top - popupContentSize.height - densityOffsetYPx
-        } else {
-            anchorBounds.bottom + densityOffsetYPx
-        }
+        val rawY = anchorBounds.bottom + densityOffsetYPx
         val clampedY = rawY.coerceIn(marginPx, (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx))
 
         val pivotX = ((anchorBounds.center.x - clampedX).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0.15f, 0.85f)
-        val pivotY = if (openAbove) 0.96f else 0.04f
+        val pivotY = ((anchorBounds.center.y - clampedY).toFloat() / popupContentSize.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
         onTransformOriginResolved(TransformOrigin(pivotX, pivotY))
 
         return IntOffset(clampedX, clampedY)
@@ -838,35 +833,50 @@ fun IosLiquidGlassPopupMenu(
 
                 val anchor = currentAnchorBounds ?: Rect.Zero
                 var rootSize by remember { mutableStateOf(IntSize.Zero) }
+                var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
                 var panelSize by remember { mutableStateOf(IntSize.Zero) }
                 val marginPx = with(density) { 14.dp.roundToPx() }
+                val topBoundPx = WindowInsets.statusBars.getTop(density) + marginPx
+                val bottomBoundPx = (rootSize.height - WindowInsets.navigationBars.getBottom(density) - marginPx)
+                    .coerceAtLeast(topBoundPx + 1)
+                val effectiveMaxHeight = if (rootSize.height > 0) {
+                    minOf(maxHeight, with(density) { (bottomBoundPx - topBoundPx).coerceAtLeast(120).toDp() })
+                } else {
+                    maxHeight
+                }
 
-                val rawX = if (alignEnd) anchor.right.toInt() - panelSize.width else anchor.left.toInt()
+                val anchorLocal = Rect(
+                    left = anchor.left - hostOriginInRoot.x,
+                    top = anchor.top - hostOriginInRoot.y,
+                    right = anchor.right - hostOriginInRoot.x,
+                    bottom = anchor.bottom - hostOriginInRoot.y
+                )
+
+                val rawX = if (alignEnd) anchorLocal.right.toInt() - panelSize.width else anchorLocal.left.toInt()
                 val clampedX = if (rootSize.width > 0 && panelSize.width > 0) {
                     rawX.coerceIn(marginPx, (rootSize.width - panelSize.width - marginPx).coerceAtLeast(marginPx))
                 } else rawX
 
-                val spaceBelow = rootSize.height - anchor.bottom.toInt() - marginPx
-                val spaceAbove = anchor.top.toInt() - marginPx
-                val openAbove = panelSize.height > 0 && spaceBelow < panelSize.height && spaceAbove > spaceBelow
-                val rawY = if (openAbove) {
-                    anchor.top.toInt() - panelSize.height - gapPx
-                } else {
-                    anchor.bottom.toInt() + gapPx
-                }
+                // Open normally below anchor; if located too low, shift upward only until it fits inside screen borders.
+                val rawY = anchorLocal.bottom.toInt() + gapPx
                 val clampedY = if (rootSize.height > 0 && panelSize.height > 0) {
-                    rawY.coerceIn(marginPx, (rootSize.height - panelSize.height - marginPx).coerceAtLeast(marginPx))
+                    rawY.coerceIn(topBoundPx, (bottomBoundPx - panelSize.height).coerceAtLeast(topBoundPx))
                 } else rawY
 
                 val pivotX = if (panelSize.width > 0) {
-                    ((anchor.center.x - clampedX) / panelSize.width.toFloat()).coerceIn(0.15f, 0.85f)
+                    ((anchorLocal.center.x - clampedX) / panelSize.width.toFloat()).coerceIn(0.15f, 0.85f)
                 } else if (alignEnd) 0.85f else 0.15f
-                val pivotY = if (openAbove) 0.96f else 0.04f
+                val pivotY = if (panelSize.height > 0) {
+                    ((anchorLocal.center.y - clampedY) / panelSize.height.toFloat()).coerceIn(0.05f, 0.95f)
+                } else 0.05f
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .onSizeChanged { rootSize = it }
+                        .onGloballyPositioned { coords ->
+                            hostOriginInRoot = coords.positionInRoot()
+                            rootSize = coords.size
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -883,7 +893,7 @@ fun IosLiquidGlassPopupMenu(
                             alpha = alphaAnim.value
                         }
                         .widthIn(min = minWidth, max = maxWidth)
-                        .heightIn(max = maxHeight)
+                        .heightIn(max = effectiveMaxHeight)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -1194,6 +1204,7 @@ fun IosAlertDialog(
         val surfaceFill = if (isDark) Color(0xFF1F222A).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
         val borderColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
 
+        IosOverlayHost {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1300,6 +1311,7 @@ fun IosAlertDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1374,194 +1386,194 @@ fun IosModalSheet(
         val currentSlidePx = slideFraction.value * sheetHeightPx.coerceAtLeast(1) + dragOffsetPx.value
         val dragDismissFraction = (dragOffsetPx.value / sheetHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
         val effectiveScrimAlpha = (0.34f * scrimAlpha.value * (1f - dragDismissFraction)).coerceIn(0f, 0.34f)
+        // Full-screen overlay host so popup menus opened inside sheets never resize the sheet
+        // and can extend/shift freely inside screen borders while blurring the sheet and screen.
+        val childOverlayState = remember { IosOverlayState() }
+        val fullSheetBackdrop = rememberLayerBackdrop()
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = effectiveScrimAlpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { dismissAnimated() },
-            contentAlignment = Alignment.BottomCenter
+        CompositionLocalProvider(
+            LocalIosOverlayHost provides childOverlayState,
+            LocalRootLiquidBackdrop provides if (canUseHardwareBackdrop) fullSheetBackdrop else null
         ) {
-            val baseSheetMod = Modifier
-                .graphicsLayer {
-                    translationY = currentSlidePx
-                }
-                .onSizeChanged { if (it.height > 0) sheetHeightPx = it.height }
-                .fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .heightIn(max = 760.dp)
-                .imePadding()
-
-            val glassSheetMod = if (canUseHardwareBackdrop && rootBackdrop != null) {
-                baseSheetMod.drawBackdrop(
-                    backdrop = rootBackdrop,
-                    shape = { sheetShape },
-                    effects = {
-                        vibrancy()
-                        blur(24.dp.toPx())
-                    },
-                    highlight = {
-                        Highlight.Ambient.copy(
-                            width = Highlight.Ambient.width / 1.4f,
-                            blurRadius = Highlight.Ambient.blurRadius / 1.4f,
-                            alpha = if (isDark) 0.42f else 0.70f
-                        )
-                    },
-                    shadow = {
-                        Shadow(
-                            radius = 28.dp,
-                            offset = DpOffset(0.dp, (-6).dp),
-                            color = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f)
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(sheetFill)
-                    }
-                )
-            } else {
-                baseSheetMod
-                    .shadow(22.dp, sheetShape, ambientColor = Color.Black.copy(alpha = 0.22f))
-                    .clip(sheetShape)
-                    .background(sheetFill.copy(alpha = 0.96f), sheetShape)
-            }
-
-            Column(
-                modifier = glassSheetMod
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {}
-                    .navigationBarsPadding()
-            ) {
-                // Draggable header zone (capsule grabber + inline nav bar)
-                Column(
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
                     modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(fullSheetBackdrop) else Modifier)
+                        .background(Color.Black.copy(alpha = effectiveScrimAlpha))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { dismissAnimated() },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    val baseSheetMod = Modifier
+                        .graphicsLayer {
+                            translationY = currentSlidePx
+                        }
+                        .onSizeChanged { if (it.height > 0) sheetHeightPx = it.height }
                         .fillMaxWidth()
-                        .pointerInput(sheetHeightPx) {
-                            detectVerticalDragGestures(
-                                onDragStart = { lastDragDelta = 0f },
-                                onDragEnd = {
-                                    if (dragOffsetPx.value > sheetHeightPx * 0.24f || lastDragDelta > 18f) {
-                                        isDismissing = true
-                                        scope.launch {
-                                            launch { scrimAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing)) }
-                                            dragOffsetPx.animateTo(sheetHeightPx.toFloat(), tween(210, easing = FastOutSlowInEasing))
-                                            currentOnDismiss()
-                                        }
-                                    } else {
-                                        scope.launch {
-                                            dragOffsetPx.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch {
-                                        dragOffsetPx.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
-                                    }
-                                },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    lastDragDelta = dragAmount
-                                    val next = dragOffsetPx.value + if (dragOffsetPx.value < 0f || dragAmount < 0f && dragOffsetPx.value <= 0f) {
-                                        dragAmount * 0.18f
-                                    } else {
-                                        dragAmount
-                                    }
-                                    scope.launch {
-                                        dragOffsetPx.snapTo(next.coerceAtLeast(-32f))
-                                    }
-                                }
-                            )
-                        }
-                ) {
-                    // Drag indicator capsule
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(38.dp)
-                                .height(5.dp)
-                                .clip(CircleShape)
-                                .background(IosTokens.tertiaryLabel)
+                        .widthIn(max = 600.dp)
+                        .heightIn(max = 760.dp)
+                        .imePadding()
+
+                    val glassSheetMod = if (canUseHardwareBackdrop && rootBackdrop != null) {
+                        baseSheetMod.drawBackdrop(
+                            backdrop = rootBackdrop,
+                            shape = { sheetShape },
+                            effects = {
+                                vibrancy()
+                                blur(24.dp.toPx())
+                            },
+                            highlight = {
+                                Highlight.Ambient.copy(
+                                    width = Highlight.Ambient.width / 1.4f,
+                                    blurRadius = Highlight.Ambient.blurRadius / 1.4f,
+                                    alpha = if (isDark) 0.42f else 0.70f
+                                )
+                            },
+                            shadow = {
+                                Shadow(
+                                    radius = 28.dp,
+                                    offset = DpOffset(0.dp, (-6).dp),
+                                    color = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f)
+                                )
+                            },
+                            onDrawSurface = {
+                                drawRect(sheetFill)
+                            }
                         )
+                    } else {
+                        baseSheetMod
+                            .shadow(22.dp, sheetShape, ambientColor = Color.Black.copy(alpha = 0.22f))
+                            .clip(sheetShape)
+                            .background(sheetFill.copy(alpha = 0.96f), sheetShape)
                     }
 
-                    // Inline iOS navigation bar header
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 50.dp)
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    Column(
+                        modifier = glassSheetMod
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                            .navigationBarsPadding()
                     ) {
-                        Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                            when {
-                                useCloseOrb -> IosCloseButton(onClick = dismissAnimated)
-                                leadingActionLabel != null -> LiquidGlassTextButton(
-                                    onClick = dismissAnimated,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(leadingActionLabel, maxLines = 1)
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 82.dp)
-                        )
-
-                        if (trailingActionLabel != null && currentTrailingAction != null) {
-                            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                                LiquidGlassTextButton(
-                                    onClick = { currentTrailingAction?.invoke() },
-                                    enabled = trailingEnabled,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = trailingActionLabel,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Child IosOverlayHost so popup menus opened inside sheets blur the sheet content
-                val childOverlayState = remember { IosOverlayState() }
-                val sheetContentBackdrop = rememberLayerBackdrop()
-                CompositionLocalProvider(
-                    LocalIosOverlayHost provides childOverlayState,
-                    LocalRootLiquidBackdrop provides if (canUseHardwareBackdrop) sheetContentBackdrop else null
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Draggable header zone (capsule grabber + inline nav bar)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(sheetContentBackdrop) else Modifier),
+                                .pointerInput(sheetHeightPx) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { lastDragDelta = 0f },
+                                        onDragEnd = {
+                                            if (dragOffsetPx.value > sheetHeightPx * 0.24f || lastDragDelta > 18f) {
+                                                isDismissing = true
+                                                scope.launch {
+                                                    launch { scrimAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing)) }
+                                                    dragOffsetPx.animateTo(sheetHeightPx.toFloat(), tween(210, easing = FastOutSlowInEasing))
+                                                    currentOnDismiss()
+                                                }
+                                            } else {
+                                                scope.launch {
+                                                    dragOffsetPx.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch {
+                                                dragOffsetPx.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
+                                            }
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            lastDragDelta = dragAmount
+                                            val next = dragOffsetPx.value + if (dragOffsetPx.value < 0f || dragAmount < 0f && dragOffsetPx.value <= 0f) {
+                                                dragAmount * 0.18f
+                                            } else {
+                                                dragAmount
+                                            }
+                                            scope.launch {
+                                                dragOffsetPx.snapTo(next.coerceAtLeast(-32f))
+                                            }
+                                        }
+                                    )
+                                }
+                        ) {
+                            // Drag indicator capsule
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(38.dp)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(IosTokens.tertiaryLabel)
+                                )
+                            }
+
+                            // Inline iOS navigation bar header
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 50.dp)
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                            ) {
+                                Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                                    when {
+                                        useCloseOrb -> IosCloseButton(onClick = dismissAnimated)
+                                        leadingActionLabel != null -> LiquidGlassTextButton(
+                                            onClick = dismissAnimated,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(leadingActionLabel, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 82.dp)
+                                )
+
+                                if (trailingActionLabel != null && currentTrailingAction != null) {
+                                    Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                                        LiquidGlassTextButton(
+                                            onClick = { currentTrailingAction?.invoke() },
+                                            enabled = trailingEnabled,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = trailingActionLabel,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
                             content = content
                         )
-                        childOverlayState.RenderOverlays()
                     }
                 }
+                childOverlayState.RenderOverlays()
             }
         }
     }

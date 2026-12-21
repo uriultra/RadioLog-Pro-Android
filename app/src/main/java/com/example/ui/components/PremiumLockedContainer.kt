@@ -118,7 +118,7 @@ fun PremiumLockedContainer(
                     }
                     Button(
                         onClick = onUpgradeClick,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Icon(

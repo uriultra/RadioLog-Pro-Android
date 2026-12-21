@@ -116,7 +116,7 @@ fun AppUpdateDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -144,14 +144,14 @@ fun AppUpdateDialog(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                             contentDescription = null,
-                            tint = androidx.compose.ui.graphics.Color(0xFF0066FF),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Exit App",
                             style = MaterialTheme.typography.labelLarge,
-                            color = androidx.compose.ui.graphics.Color(0xFF0066FF)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 

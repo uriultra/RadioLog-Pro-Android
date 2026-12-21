@@ -1190,7 +1190,7 @@ fun SettingsScreen(
                                                         callbookUser = it.uppercase()
                                                         callbookError = null
                                                     },
-                                                    placeholder = "QRZ Username",
+                                                    placeholder = "",
                                                     isError = callbookError != null
                                                 )
                                                 IosCardHorizontalDivider()
@@ -1201,7 +1201,7 @@ fun SettingsScreen(
                                                         callbookPass = it
                                                         callbookError = null
                                                     },
-                                                    placeholder = "QRZ Password",
+                                                    placeholder = "",
                                                     isError = callbookError != null,
                                                     keyboardOptions = KeyboardOptions(
                                                         keyboardType = KeyboardType.Password,
@@ -1550,7 +1550,7 @@ fun SettingsScreen(
                                                         logbookApiKeyInput = it.trim()
                                                         logbookError = null
                                                     },
-                                                    placeholder = "QRZ Logbook API Key",
+                                                    placeholder = "",
                                                     isError = logbookError != null
                                                 )
                                                 IosCardHorizontalDivider()
@@ -1561,7 +1561,7 @@ fun SettingsScreen(
                                                         logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 30)
                                                         logbookError = null
                                                     },
-                                                    placeholder = "Logbook Callsign",
+                                                    placeholder = "",
                                                     isError = logbookSyncCallsignInput.isNotBlank() && !CallsignHelper.isValidCallsign(logbookSyncCallsignInput)
                                                 )
                                             }
@@ -2067,7 +2067,7 @@ fun SettingsScreen(
                                                     title = "Hex Color",
                                                     value = customColorHex,
                                                     onValueChange = onHexChange,
-                                                    placeholder = "#0050D1",
+                                                    placeholder = "",
                                                     trailingContent = {
                                                         Box(
                                                             modifier = Modifier
@@ -3335,7 +3335,7 @@ fun SettingsScreen(
                                 title = "Callsign",
                                 value = pendingOperatorCallsign,
                                 onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
-                                placeholder = "N0CALL",
+                                placeholder = "",
                                 isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
                                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
                             )
@@ -3344,7 +3344,7 @@ fun SettingsScreen(
                                 title = "Grid Square",
                                 value = pendingOperatorGridSquare,
                                 onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
-                                placeholder = "e.g. KM72",
+                                placeholder = "",
                                 isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
                                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
                             )
@@ -3489,7 +3489,7 @@ fun SettingsScreen(
                                 title = "Log Name",
                                 value = pendingImportName,
                                 onValueChange = { if (it.length <= 25) pendingImportName = it },
-                                placeholder = "Imported Log",
+                                placeholder = "",
                                 isError = isNameDuplicate
                             )
                         }
@@ -3660,7 +3660,7 @@ fun ProfileEditor(
                     title = "Log Name",
                     value = logName,
                     onValueChange = { if (it.length <= 25) logName = it },
-                    placeholder = "My Log",
+                    placeholder = "",
                     isError = isNameDuplicate
                 )
             }

@@ -109,13 +109,23 @@ fun EmbeddedDxClusterScreen(
     onSpotClick: (DxSpot) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     LaunchedEffect(Unit) {
-        viewModel.ensureTelnetSessionActive()
+        viewModel.onAppResumed(context)
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner, context, viewModel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.onAppResumed(context)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.stopTelnetSession()
         }
     }
@@ -776,7 +786,7 @@ fun AddSpotDialog(
                         title = "Your Call (DE)",
                         value = deCall,
                         onValueChange = { deCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
-                        placeholder = "N0CALL",
+                        placeholder = "",
                         isError = deCall.isNotEmpty() && !isValidCallsign(deCall),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                     )
@@ -785,7 +795,7 @@ fun AddSpotDialog(
                         title = "DX Callsign",
                         value = dxCall,
                         onValueChange = { dxCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
-                        placeholder = "DX0CALL",
+                        placeholder = "",
                         isError = dxCall.isNotEmpty() && !isValidCallsign(dxCall),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                     )
@@ -802,7 +812,7 @@ fun AddSpotDialog(
                                 }
                             }
                         },
-                        placeholder = "14074.0",
+                        placeholder = "",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         trailingContent = {
                             Text(
@@ -1583,7 +1593,7 @@ fun DxSpotLogPage(
                                     isGridManuallyEntered = true
                                     qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it))
                                 },
-                                placeholder = "e.g. KM72",
+                                placeholder = "",
                                 isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                 modifier = Modifier.fillMaxWidth()
