@@ -17,6 +17,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,8 +50,9 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import com.example.network.PolicyUpdateChecker
 import com.example.util.ExternalBrowserHelper
 import com.example.ui.components.PremiumUpgradeDialog
+import com.example.ui.components.ios.IosBorderlessTextField
 import com.example.ui.components.ios.IosCardHorizontalDivider
-import com.example.ui.components.ios.IosCardInlineInputCell
+import com.example.ui.components.ios.IosCardTextRow
 import com.example.ui.components.ios.IosFormCard
 import com.example.ui.components.ios.IosTokens
 import com.example.ui.components.liquid.LocalLiquidGlassEnabled
@@ -221,54 +223,84 @@ fun OnboardingScreen(
                     val isIosDesign = LocalLiquidGlassEnabled.current
                     if (isIosDesign) {
                         IosFormCard {
-                            IosCardInlineInputCell(
-                                title = "Log Name",
-                                value = logName,
-                                onValueChange = { if (it.length <= 25) logName = it },
-                                placeholder = "My Log"
-                            )
-                            IosCardHorizontalDivider()
-                            IosCardInlineInputCell(
-                                title = "Callsign",
-                                value = callsign,
-                                onValueChange = {
-                                    callsignTouched = true
-                                    callsign = CallsignHelper.filterCallsign(it, maxLength = 30)
-                                },
-                                placeholder = "N0CALL",
-                                isError = callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign),
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
-                                )
-                            )
-                            IosCardHorizontalDivider()
-                            IosCardInlineInputCell(
-                                title = "Grid Square",
-                                value = gridSquare,
-                                onValueChange = { gridSquare = LocationHelper.filterGridSquare(it) },
-                                placeholder = "e.g. KM72",
-                                isError = gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare),
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
-                                )
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            if (callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign)) {
+                            IosCardTextRow {
                                 Text(
-                                    text = "Please enter a valid callsign",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(start = 12.dp)
+                                    text = "Log Name",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                            } else {
-                                Spacer(modifier = Modifier.width(1.dp))
+                                IosBorderlessTextField(
+                                    value = logName,
+                                    onValueChange = { if (it.length <= 25) logName = it },
+                                    placeholder = "",
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${logName.length}/25",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (logName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder
+                                )
                             }
+                            IosCardHorizontalDivider()
+                            IosCardTextRow {
+                                Text(
+                                    text = "Callsign",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = if (callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign)) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                IosBorderlessTextField(
+                                    value = callsign,
+                                    onValueChange = {
+                                        callsignTouched = true
+                                        callsign = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                    },
+                                    placeholder = "",
+                                    textAlign = TextAlign.End,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            IosCardHorizontalDivider()
+                            IosCardTextRow {
+                                Text(
+                                    text = "Grid Square",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = if (gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare)) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                IosBorderlessTextField(
+                                    value = gridSquare,
+                                    onValueChange = { gridSquare = LocationHelper.filterGridSquare(it) },
+                                    placeholder = "",
+                                    textAlign = TextAlign.End,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        if (callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign)) {
                             Text(
-                                text = "${logName.length}/25",
+                                text = "Please enter a valid callsign",
+                                color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (logName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
-                                modifier = Modifier.padding(end = 12.dp)
+                                modifier = Modifier.padding(start = 12.dp)
                             )
                         }
                     } else {

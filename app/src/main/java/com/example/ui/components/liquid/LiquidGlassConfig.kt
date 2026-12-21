@@ -100,67 +100,21 @@ fun rememberOpticalBevelBackdrop(
             val hPx = targetH.coerceIn(3f, minDim * 0.44f)
             val intensity = androidx.compose.ui.util.lerp(restingIntensity, pressedIntensity, progress)
 
-            // Outer neutral silver-crystal contrast stroke: [0.48 * H .. 0.72 * H]
-            // At rest: neutral silver-slate glass; on press/drag: subtle sky caustic bloom
-            val outerStroke = (hPx * 0.24f).coerceAtLeast(1.1f)
-            val outerInset = hPx * 0.60f
+            // Pure subtle neutral white specular light only (zero dark slate or blue glow rings)
+            val outerStroke = (hPx * 0.18f).coerceAtLeast(1f)
+            val outerInset = hPx * 0.55f
             val outerW = (w - outerInset * 2f).coerceAtLeast(1f)
             val outerH = (h - outerInset * 2f).coerceAtLeast(1f)
             val outerR = minOf(outerW, outerH) / 2f
 
-            val bandBrush = if (isDark) {
-                val c1 = lerp(Color(0xFFDCE4F2), primary, 0.14f + 0.24f * progress)
-                    .copy(alpha = (0.56f * intensity).coerceIn(0f, 1f))
-                val c2 = Color.White.copy(alpha = (0.42f * intensity).coerceIn(0f, 1f))
-                Brush.linearGradient(
-                    0f to c1,
-                    0.5f to c2,
-                    1f to c1,
-                    start = Offset.Zero,
-                    end = Offset(w, h)
-                )
-            } else {
-                val slateBase = Color(0xFF4E5B70)
-                val slateSoft = Color(0xFF6C788C)
-                val c1 = lerp(slateBase, primary, 0.16f + 0.34f * progress)
-                    .copy(alpha = (0.58f * intensity).coerceIn(0f, 1f))
-                val c2 = lerp(slateSoft, primary, 0.08f + 0.22f * progress)
-                    .copy(alpha = (0.44f * intensity).coerceIn(0f, 1f))
-                Brush.linearGradient(
-                    0f to c1,
-                    0.5f to c2,
-                    1f to c1,
-                    start = Offset.Zero,
-                    end = Offset(w, h)
-                )
-            }
-
+            val baseAlpha = if (isDark) 0.16f else 0.24f
+            val specColor = Color.White.copy(alpha = (baseAlpha * intensity).coerceIn(0f, 0.42f))
             drawRoundRect(
-                brush = bandBrush,
+                color = specColor,
                 topLeft = Offset(outerInset, outerInset),
                 size = Size(outerW, outerH),
                 cornerRadius = CornerRadius(outerR, outerR),
                 style = Stroke(width = outerStroke)
-            )
-
-            // Inner counter-specular stroke: [0.72 * H .. 0.88 * H] (sharp refraction edge at 0.72 * H)
-            val innerStroke = (hPx * 0.16f).coerceAtLeast(1f)
-            val innerInset = hPx * 0.80f
-            val innerW = (w - innerInset * 2f).coerceAtLeast(1f)
-            val innerH = (h - innerInset * 2f).coerceAtLeast(1f)
-            val innerR = minOf(innerW, innerH) / 2f
-            val counterColor = if (isDark) {
-                Color(0xFF080B11).copy(alpha = (0.86f * intensity).coerceIn(0f, 1f))
-            } else {
-                Color.White.copy(alpha = (0.96f * intensity).coerceIn(0f, 1f))
-            }
-
-            drawRoundRect(
-                color = counterColor,
-                topLeft = Offset(innerInset, innerInset),
-                size = Size(innerW, innerH),
-                cornerRadius = CornerRadius(innerR, innerR),
-                style = Stroke(width = innerStroke)
             )
         }
     }

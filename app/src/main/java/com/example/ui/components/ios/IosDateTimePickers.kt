@@ -125,8 +125,7 @@ fun IosUtcDatePickerSheet(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .padding(bottom = 16.dp)
         ) {
-            IosFormCard {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
                     // Header row: "December 2026 >"   "<"   ">"
                     Row(
                         modifier = Modifier
@@ -180,7 +179,7 @@ fun IosUtcDatePickerSheet(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Previous month",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -202,7 +201,7 @@ fun IosUtcDatePickerSheet(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = "Next month",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -366,7 +365,6 @@ fun IosUtcDatePickerSheet(
                             }
                         }
                     }
-                }
             }
         }
     }
@@ -380,8 +378,9 @@ private fun daysInMonth(year: Int, month: Int): Int {
 }
 
 /**
- * Authentic iOS 3-column cylindrical **Wheel Time Picker** (UTC `HH : MM : SS`)
- * with an optional quick toggle to numeric `ConnectedIosFieldTriple` keyboard entry.
+ * Compact iOS UTC Time Picker sheet matching `UtcTimePickerSheet` in `QsoEditView.swift`:
+ * centered `"Select Time (UTC)"` header and a single white card containing inline
+ * `HH | MM | SS` numeric fields on the translucent frosted sheet.
  */
 @Composable
 fun IosUtcTimePickerSheet(
@@ -393,17 +392,13 @@ fun IosUtcTimePickerSheet(
     val initialCal = remember(initialMillis) {
         Calendar.getInstance(UTC_TZ).apply { timeInMillis = initialMillis }
     }
-    var hour by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
-    var minute by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
-    var second by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.SECOND)) }
+    val initialHour = initialCal.get(Calendar.HOUR_OF_DAY)
+    val initialMinute = initialCal.get(Calendar.MINUTE)
+    val initialSecond = initialCal.get(Calendar.SECOND)
 
-    var useKeyboardInput by remember { mutableStateOf(false) }
-    var hourText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", hour)) }
-    var minuteText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", minute)) }
-    var secondText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", second)) }
-
-    val hours = remember { (0..23).map { String.format(Locale.US, "%02d", it) } }
-    val minutesAndSeconds = remember { (0..59).map { String.format(Locale.US, "%02d", it) } }
+    var hourText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialHour)) }
+    var minuteText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialMinute)) }
+    var secondText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialSecond)) }
 
     IosModalSheet(
         onDismissRequest = onDismiss,
@@ -411,9 +406,9 @@ fun IosUtcTimePickerSheet(
         leadingActionLabel = "Cancel",
         trailingActionLabel = "OK",
         onTrailingAction = {
-            val h = if (useKeyboardInput) (hourText.toIntOrNull() ?: hour).coerceIn(0, 23) else hour
-            val m = if (useKeyboardInput) (minuteText.toIntOrNull() ?: minute).coerceIn(0, 59) else minute
-            val s = if (useKeyboardInput) (secondText.toIntOrNull() ?: second).coerceIn(0, 59) else second
+            val h = (hourText.toIntOrNull() ?: initialHour).coerceIn(0, 23)
+            val m = (minuteText.toIntOrNull() ?: initialMinute).coerceIn(0, 59)
+            val s = (secondText.toIntOrNull() ?: initialSecond).coerceIn(0, 59)
             val merged = Calendar.getInstance(UTC_TZ).apply {
                 timeInMillis = initialMillis
                 set(Calendar.HOUR_OF_DAY, h)
@@ -427,184 +422,107 @@ fun IosUtcTimePickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .padding(bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "UTC Time (HH : MM : SS)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = IosTokens.placeholder
-                )
-                LiquidGlassTextButton(
-                    onClick = {
-                        if (useKeyboardInput) {
-                            hour = (hourText.toIntOrNull() ?: hour).coerceIn(0, 23)
-                            minute = (minuteText.toIntOrNull() ?: minute).coerceIn(0, 59)
-                            second = (secondText.toIntOrNull() ?: second).coerceIn(0, 59)
-                        } else {
-                            hourText = String.format(Locale.US, "%02d", hour)
-                            minuteText = String.format(Locale.US, "%02d", minute)
-                            secondText = String.format(Locale.US, "%02d", second)
-                        }
-                        useKeyboardInput = !useKeyboardInput
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            IosFormCard(cornerRadius = 22.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (useKeyboardInput) Icons.Rounded.Schedule else Icons.Rounded.Dialpad,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (useKeyboardInput) "Wheel" else "Type",
-                        fontSize = 13.sp
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "HH",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IosBorderlessTextField(
+                            value = hourText,
+                            onValueChange = { raw ->
+                                hourText = raw.filter { it.isDigit() }.take(2)
+                            },
+                            placeholder = "00",
+                            textAlign = TextAlign.Center,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    IosCardVerticalDivider(height = 24.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "MM",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IosBorderlessTextField(
+                            value = minuteText,
+                            onValueChange = { raw ->
+                                minuteText = raw.filter { it.isDigit() }.take(2)
+                            },
+                            placeholder = "00",
+                            textAlign = TextAlign.Center,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    IosCardVerticalDivider(height = 24.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "SS",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IosBorderlessTextField(
+                            value = secondText,
+                            onValueChange = { raw ->
+                                secondText = raw.filter { it.isDigit() }.take(2)
+                            },
+                            placeholder = "00",
+                            textAlign = TextAlign.Center,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
-            if (useKeyboardInput) {
-                IosFormCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text("HH", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                            IosBorderlessTextField(
-                                value = hourText,
-                                onValueChange = { raw ->
-                                    val f = raw.filter { it.isDigit() }.take(2)
-                                    hourText = f
-                                },
-                                placeholder = "00",
-                                textAlign = TextAlign.Center,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        IosCardVerticalDivider()
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text("MM", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                            IosBorderlessTextField(
-                                value = minuteText,
-                                onValueChange = { raw ->
-                                    val f = raw.filter { it.isDigit() }.take(2)
-                                    minuteText = f
-                                },
-                                placeholder = "00",
-                                textAlign = TextAlign.Center,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        IosCardVerticalDivider()
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text("SS", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                            IosBorderlessTextField(
-                                value = secondText,
-                                onValueChange = { raw ->
-                                    val f = raw.filter { it.isDigit() }.take(2)
-                                    secondText = f
-                                },
-                                placeholder = "00",
-                                textAlign = TextAlign.Center,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(60.dp))
-            } else {
-                IosFormCard {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .height(200.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Subtle rounded grey selection highlight bar across the center row
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(IosTokens.separator.copy(alpha = 0.50f))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            IosWheelPickerColumn(
-                                items = hours,
-                                selectedIndex = hour,
-                                onIndexSelected = { hour = it },
-                                modifier = Modifier.weight(1f),
-                                itemHeight = 40.dp,
-                                visibleCount = 5
-                            )
-                            Text(
-                                text = ":",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                            IosWheelPickerColumn(
-                                items = minutesAndSeconds,
-                                selectedIndex = minute,
-                                onIndexSelected = { minute = it },
-                                modifier = Modifier.weight(1f),
-                                itemHeight = 40.dp,
-                                visibleCount = 5
-                            )
-                            Text(
-                                text = ":",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                            IosWheelPickerColumn(
-                                items = minutesAndSeconds,
-                                selectedIndex = second,
-                                onIndexSelected = { second = it },
-                                modifier = Modifier.weight(1f),
-                                itemHeight = 40.dp,
-                                visibleCount = 5
-                            )
-                        }
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(48.dp))
         }
     }
 }

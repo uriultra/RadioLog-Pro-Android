@@ -38,6 +38,7 @@ import com.example.ui.screens.QsoEditScreen
 import com.example.ui.screens.QsoListScreen
 import com.example.data.effectiveLiquidGlassEnabled
 import com.example.ui.components.ios.IosAlertDialog
+import com.example.ui.components.ios.IosOverlayHost
 import com.example.ui.components.liquid.LiquidGlassTextButton
 import com.example.ui.theme.MyApplicationTheme
 
@@ -488,6 +489,7 @@ class MainActivity : ComponentActivity() {
                     },
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    IosOverlayHost {
                     if (failsafePopup != null) {
                         val popup = failsafePopup!!
                         if (effectiveLiquidGlassEnabled) {
@@ -780,6 +782,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             androidx.compose.material3.CircularProgressIndicator()
                         }
+                    }
                     }
                 }
             }
