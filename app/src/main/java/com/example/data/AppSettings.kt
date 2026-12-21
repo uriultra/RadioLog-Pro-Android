@@ -25,3 +25,6 @@ val AppSettings?.effectiveAnimationsEnabled: Boolean
 
 val AppSettings?.effectiveLiquidGlassEnabled: Boolean
     get() = this?.liquidGlassEnabled != false
+
+val AppSettings?.effectiveIosDesignEnabled: Boolean
+    get() = effectiveLiquidGlassEnabled

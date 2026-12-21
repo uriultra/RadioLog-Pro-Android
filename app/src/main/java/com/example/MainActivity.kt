@@ -37,6 +37,7 @@ import com.example.ui.QsoViewModelFactory
 import com.example.ui.screens.QsoEditScreen
 import com.example.ui.screens.QsoListScreen
 import com.example.data.effectiveLiquidGlassEnabled
+import com.example.ui.components.ios.IosAlertDialog
 import com.example.ui.components.liquid.LiquidGlassTextButton
 import com.example.ui.theme.MyApplicationTheme
 
@@ -309,7 +310,16 @@ class MainActivity : ComponentActivity() {
           color = MaterialTheme.colorScheme.background
         ) {
           if (showNoInternetDialog && !isOnline) {
-            androidx.compose.material3.AlertDialog(
+            if (effectiveLiquidGlassEnabled) {
+              IosAlertDialog(
+                onDismissRequest = { showNoInternetDialog = false },
+                title = "No Internet Connection",
+                message = "No internet connection, some features may be unavailable.",
+                confirmText = "OK",
+                onConfirm = { showNoInternetDialog = false }
+              )
+            } else {
+              androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showNoInternetDialog = false },
                 icon = {
                     androidx.compose.material3.Icon(
@@ -346,7 +356,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            )
+              )
+            }
           }
 
           if (isOnline && !isAutoTimeEnabled) {
@@ -367,7 +378,22 @@ class MainActivity : ComponentActivity() {
             )
           }
           if (showPolicyUpdate) {
-            androidx.compose.material3.AlertDialog(
+            if (effectiveLiquidGlassEnabled) {
+              IosAlertDialog(
+                onDismissRequest = {
+                  com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                  showPolicyUpdate = false
+                },
+                title = "Policies Updated",
+                message = policyUpdateMessage,
+                confirmText = "OK",
+                onConfirm = {
+                  com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                  showPolicyUpdate = false
+                }
+              )
+            } else {
+              androidx.compose.material3.AlertDialog(
                 onDismissRequest = { 
                     com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
                     showPolicyUpdate = false
@@ -403,7 +429,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            )
+              )
+            }
           }
           if (appUpdateResult != null && appUpdateResult!!.isUpdateAvailable) {
             AppUpdateDialog(

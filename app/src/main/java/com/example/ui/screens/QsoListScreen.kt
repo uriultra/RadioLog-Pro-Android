@@ -45,7 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -54,6 +56,15 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.data.AppSettings
+import com.example.ui.components.ios.IosBorderlessTextField
+import com.example.ui.components.ios.IosCardHorizontalDivider
+import com.example.ui.components.ios.IosCardVerticalDivider
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosLiquidGlassPopupMenu
+import com.example.ui.components.ios.IosPopupMenuItem
+import com.example.ui.components.ios.IosPopupMenuSection
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.ios.iosInsetGroupedListShape
 import com.example.ui.components.liquid.LiquidGlassBottomDock
 import com.example.ui.components.liquid.LiquidGlassButton
 import com.example.ui.components.liquid.LiquidGlassChip
@@ -269,49 +280,78 @@ fun QsoListScreen(
                                     }
                                 }
                             }
-                            DropdownMenu(
-                                expanded = showLogSwitcherMenu,
-                                onDismissRequest = { showLogSwitcherMenu = false },
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.heightIn(max = 256.dp)
-                            ) {
-                                allProfiles.forEach { profile ->
-                                    val isSelected = profile.id == currentProfile?.id
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(
-                                                    text = profile.logName,
-                                                    fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
-                                                    maxLines = 1,
-                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            if (isLiquidGlass) {
+                                val menuSections = remember(allProfiles, currentProfile?.id) {
+                                    listOf(
+                                        IosPopupMenuSection(
+                                            items = allProfiles.map { profile ->
+                                                IosPopupMenuItem(
+                                                    id = profile.id.toString(),
+                                                    title = profile.logName,
+                                                    subtitle = profile.callsign.takeIf { it.isNotBlank() }
                                                 )
-                                                if (profile.callsign.isNotBlank()) {
+                                            }
+                                        )
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = showLogSwitcherMenu,
+                                    onDismissRequest = { showLogSwitcherMenu = false },
+                                    sections = menuSections,
+                                    selectedId = currentProfile?.id?.toString() ?: "",
+                                    onSelect = { selectedIdStr ->
+                                        val profile = allProfiles.firstOrNull { it.id.toString() == selectedIdStr }
+                                        if (profile != null && profile.id != currentProfile?.id) {
+                                            viewModel.switchProfile(profile.id)
+                                        }
+                                    },
+                                    maxHeight = 285.dp
+                                )
+                            } else {
+                                DropdownMenu(
+                                    expanded = showLogSwitcherMenu,
+                                    onDismissRequest = { showLogSwitcherMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.heightIn(max = 256.dp)
+                                ) {
+                                    allProfiles.forEach { profile ->
+                                        val isSelected = profile.id == currentProfile?.id
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
                                                     Text(
-                                                        text = profile.callsign,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        text = profile.logName,
+                                                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                    )
+                                                    if (profile.callsign.isNotBlank()) {
+                                                        Text(
+                                                            text = profile.callsign,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            trailingIcon = {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = "Current",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
+                                            },
+                                            onClick = {
+                                                showLogSwitcherMenu = false
+                                                if (!isSelected) {
+                                                    viewModel.switchProfile(profile.id)
+                                                }
                                             }
-                                        },
-                                        trailingIcon = {
-                                            if (isSelected) {
-                                                Icon(
-                                                    Icons.Default.Check,
-                                                    contentDescription = "Current",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            showLogSwitcherMenu = false
-                                            if (!isSelected) {
-                                                viewModel.switchProfile(profile.id)
-                                            }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -551,12 +591,18 @@ fun QsoListScreen(
                                                     state = listState,
                                                     modifier = Modifier.fillMaxSize(),
                                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    verticalArrangement = Arrangement.spacedBy(if (isLiquidGlass) 0.dp else 8.dp)
                                                 ) {
-                                                    items(filteredQsos, key = { it.id }) { qso ->
+                                                    items(
+                                                        count = filteredQsos.size,
+                                                        key = { filteredQsos[it].id }
+                                                    ) { index ->
+                                                        val qso = filteredQsos[index]
                                                         QsoItemCard(
-                                                            qso = qso, 
+                                                            qso = qso,
                                                             onClick = { onQsoClick(qso) },
+                                                            groupedIndex = index,
+                                                            groupedCount = filteredQsos.size,
                                                             modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
@@ -701,12 +747,18 @@ fun QsoListScreen(
                                                     state = listState,
                                                     modifier = Modifier.fillMaxSize(),
                                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 140.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    verticalArrangement = Arrangement.spacedBy(if (isLiquidGlass) 0.dp else 8.dp)
                                                 ) {
-                                                    items(filteredQsos, key = { it.id }) { qso ->
+                                                    items(
+                                                        count = filteredQsos.size,
+                                                        key = { filteredQsos[it].id }
+                                                    ) { index ->
+                                                        val qso = filteredQsos[index]
                                                         QsoItemCard(
-                                                            qso = qso, 
+                                                            qso = qso,
                                                             onClick = { onQsoClick(qso) },
+                                                            groupedIndex = index,
+                                                            groupedCount = filteredQsos.size,
                                                             modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
@@ -948,7 +1000,101 @@ fun QsoListScreen(
 }
 
 @Composable
-fun QsoItemCard(qso: Qso, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun QsoItemCard(
+    qso: Qso,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    groupedIndex: Int = 0,
+    groupedCount: Int = 1
+) {
+    if (LocalLiquidGlassEnabled.current) {
+        val rowShape = iosInsetGroupedListShape(groupedIndex, groupedCount, cornerRadius = 20.dp)
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .background(IosTokens.listRowBackground, rowShape)
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = qso.callsign.ifEmpty { "UNKNOWN" },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val details = listOf(
+                        qso.frequency.ifEmpty { "-" },
+                        qso.mode.ifEmpty { "-" },
+                        "${qso.rstSent.ifEmpty { "-" }}/${qso.rstReceived.ifEmpty { "-" }}"
+                    ).joinToString(" • ")
+                    Text(
+                        text = details,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    val flag = getFlagEmojiForCountry(qso.country)
+                    val displayCountry = if (flag.isNotEmpty()) "$flag ${qso.country}" else qso.country.ifEmpty { "Unknown" }
+                    Text(
+                        text = displayCountry,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End
+                    )
+                    val dateFormat = remember {
+                        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                            timeZone = java.util.TimeZone.getTimeZone("UTC")
+                        }
+                    }
+                    val timeFormat = remember {
+                        SimpleDateFormat("HH:mm", Locale.US).apply {
+                            timeZone = java.util.TimeZone.getTimeZone("UTC")
+                        }
+                    }
+                    val dateObj = Date(qso.startDate)
+                    Text(
+                        text = "${dateFormat.format(dateObj)} • ${timeFormat.format(dateObj)}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (groupedIndex < groupedCount - 1) {
+                IosCardHorizontalDivider(startIndent = 16.dp, endIndent = 0.dp)
+            }
+        }
+        return
+    }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -1325,6 +1471,349 @@ fun QsoSearchBar(
         QsoSearchCriterion.BAND -> selectedBand.isNotBlank() && selectedBand != "All"
         QsoSearchCriterion.MODE -> selectedMode.isNotBlank() && selectedMode != "All"
         else -> query.isNotBlank()
+    }
+
+    if (LocalLiquidGlassEnabled.current) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IosFormCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: Criterion popup menu matching QsoSearchBarView in QsoListView.swift
+                    Box(modifier = Modifier.width(138.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { criterionExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = criterion.displayName,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        val critSections = remember {
+                            listOf(
+                                IosPopupMenuSection(
+                                    items = QsoSearchCriterion.values().map {
+                                        IosPopupMenuItem(id = it.name, title = it.displayName)
+                                    }
+                                )
+                            )
+                        }
+                        IosLiquidGlassPopupMenu(
+                            expanded = criterionExpanded,
+                            onDismissRequest = { criterionExpanded = false },
+                            sections = critSections,
+                            selectedId = criterion.name,
+                            onSelect = { id ->
+                                QsoSearchCriterion.values().firstOrNull { it.name == id }?.let {
+                                    onCriterionChange(it)
+                                }
+                            },
+                            maxHeight = 320.dp
+                        )
+                    }
+
+                    IosCardVerticalDivider(height = 24.dp)
+
+                    // Right: Filter popup menu or borderless iOS search input
+                    when (criterion) {
+                        QsoSearchCriterion.DXCC -> {
+                            var expanded by remember { mutableStateOf(false) }
+                            val entities = remember { listOf("All") + com.example.network.getAllDxccEntityNames() }
+                            val active = selectedDxcc.ifBlank { "All" }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { expanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (active == "All") "All DXCC" else active,
+                                        color = if (active == "All") IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    options = entities,
+                                    selectedId = active,
+                                    onSelect = onDxccChange,
+                                    alignEnd = true
+                                )
+                            }
+                        }
+                        QsoSearchCriterion.CQ_ZONE -> {
+                            var expanded by remember { mutableStateOf(false) }
+                            val zones = remember {
+                                listOf(IosPopupMenuSection(items = (listOf("All") + (1..40).map { it.toString() }).map {
+                                    IosPopupMenuItem(id = it, title = if (it == "All") "All" else "Zone $it")
+                                }))
+                            }
+                            val active = selectedCqZone.ifBlank { "All" }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { expanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (active == "All") "All Zones" else "Zone $active",
+                                        color = if (active == "All") IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    sections = zones,
+                                    selectedId = active,
+                                    onSelect = onCqZoneChange,
+                                    alignEnd = true
+                                )
+                            }
+                        }
+                        QsoSearchCriterion.ITU_ZONE -> {
+                            var expanded by remember { mutableStateOf(false) }
+                            val zones = remember {
+                                listOf(IosPopupMenuSection(items = (listOf("All") + (1..90).map { it.toString() }).map {
+                                    IosPopupMenuItem(id = it, title = if (it == "All") "All" else "Zone $it")
+                                }))
+                            }
+                            val active = selectedItuZone.ifBlank { "All" }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { expanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (active == "All") "All Zones" else "Zone $active",
+                                        color = if (active == "All") IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    sections = zones,
+                                    selectedId = active,
+                                    onSelect = onItuZoneChange,
+                                    alignEnd = true
+                                )
+                            }
+                        }
+                        QsoSearchCriterion.BAND -> {
+                            var expanded by remember { mutableStateOf(false) }
+                            val bands = remember {
+                                listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm", "submm")
+                            }
+                            val active = selectedBand.ifBlank { "All" }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { expanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (active == "All") "All Bands" else active,
+                                        color = if (active == "All") IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    options = bands,
+                                    selectedId = active,
+                                    onSelect = onBandChange,
+                                    alignEnd = true
+                                )
+                            }
+                        }
+                        QsoSearchCriterion.MODE -> {
+                            var expanded by remember { mutableStateOf(false) }
+                            val modes = remember { listOf("All") + com.example.util.ModeUtils.SUPPORTED_MODES }
+                            val active = selectedMode.ifBlank { "All" }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { expanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (active == "All") "All Modes" else active,
+                                        color = if (active == "All") IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IosLiquidGlassPopupMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    options = modes,
+                                    selectedId = active,
+                                    onSelect = onModeChange,
+                                    alignEnd = true
+                                )
+                            }
+                        }
+                        else -> {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = IosTokens.placeholder,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                IosBorderlessTextField(
+                                    value = query,
+                                    onValueChange = { input ->
+                                        val filtered = when (criterion) {
+                                            QsoSearchCriterion.RST_SENT,
+                                            QsoSearchCriterion.RST_RECEIVED,
+                                            QsoSearchCriterion.RST_SENT_AND_RECEIVED -> filterRstSearchInput(input)
+                                            QsoSearchCriterion.GRID_SQUARE -> filterGridSquareSearchInput(input).uppercase()
+                                            else -> input
+                                        }
+                                        onQueryChange(filtered)
+                                    },
+                                    placeholder = "Search...",
+                                    keyboardOptions = when (criterion) {
+                                        QsoSearchCriterion.FREQUENCY -> androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                                        QsoSearchCriterion.GRID_SQUARE,
+                                        QsoSearchCriterion.CALLSIGN -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                                        else -> androidx.compose.foundation.text.KeyboardOptions.Default
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (query.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Default.Cancel,
+                                        contentDescription = "Clear",
+                                        tint = IosTokens.placeholder,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { onQueryChange("") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isSearchUsed) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(IosTokens.listRowBackground)
+                        .clickable(onClick = onClearSearch)
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Clear Search",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        return
     }
 
     BoxWithConstraints(

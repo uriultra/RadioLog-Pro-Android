@@ -25,6 +25,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.network.AppUpdateChecker
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 
 @Composable
 fun AppUpdateDialog(
@@ -67,7 +69,7 @@ fun AppUpdateDialog(
                     .widthIn(max = 440.dp),
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = if (LocalLiquidGlassEnabled.current) IosTokens.listRowBackground else MaterialTheme.colorScheme.surface
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
             ) {

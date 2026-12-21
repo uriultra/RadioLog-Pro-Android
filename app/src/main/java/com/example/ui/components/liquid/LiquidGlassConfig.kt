@@ -19,9 +19,17 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
 /**
- * Whether iOS-style Liquid Glass UI is currently active across the app.
+ * Whether iOS-style Liquid Glass UI / iOS Design is currently active across the app.
  */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { false }
+
+/**
+ * Semantic alias for [LocalLiquidGlassEnabled] when switching between iOS Design and Android Material 3 design.
+ */
+val LocalIosDesignEnabled get() = LocalLiquidGlassEnabled
+
+val isIosDesignEnabled: Boolean
+    @Composable get() = LocalLiquidGlassEnabled.current
 
 /**
  * Whether interactive spring/morph animations are enabled for Liquid Glass components.
