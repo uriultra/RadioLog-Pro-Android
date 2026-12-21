@@ -37,6 +37,7 @@ import com.example.ui.QsoViewModelFactory
 import com.example.ui.screens.QsoEditScreen
 import com.example.ui.screens.QsoListScreen
 import com.example.data.effectiveLiquidGlassEnabled
+import com.example.ui.components.ios.IosAlertDialog
 import com.example.ui.components.liquid.LiquidGlassTextButton
 import com.example.ui.theme.MyApplicationTheme
 
@@ -489,92 +490,113 @@ class MainActivity : ComponentActivity() {
                 ) {
                     if (failsafePopup != null) {
                         val popup = failsafePopup!!
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
-                            properties = androidx.compose.ui.window.DialogProperties(
-                                dismissOnBackPress = false,
+                        if (effectiveLiquidGlassEnabled) {
+                            IosAlertDialog(
+                                onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
+                                title = popup.title,
+                                message = popup.message,
+                                confirmText = "OK",
+                                onConfirm = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
                                 dismissOnClickOutside = false
-                            ),
-                            icon = {
-                                androidx.compose.material3.Icon(
-                                    imageVector = if (popup.isReactivatedAlert) androidx.compose.material.icons.Icons.Default.CheckCircle
-                                    else if (popup.isPausedAlert) androidx.compose.material.icons.Icons.Default.PauseCircle
-                                    else androidx.compose.material.icons.Icons.Default.WifiOff,
-                                    contentDescription = null,
-                                    tint = if (popup.isReactivatedAlert) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.error
-                                )
-                            },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 6.dp,
-                            title = {
-                                androidx.compose.material3.Text(
-                                    popup.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            text = {
-                                androidx.compose.material3.Text(
-                                    popup.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            confirmButton = {
-                                LiquidGlassTextButton(
-                                    onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) }
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "OK",
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) },
+                                properties = androidx.compose.ui.window.DialogProperties(
+                                    dismissOnBackPress = false,
+                                    dismissOnClickOutside = false
+                                ),
+                                icon = {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = if (popup.isReactivatedAlert) androidx.compose.material.icons.Icons.Default.CheckCircle
+                                        else if (popup.isPausedAlert) androidx.compose.material.icons.Icons.Default.PauseCircle
+                                        else androidx.compose.material.icons.Icons.Default.WifiOff,
+                                        contentDescription = null,
+                                        tint = if (popup.isReactivatedAlert) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error
                                     )
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 6.dp,
+                                title = {
+                                    androidx.compose.material3.Text(
+                                        popup.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                text = {
+                                    androidx.compose.material3.Text(
+                                        popup.message,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                confirmButton = {
+                                    LiquidGlassTextButton(
+                                        onClick = { com.example.billing.SubscriptionFailsafeManager.dismissPopup(context) }
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "OK",
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
                     if (showNoInternetDialog && !isOnline && failsafePopup == null) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showNoInternetDialog = false },
-                            icon = {
-                                androidx.compose.material3.Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Default.WifiOff,
-                                    contentDescription = "No Internet Connection",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 6.dp,
-                            title = {
-                                androidx.compose.material3.Text(
-                                    "No Internet Connection",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            text = {
-                                androidx.compose.material3.Text(
-                                    "No internet connection, some features may be unavailable.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            confirmButton = {
-                                LiquidGlassTextButton(
-                                    onClick = { showNoInternetDialog = false }
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "OK",
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
+                        if (effectiveLiquidGlassEnabled) {
+                            IosAlertDialog(
+                                onDismissRequest = { showNoInternetDialog = false },
+                                title = "No Internet Connection",
+                                message = "No internet connection, some features may be unavailable.",
+                                confirmText = "OK",
+                                onConfirm = { showNoInternetDialog = false }
+                            )
+                        } else {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { showNoInternetDialog = false },
+                                icon = {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.WifiOff,
+                                        contentDescription = "No Internet Connection",
+                                        tint = MaterialTheme.colorScheme.error
                                     )
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 6.dp,
+                                title = {
+                                    androidx.compose.material3.Text(
+                                        "No Internet Connection",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                text = {
+                                    androidx.compose.material3.Text(
+                                        "No internet connection, some features may be unavailable.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                confirmButton = {
+                                    LiquidGlassTextButton(
+                                        onClick = { showNoInternetDialog = false }
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "OK",
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
                     if (isOnline && !isAutoTimeEnabled && failsafePopup == null) {
@@ -595,43 +617,59 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (showPolicyUpdate) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = {
-                                com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
-                                showPolicyUpdate = false
-                            },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                            title = {
-                                androidx.compose.material3.Text(
-                                    "Policies Updated",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            text = {
-                                androidx.compose.material3.Text(
-                                    policyUpdateMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            confirmButton = {
-                                LiquidGlassTextButton(
-                                    onClick = {
-                                        com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
-                                        showPolicyUpdate = false
-                                    }
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "OK",
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                        if (effectiveLiquidGlassEnabled) {
+                            IosAlertDialog(
+                                onDismissRequest = {
+                                    com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                                    showPolicyUpdate = false
+                                },
+                                title = "Policies Updated",
+                                message = policyUpdateMessage,
+                                confirmText = "OK",
+                                onConfirm = {
+                                    com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                                    showPolicyUpdate = false
                                 }
-                            }
-                        )
+                            )
+                        } else {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = {
+                                    com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                                    showPolicyUpdate = false
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp,
+                                title = {
+                                    androidx.compose.material3.Text(
+                                        "Policies Updated",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                text = {
+                                    androidx.compose.material3.Text(
+                                        policyUpdateMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                confirmButton = {
+                                    LiquidGlassTextButton(
+                                        onClick = {
+                                            com.example.network.PolicyUpdateChecker.acknowledgeUpdate(context, policyUpdateResult)
+                                            showPolicyUpdate = false
+                                        }
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "OK",
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                     if (appUpdateResult != null && appUpdateResult!!.isUpdateAvailable) {
                         AppUpdateDialog(

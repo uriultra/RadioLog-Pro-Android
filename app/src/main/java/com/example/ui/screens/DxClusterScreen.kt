@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -48,12 +51,30 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.network.DxSpot
 import com.example.network.formattedFrequency
 import com.example.ui.DxClusterViewModel
+import com.example.ui.components.ios.IosBackButton
+import com.example.ui.components.ios.IosBorderlessTextField
+import com.example.ui.components.ios.IosCardHorizontalDivider
+import com.example.ui.components.ios.IosCardInlineInputCell
+import com.example.ui.components.ios.IosCardInlineValueCell
+import com.example.ui.components.ios.IosCardPopupPickerCell
+import com.example.ui.components.ios.IosCardTextRow
+import com.example.ui.components.ios.IosCardVerticalDivider
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosModalSheet
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.ios.IosUtcDatePickerSheet
+import com.example.ui.components.ios.IosUtcTimePickerSheet
+import com.example.ui.components.ios.iosInsetGroupedListShape
+import com.example.ui.components.liquid.LiquidGlassSlider as Slider
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 import com.example.util.CallsignHelper
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -296,30 +317,57 @@ fun EmbeddedDxClusterScreen(
                     }
                 }
             } else {
+                val isIosDesign = LocalLiquidGlassEnabled.current
                 if (!isOnline || error != null) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    if (isIosDesign) {
+                        IosFormCard(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.WifiOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f))
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WifiOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "There is a problem with the connection. Please try again later.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    } else {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
                             )
-                            Text(
-                                text = "There is a problem with the connection. Please try again later.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WifiOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "There is a problem with the connection. Please try again later.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -328,9 +376,27 @@ fun EmbeddedDxClusterScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
                 ) {
-                    items(filteredSpots) { spot ->
-                        DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    if (isIosDesign) {
+                        itemsIndexed(filteredSpots) { index, spot ->
+                            val rowShape = iosInsetGroupedListShape(index, filteredSpots.size)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .clip(rowShape)
+                                    .background(IosTokens.listRowBackground)
+                            ) {
+                                DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
+                                if (index < filteredSpots.lastIndex) {
+                                    IosCardHorizontalDivider(startIndent = 16.dp, endIndent = 16.dp)
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredSpots) { spot ->
+                            DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        }
                     }
                     item {
                         Spacer(modifier = Modifier.height(32.dp))
@@ -410,6 +476,102 @@ fun FilterDialog(
     val modeOptions = listOf("All", "SSB", "CW", "DIGI")
     val countryOptions = remember {
         listOf("All") + com.example.network.getAllDxccEntityNames()
+    }
+    val hasActiveFilters = country != "All" || itu != "All" || cq != "All" || continent != "All" || band != "All" || mode != "All"
+
+    if (LocalLiquidGlassEnabled.current) {
+        IosModalSheet(
+            onDismissRequest = onDismiss,
+            title = "Filter DX Cluster",
+            leadingActionLabel = "Cancel",
+            trailingActionLabel = "Apply",
+            onTrailingAction = { onApply(country, itu, cq, continent, band, mode) }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IosFormCard {
+                    IosCardPopupPickerCell(
+                        title = "Country",
+                        displayValue = country,
+                        options = countryOptions,
+                        selectedId = country,
+                        onSelect = { country = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardPopupPickerCell(
+                        title = "ITU Zone",
+                        displayValue = itu,
+                        options = ituOptions,
+                        selectedId = itu,
+                        onSelect = { itu = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardPopupPickerCell(
+                        title = "CQ Zone",
+                        displayValue = cq,
+                        options = cqOptions,
+                        selectedId = cq,
+                        onSelect = { cq = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardPopupPickerCell(
+                        title = "Continent",
+                        displayValue = continent,
+                        options = continentOptions,
+                        selectedId = continent,
+                        onSelect = { continent = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardPopupPickerCell(
+                        title = "Band",
+                        displayValue = band,
+                        options = bandOptions,
+                        selectedId = band,
+                        onSelect = { band = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardPopupPickerCell(
+                        title = "Mode",
+                        displayValue = mode,
+                        options = modeOptions,
+                        selectedId = mode,
+                        onSelect = { mode = it },
+                        showUpDownChevron = true
+                    )
+                }
+
+                if (hasActiveFilters) {
+                    IosFormCard {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onApply("All", "All", "All", "All", "All", "All") }
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Clear Filters",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = IosTokens.destructive,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     AlertDialog(
@@ -586,6 +748,86 @@ fun AddSpotDialog(
 
     fun isValidCallsign(call: String): Boolean {
         return CallsignHelper.isValidCallsign(call)
+    }
+
+    val isFormValid = !isLoading && isValidCallsign(deCall) && isValidCallsign(dxCall) && freqStr.toDoubleOrNull() != null
+    if (LocalLiquidGlassEnabled.current) {
+        IosModalSheet(
+            onDismissRequest = onDismiss,
+            title = "Report DX Spot",
+            leadingActionLabel = "Cancel",
+            trailingActionLabel = if (isLoading) "..." else "Post",
+            trailingEnabled = isFormValid,
+            onTrailingAction = {
+                val freq = freqStr.toDoubleOrNull() ?: return@IosModalSheet
+                onPost(deCall, dxCall, freq, info)
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IosFormCard {
+                    IosCardInlineInputCell(
+                        title = "Your Call (DE)",
+                        value = deCall,
+                        onValueChange = { deCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
+                        placeholder = "N0CALL",
+                        isError = deCall.isNotEmpty() && !isValidCallsign(deCall),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardInlineInputCell(
+                        title = "DX Callsign",
+                        value = dxCall,
+                        onValueChange = { dxCall = CallsignHelper.filterCallsign(it, maxLength = 30) },
+                        placeholder = "DX0CALL",
+                        isError = dxCall.isNotEmpty() && !isValidCallsign(dxCall),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardInlineInputCell(
+                        title = "Frequency",
+                        value = freqStr,
+                        onValueChange = { newText ->
+                            val filtered = newText.replace(',', '.').filter { char -> char.isDigit() || char == '.' }
+                            if (filtered.count { char -> char == '.' } <= 1) {
+                                val parts = filtered.split('.')
+                                if (parts.size == 1 || (parts.size == 2 && parts[1].length <= 2)) {
+                                    freqStr = filtered
+                                }
+                            }
+                        },
+                        placeholder = "14074.0",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        trailingContent = {
+                            Text(
+                                text = "kHz",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IosTokens.placeholder
+                            )
+                        }
+                    )
+                    IosCardHorizontalDivider()
+                    IosCardTextRow(minHeight = 50.dp) {
+                        IosBorderlessTextField(
+                            value = info,
+                            onValueChange = { info = it },
+                            placeholder = "Info / Comments",
+                            singleLine = false,
+                            minLines = 1,
+                            maxLines = 4,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     AlertDialog(
@@ -792,21 +1034,31 @@ fun DxSpotLogPage(
         com.example.util.ModeUtils.getReportOptionsForMode(qso.mode)
     }
 
+    val isIosDesign = LocalLiquidGlassEnabled.current
+    val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
+    val isInvalidFreq = qso.frequency.isNotBlank() && getBandFromFreq(qso.frequency).isBlank()
+    val isGeoLocked = isQrzConnected && isOnline
+    val showQrz = isOnline && isValidCallsign(qso.callsign)
+    val showPrev = matchingPreviousQsos.isNotEmpty()
+    val modeSections = remember { buildIosModeMenuSections() }
+
     BackHandler {
         onDismiss()
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = if (isEmbeddedInSplitPane) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
                 windowInsets = if (isEmbeddedInSplitPane) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
                 title = { Text("Log DX Spot", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+                    IosBackButton(onClick = onDismiss)
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { padding ->
@@ -815,39 +1067,128 @@ fun DxSpotLogPage(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 16.dp, vertical = if (isIosDesign) 10.dp else 4.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isIosDesign) 12.dp else 8.dp)
         ) {
-            // Callsign and Flag
-            OutlinedTextField(
-                value = qso.callsign,
-                onValueChange = {
-                    val f = CallsignHelper.filterCallsign(it, maxLength = 30)
-                    if (f != qso.callsign) {
-                        isCallsignChangedByUser = true
-                        isNameManuallyEntered = false
-                        isGridManuallyEntered = false
-                        qso = qso.copy(
-                            callsign = f,
-                            operatorName = "",
-                            country = "",
-                            dxcc = "",
-                            ituZone = "",
-                            cqZone = "",
-                            gridSquare = ""
-                        )
-                    }
-                },
-                label = { Text("Callsign") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                isError = callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign),
-                trailingIcon = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(end = 4.dp)
+            val statusChips: @Composable () -> Unit = {
+                if (showQrz || showPrev) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                     ) {
+                        if (showQrz) {
+                            AssistChip(
+                                onClick = { com.example.util.ExternalBrowserHelper.openQrzCallsign(context, qso.callsign) },
+                                label = { Text("QRZ.com", maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open in browser",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            )
+                        }
+                        if (showPrev) {
+                            val isSameBandModeDupe = qso.band.isNotBlank() &&
+                                qso.mode.isNotBlank() &&
+                                matchingPreviousQsos.any {
+                                    it.band.equals(qso.band, ignoreCase = true) &&
+                                    it.mode.equals(qso.mode, ignoreCase = true)
+                                }
+                            val dupeLabel = if (isSameBandModeDupe) {
+                                "DUPE • Worked on ${qso.band} ${qso.mode}"
+                            } else {
+                                "Worked before (${matchingPreviousQsos.size}) • New Band/Mode"
+                            }
+                            AssistChip(
+                                onClick = { showPreviousQsosDialog = true },
+                                label = { Text(dupeLabel, maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = if (isSameBandModeDupe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = if (isSameBandModeDupe) {
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                    },
+                                    labelColor = if (isSameBandModeDupe) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    }
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (isSameBandModeDupe) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isIosDesign) {
+                val showCallError = callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)
+                // Card 1: Callsign + Frequency
+                IosFormCard(hasError = showCallError || isInvalidFreq) {
+                    IosCardTextRow(minHeight = 56.dp) {
+                        IosBorderlessTextField(
+                            value = qso.callsign,
+                            onValueChange = {
+                                val f = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                if (f != qso.callsign) {
+                                    isCallsignChangedByUser = true
+                                    isNameManuallyEntered = false
+                                    isGridManuallyEntered = false
+                                    qso = qso.copy(
+                                        callsign = f,
+                                        operatorName = "",
+                                        country = "",
+                                        dxcc = "",
+                                        ituZone = "",
+                                        cqZone = "",
+                                        gridSquare = ""
+                                    )
+                                }
+                            },
+                            placeholder = "Callsign",
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (showCallError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            ),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            onFocusChange = { focused ->
+                                if (focused) callsignTouched = true
+                                isCallsignFocused = focused
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                         if (isLookupLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
@@ -860,376 +1201,739 @@ fun DxSpotLogPage(
                             )
                         }
                     }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                    if (state.isFocused) {
-                        callsignTouched = true
-                    }
-                    isCallsignFocused = state.isFocused
-                }
-            )
-            if (callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)) {
-                Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
-            }
-            val showQrz = isOnline && isValidCallsign(qso.callsign)
-            val showPrev = matchingPreviousQsos.isNotEmpty()
-            if (showQrz || showPrev) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                ) {
-                    if (showQrz) {
-                        AssistChip(
-                            onClick = { com.example.util.ExternalBrowserHelper.openQrzCallsign(context, qso.callsign) },
-                            label = { Text("QRZ.com", maxLines = 1) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Language,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                    IosCardHorizontalDivider()
+                    IosCardTextRow(minHeight = 50.dp) {
+                        IosBorderlessTextField(
+                            value = qso.frequency,
+                            onValueChange = { newValue ->
+                                val filtered = newValue.filter { it.isDigit() || it == '.' }
+                                if (filtered.count { it == '.' } <= 1 && filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
+                                    val b = getBandFromFreq(filtered)
+                                    if (!isModeOrRstManuallyEdited) {
+                                        val hintText = qso.comment.ifBlank { spot.info }
+                                        val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), hintText)
+                                        val newRst = com.example.util.ModeUtils.detectRst(detectedMode, hintText)
+                                        qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
+                                    } else {
+                                        qso = qso.copy(frequency = filtered, band = b)
+                                    }
+                                }
                             },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = "Open in browser",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            placeholder = "Frequency",
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                                color = if (isInvalidFreq) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "KHz",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                            color = IosTokens.placeholder
                         )
                     }
-                    if (showPrev) {
-                        val isSameBandModeDupe = qso.band.isNotBlank() &&
-                            qso.mode.isNotBlank() &&
-                            matchingPreviousQsos.any {
-                                it.band.equals(qso.band, ignoreCase = true) &&
-                                it.mode.equals(qso.mode, ignoreCase = true)
-                            }
-                        val dupeLabel = if (isSameBandModeDupe) {
-                            "DUPE • Worked on ${qso.band} ${qso.mode}"
-                        } else {
-                            "Worked before (${matchingPreviousQsos.size}) • New Band/Mode"
-                        }
-                        AssistChip(
-                            onClick = { showPreviousQsosDialog = true },
-                            label = { Text(dupeLabel, maxLines = 1) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = if (isSameBandModeDupe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                }
+                if (showCallError) {
+                    Text(
+                        text = "Please enter a valid callsign",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+                if (isInvalidFreq) {
+                    Text(
+                        text = "Please enter a valid Amateur Radio frequency",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+
+                statusChips()
+
+                // Card 2: Band | Mode + Signal Reports
+                val modeType = com.example.util.ModeUtils.getModeType(qso.mode)
+                IosFormCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IosCardInlineValueCell(
+                            title = "Band",
+                            value = qso.band,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IosCardVerticalDivider()
+                        IosCardPopupPickerCell(
+                            title = "Mode",
+                            displayValue = qso.mode,
+                            sections = modeSections,
+                            selectedId = qso.mode,
+                            onSelect = { modeOption ->
+                                isModeOrRstManuallyEdited = true
+                                val oldMode = qso.mode
+                                val newRstSent = com.example.util.ModeUtils.convertRstForMode(qso.rstSent, modeOption, oldMode)
+                                val newRstRecv = com.example.util.ModeUtils.convertRstForMode(qso.rstReceived, modeOption, oldMode)
+                                qso = qso.copy(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
                             },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = if (isSameBandModeDupe) {
-                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            showUpDownChevron = true,
+                            alignMenuEnd = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    IosCardHorizontalDivider()
+                    if (modeType == com.example.util.ModeType.RST) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RstInput(
+                                label = "RST Sent",
+                                rstValue = qso.rstSent,
+                                onValueChange = {
+                                    isModeOrRstManuallyEdited = true
+                                    qso = qso.copy(rstSent = it)
                                 },
-                                labelColor = if (isSameBandModeDupe) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                }
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isSameBandModeDupe) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                mode = qso.mode,
+                                isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
+                                animationsEnabled = isAnimated,
+                                modifier = Modifier.weight(1f)
                             )
+                            RstInput(
+                                label = "RST Recv",
+                                rstValue = qso.rstReceived,
+                                onValueChange = {
+                                    isModeOrRstManuallyEdited = true
+                                    qso = qso.copy(rstReceived = it)
+                                },
+                                mode = qso.mode,
+                                isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
+                                animationsEnabled = isAnimated,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        val baseSent = qso.rstSent.substringBefore("+")
+                        val sentS = if (modeType == com.example.util.ModeType.RS && baseSent.length >= 2 && baseSent[1].isDigit()) {
+                            baseSent.substring(1, 2).toIntOrNull() ?: 0
+                        } else 0
+                        var sentPlus by remember(qso.rstSent) {
+                            mutableIntStateOf(if (qso.rstSent.contains("+")) qso.rstSent.substringAfter("+").toIntOrNull() ?: 0 else 0)
+                        }
+
+                        val baseRecv = qso.rstReceived.substringBefore("+")
+                        val recvS = if (modeType == com.example.util.ModeType.RS && baseRecv.length >= 2 && baseRecv[1].isDigit()) {
+                            baseRecv.substring(1, 2).toIntOrNull() ?: 0
+                        } else 0
+                        var recvPlus by remember(qso.rstReceived) {
+                            mutableIntStateOf(if (qso.rstReceived.contains("+")) qso.rstReceived.substringAfter("+").toIntOrNull() ?: 0 else 0)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IosCardPopupPickerCell(
+                                title = "Sent",
+                                displayValue = qso.rstSent,
+                                options = rstOptions,
+                                selectedId = baseSent,
+                                onSelect = { option ->
+                                    isModeOrRstManuallyEdited = true
+                                    val optS = if (modeType == com.example.util.ModeType.RS && option.length >= 2 && option[1].isDigit()) {
+                                        option.substring(1, 2).toIntOrNull() ?: 0
+                                    } else 0
+                                    val plusStr = if (optS == 9 && sentPlus > 0) "+$sentPlus" else ""
+                                    qso = qso.copy(rstSent = "$option$plusStr")
+                                },
+                                isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
+                                showUpDownChevron = true,
+                                alignMenuEnd = false,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IosCardVerticalDivider()
+                            IosCardPopupPickerCell(
+                                title = "Rcvd",
+                                displayValue = qso.rstReceived,
+                                options = rstOptions,
+                                selectedId = baseRecv,
+                                onSelect = { option ->
+                                    isModeOrRstManuallyEdited = true
+                                    val optS = if (modeType == com.example.util.ModeType.RS && option.length >= 2 && option[1].isDigit()) {
+                                        option.substring(1, 2).toIntOrNull() ?: 0
+                                    } else 0
+                                    val plusStr = if (optS == 9 && recvPlus > 0) "+$recvPlus" else ""
+                                    qso = qso.copy(rstReceived = "$option$plusStr")
+                                },
+                                isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
+                                showUpDownChevron = true,
+                                alignMenuEnd = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (modeType == com.example.util.ModeType.RS) {
+                            AnimatedVisibility(
+                                visible = sentS == 9 || recvS == 9,
+                                enter = if (isAnimated) expandVertically() + fadeIn() else EnterTransition.None,
+                                exit = if (isAnimated) shrinkVertically() + fadeOut() else ExitTransition.None
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    IosCardHorizontalDivider()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        if (sentS == 9) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (sentPlus > 0) "Sent Extra: +$sentPlus dB" else "Extra: 0 dB",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = IosTokens.placeholder
+                                                )
+                                                Slider(
+                                                    value = sentPlus.toFloat(),
+                                                    onValueChange = {
+                                                        isModeOrRstManuallyEdited = true
+                                                        sentPlus = kotlin.math.round(it).toInt()
+                                                        val plusStr = if (sentPlus > 0) "+$sentPlus" else ""
+                                                        qso = qso.copy(rstSent = "$baseSent$plusStr")
+                                                    },
+                                                    valueRange = 0f..50f,
+                                                    steps = 9,
+                                                    modifier = Modifier.height(24.dp)
+                                                )
+                                            }
+                                        }
+                                        if (recvS == 9) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (recvPlus > 0) "Rcvd Extra: +$recvPlus dB" else "Extra: 0 dB",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = IosTokens.placeholder
+                                                )
+                                                Slider(
+                                                    value = recvPlus.toFloat(),
+                                                    onValueChange = {
+                                                        isModeOrRstManuallyEdited = true
+                                                        recvPlus = kotlin.math.round(it).toInt()
+                                                        val plusStr = if (recvPlus > 0) "+$recvPlus" else ""
+                                                        qso = qso.copy(rstReceived = "$baseRecv$plusStr")
+                                                    },
+                                                    valueRange = 0f..50f,
+                                                    steps = 9,
+                                                    modifier = Modifier.height(24.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 3: Operator Name + Country | DXCC
+                IosFormCard {
+                    IosCardTextRow(minHeight = 50.dp) {
+                        IosBorderlessTextField(
+                            value = qso.operatorName,
+                            onValueChange = {
+                                isNameManuallyEntered = true
+                                qso = qso.copy(operatorName = it)
+                            },
+                            placeholder = "Operator Name",
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    IosCardHorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.example.ui.components.CountryPickerField(
+                            country = qso.country,
+                            isLocked = isGeoLocked,
+                            onSelectEntity = { entity ->
+                                qso = qso.copy(
+                                    country = entity.country,
+                                    dxcc = entity.dxcc,
+                                    ituZone = entity.itu,
+                                    cqZone = entity.cq
+                                )
+                            },
+                            onClearCountry = {
+                                qso = qso.copy(country = "", dxcc = "", ituZone = "", cqZone = "")
+                            },
+                            modifier = Modifier.weight(1.35f)
+                        )
+                        IosCardVerticalDivider()
+                        IosCardInlineInputCell(
+                            title = "DXCC",
+                            value = qso.dxcc,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) qso = qso.copy(dxcc = f) },
+                            enabled = !isGeoLocked,
+                            isError = qso.dxcc.isNotBlank() && !isValidZone(qso.dxcc, 999),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
 
-            HorizontalDivider()
+                AnimatedVisibility(
+                    visible = showMore,
+                    enter = if (isAnimated) expandVertically() + fadeIn() else EnterTransition.None,
+                    exit = if (isAnimated) shrinkVertically() + fadeOut() else ExitTransition.None
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        IosFormCard {
+                            IosCardTextRow(minHeight = 50.dp) {
+                                IosBorderlessTextField(
+                                    value = qso.comment,
+                                    onValueChange = { qso = qso.copy(comment = it) },
+                                    placeholder = "Comment",
+                                    singleLine = false,
+                                    minLines = 1,
+                                    maxLines = 6,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
 
-            // Frequency, Band, Mode
-            val isInvalidFreq = qso.frequency.isNotBlank() && getBandFromFreq(qso.frequency).isBlank()
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                        IosFormCard(hasError = !isDateRangeValid) {
+                            IosCardTextRow(minHeight = 52.dp) {
+                                Text(
+                                    text = "Start (UTC)",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                IosDateTimePillButton(
+                                    text = dateFormat.format(java.util.Date(qso.startDate)),
+                                    onClick = { showStartDatePicker = true }
+                                )
+                                IosDateTimePillButton(
+                                    text = timeFormat.format(java.util.Date(qso.startDate)),
+                                    onClick = { showStartTimePicker = true }
+                                )
+                            }
+                            IosCardHorizontalDivider()
+                            IosCardTextRow(minHeight = 52.dp) {
+                                Text(
+                                    text = "End (UTC)",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                IosDateTimePillButton(
+                                    text = dateFormat.format(java.util.Date(qso.endDate)),
+                                    onClick = { showEndDatePicker = true }
+                                )
+                                IosDateTimePillButton(
+                                    text = timeFormat.format(java.util.Date(qso.endDate)),
+                                    onClick = { showEndTimePicker = true }
+                                )
+                            }
+                        }
+                        if (!isDateRangeValid) {
+                            Text(
+                                text = "End date/time cannot be before start date/time",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                        }
+
+                        IosFormCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IosCardInlineInputCell(
+                                    title = "ITU",
+                                    value = qso.ituZone,
+                                    onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(ituZone = f) },
+                                    enabled = !isGeoLocked,
+                                    isError = qso.ituZone.isNotBlank() && !isValidZone(qso.ituZone, 90),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IosCardVerticalDivider()
+                                IosCardInlineInputCell(
+                                    title = "CQ",
+                                    value = qso.cqZone,
+                                    onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(cqZone = f) },
+                                    enabled = !isGeoLocked,
+                                    isError = qso.cqZone.isNotBlank() && !isValidZone(qso.cqZone, 40),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Grid Square",
+                                value = qso.gridSquare,
+                                onValueChange = {
+                                    isGridManuallyEntered = true
+                                    qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it))
+                                },
+                                placeholder = "e.g. KM72",
+                                isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        com.example.ui.components.PortableSigSection(
+                            sig = qso.sig,
+                            sigInfo = qso.sigInfo,
+                            mySig = qso.mySig,
+                            mySigInfo = qso.mySigInfo,
+                            onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
+                            onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
+                        )
+                    }
+                }
+            } else {
+                // Callsign and Flag
                 OutlinedTextField(
-                    value = qso.frequency,
-                    onValueChange = { newValue ->
-                        val filtered = newValue.filter { it.isDigit() || it == '.' }
-                        if (filtered.count { it == '.' } <= 1) {
-                            if (filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
-                                val b = getBandFromFreq(filtered)
-                                if (!isModeOrRstManuallyEdited) {
-                                    val hintText = qso.comment.ifBlank { spot.info }
-                                    val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), hintText)
-                                    val newRst = com.example.util.ModeUtils.detectRst(detectedMode, hintText)
-                                    qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
-                                } else {
-                                    qso = qso.copy(frequency = filtered, band = b)
-                                }
+                    value = qso.callsign,
+                    onValueChange = {
+                        val f = CallsignHelper.filterCallsign(it, maxLength = 30)
+                        if (f != qso.callsign) {
+                            isCallsignChangedByUser = true
+                            isNameManuallyEntered = false
+                            isGridManuallyEntered = false
+                            qso = qso.copy(
+                                callsign = f,
+                                operatorName = "",
+                                country = "",
+                                dxcc = "",
+                                ituZone = "",
+                                cqZone = "",
+                                gridSquare = ""
+                            )
+                        }
+                    },
+                    label = { Text("Callsign") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    isError = callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign),
+                    trailingIcon = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            if (isLookupLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else if (qso.country.isNotBlank()) {
+                                Text(
+                                    text = getFlagEmojiForCountry(qso.country),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
                             }
                         }
                     },
-                    label = { Text("Frequency") },
-                    trailingIcon = { Text("KHz", modifier = Modifier.padding(end = 12.dp)) },
-                    isError = isInvalidFreq,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                        if (state.isFocused) {
+                            callsignTouched = true
+                        }
+                        isCallsignFocused = state.isFocused
+                    }
                 )
-            }
-            if (isInvalidFreq) {
-                Text(
-                    text = "Please enter a valid Amateur Radio frequency",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                )
-            }
+                if (callsignTouched && !isCallsignFocused && qso.callsign.isNotBlank() && !isValidCallsign(qso.callsign)) {
+                    Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                }
+                statusChips()
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = qso.band,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Band") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+                HorizontalDivider()
 
-                var modeDropdownExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = modeDropdownExpanded,
-                    onExpandedChange = { modeDropdownExpanded = it },
-                    modifier = Modifier.weight(1f)
+                // Frequency, Band, Mode
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
-                        value = qso.mode,
+                        value = qso.frequency,
+                        onValueChange = { newValue ->
+                            val filtered = newValue.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) {
+                                if (filtered.matches(Regex("^\\d{0,9}(\\.\\d{0,3})?$"))) {
+                                    val b = getBandFromFreq(filtered)
+                                    if (!isModeOrRstManuallyEdited) {
+                                        val hintText = qso.comment.ifBlank { spot.info }
+                                        val detectedMode = com.example.util.ModeUtils.detectMode(filtered.toDoubleOrNull(), hintText)
+                                        val newRst = com.example.util.ModeUtils.detectRst(detectedMode, hintText)
+                                        qso = qso.copy(frequency = filtered, band = b, mode = detectedMode, rstSent = newRst, rstReceived = newRst)
+                                    } else {
+                                        qso = qso.copy(frequency = filtered, band = b)
+                                    }
+                                }
+                            }
+                        },
+                        label = { Text("Frequency") },
+                        trailingIcon = { Text("KHz", modifier = Modifier.padding(end = 12.dp)) },
+                        isError = isInvalidFreq,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (isInvalidFreq) {
+                    Text(
+                        text = "Please enter a valid Amateur Radio frequency",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = qso.band,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Mode") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeDropdownExpanded) },
+                        label = { Text("Band") },
                         singleLine = true,
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        modifier = Modifier
-                            .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, true)
-                            .fillMaxWidth()
+                        modifier = Modifier.weight(1f)
                     )
 
-                    ExposedDropdownMenu(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                    var modeDropdownExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
                         expanded = modeDropdownExpanded,
-                        onDismissRequest = { modeDropdownExpanded = false },
-                        modifier = Modifier
-                            .exposedDropdownSize(matchAnchorWidth = true)
-                            .heightIn(max = (48 * 6).dp)
+                        onExpandedChange = { modeDropdownExpanded = it },
+                        modifier = Modifier.weight(1f)
                     ) {
-                        com.example.util.ModeUtils.SUPPORTED_MODES.forEach { modeOption ->
-                            DropdownMenuItem(
-                                text = { Text(modeOption) },
-                                onClick = {
-                                    isModeOrRstManuallyEdited = true
-                                    val oldMode = qso.mode
-                                    val newRstSent = com.example.util.ModeUtils.convertRstForMode(qso.rstSent, modeOption, oldMode)
-                                    val newRstRecv = com.example.util.ModeUtils.convertRstForMode(qso.rstReceived, modeOption, oldMode)
-                                    qso = qso.copy(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
-                                    modeDropdownExpanded = false
-                                }
-                            )
+                        OutlinedTextField(
+                            value = qso.mode,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Mode") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeDropdownExpanded) },
+                            singleLine = true,
+                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            modifier = Modifier
+                                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, true)
+                                .fillMaxWidth()
+                        )
+
+                        ExposedDropdownMenu(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            expanded = modeDropdownExpanded,
+                            onDismissRequest = { modeDropdownExpanded = false },
+                            modifier = Modifier
+                                .exposedDropdownSize(matchAnchorWidth = true)
+                                .heightIn(max = (48 * 6).dp)
+                        ) {
+                            com.example.util.ModeUtils.SUPPORTED_MODES.forEach { modeOption ->
+                                DropdownMenuItem(
+                                    text = { Text(modeOption) },
+                                    onClick = {
+                                        isModeOrRstManuallyEdited = true
+                                        val oldMode = qso.mode
+                                        val newRstSent = com.example.util.ModeUtils.convertRstForMode(qso.rstSent, modeOption, oldMode)
+                                        val newRstRecv = com.example.util.ModeUtils.convertRstForMode(qso.rstReceived, modeOption, oldMode)
+                                        qso = qso.copy(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
+                                        modeDropdownExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // RST
-            val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RstInput(
-                    label = "RST Sent",
-                    rstValue = qso.rstSent,
-                    onValueChange = {
-                        isModeOrRstManuallyEdited = true
-                        qso = qso.copy(rstSent = it)
-                    },
-                    mode = qso.mode,
-                    isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
-                    animationsEnabled = isAnimated,
-                    modifier = Modifier.weight(1f)
-                )
-                RstInput(
-                    label = "RST Recv",
-                    rstValue = qso.rstReceived,
-                    onValueChange = {
-                        isModeOrRstManuallyEdited = true
-                        qso = qso.copy(rstReceived = it)
-                    },
-                    mode = qso.mode,
-                    isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
-                    animationsEnabled = isAnimated,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-            OutlinedTextField(
-                value = qso.operatorName,
-                onValueChange = {
-                    isNameManuallyEntered = true
-                    qso = qso.copy(operatorName = it)
-                },
-                label = { Text("Operator Name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val isGeoLocked = isQrzConnected && isOnline
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.example.ui.components.CountryPickerField(
-                    country = qso.country,
-                    isLocked = isGeoLocked,
-                    onSelectEntity = { entity ->
-                        qso = qso.copy(
-                            country = entity.country,
-                            dxcc = entity.dxcc,
-                            ituZone = entity.itu,
-                            cqZone = entity.cq
-                        )
-                    },
-                    onClearCountry = {
-                        qso = qso.copy(
-                            country = "",
-                            dxcc = "",
-                            ituZone = "",
-                            cqZone = ""
-                        )
-                    },
-                    modifier = Modifier.weight(1.5f)
-                )
-                OutlinedTextField(
-                    value = qso.dxcc,
-                    onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) qso = qso.copy(dxcc = f) },
-                    label = { Text("DXCC") },
-                    readOnly = isGeoLocked,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
-                    isError = qso.dxcc.isNotBlank() && !isValidZone(qso.dxcc, 999)
-                )
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showMore,
-                enter = if (isAnimated) androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None,
-                exit = if (isAnimated) androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                    OutlinedTextField(
-                        value = qso.comment,
-                        onValueChange = { qso = qso.copy(comment = it) },
-                        label = { Text("Comment") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 1
-                    )
-
-                    Text("Date & Time", style = MaterialTheme.typography.labelLarge)
-                    Text("Start", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        OutlinedButton(
-                            onClick = { showStartDatePicker = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(dateFormat.format(java.util.Date(qso.startDate)))
-                        }
-
-                        OutlinedButton(
-                            onClick = { showStartTimePicker = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(timeFormat.format(java.util.Date(qso.startDate)))
-                        }
-                    }
-
-                    Text("End", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        OutlinedButton(
-                            onClick = { showEndDatePicker = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(dateFormat.format(java.util.Date(qso.endDate)))
-                        }
-
-                        OutlinedButton(
-                            onClick = { showEndTimePicker = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(timeFormat.format(java.util.Date(qso.endDate)))
-                        }
-                    }
-                    if (!isDateRangeValid) {
-                        Text(
-                            text = "End date/time cannot be before start date/time",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = qso.ituZone,
-                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(ituZone = f) },
-                            label = { Text("ITU Zone") },
-                            readOnly = isGeoLocked,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            isError = qso.ituZone.isNotBlank() && !isValidZone(qso.ituZone, 90)
-                        )
-                        OutlinedTextField(
-                            value = qso.cqZone,
-                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(cqZone = f) },
-                            label = { Text("CQ Zone") },
-                            readOnly = isGeoLocked,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            isError = qso.cqZone.isNotBlank() && !isValidZone(qso.cqZone, 40)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = qso.gridSquare,
+                // RST
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RstInput(
+                        label = "RST Sent",
+                        rstValue = qso.rstSent,
                         onValueChange = {
-                            isGridManuallyEntered = true
-                            qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it))
+                            isModeOrRstManuallyEdited = true
+                            qso = qso.copy(rstSent = it)
                         },
-                        label = { Text("Grid Square") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare)
+                        mode = qso.mode,
+                        isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
+                        animationsEnabled = isAnimated,
+                        modifier = Modifier.weight(1f)
                     )
+                    RstInput(
+                        label = "RST Recv",
+                        rstValue = qso.rstReceived,
+                        onValueChange = {
+                            isModeOrRstManuallyEdited = true
+                            qso = qso.copy(rstReceived = it)
+                        },
+                        mode = qso.mode,
+                        isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
+                        animationsEnabled = isAnimated,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-                    com.example.ui.components.PortableSigSection(
-                        sig = qso.sig,
-                        sigInfo = qso.sigInfo,
-                        mySig = qso.mySig,
-                        mySigInfo = qso.mySigInfo,
-                        onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
-                        onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                OutlinedTextField(
+                    value = qso.operatorName,
+                    onValueChange = {
+                        isNameManuallyEntered = true
+                        qso = qso.copy(operatorName = it)
+                    },
+                    label = { Text("Operator Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.example.ui.components.CountryPickerField(
+                        country = qso.country,
+                        isLocked = isGeoLocked,
+                        onSelectEntity = { entity ->
+                            qso = qso.copy(
+                                country = entity.country,
+                                dxcc = entity.dxcc,
+                                ituZone = entity.itu,
+                                cqZone = entity.cq
+                            )
+                        },
+                        onClearCountry = {
+                            qso = qso.copy(
+                                country = "",
+                                dxcc = "",
+                                ituZone = "",
+                                cqZone = ""
+                            )
+                        },
+                        modifier = Modifier.weight(1.5f)
                     )
+                    OutlinedTextField(
+                        value = qso.dxcc,
+                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 3) qso = qso.copy(dxcc = f) },
+                        label = { Text("DXCC") },
+                        readOnly = isGeoLocked,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                        isError = qso.dxcc.isNotBlank() && !isValidZone(qso.dxcc, 999)
+                    )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showMore,
+                    enter = if (isAnimated) androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None,
+                    exit = if (isAnimated) androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                        OutlinedTextField(
+                            value = qso.comment,
+                            onValueChange = { qso = qso.copy(comment = it) },
+                            label = { Text("Comment") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 1
+                        )
+
+                        Text("Date & Time", style = MaterialTheme.typography.labelLarge)
+                        Text("Start", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            OutlinedButton(
+                                onClick = { showStartDatePicker = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(dateFormat.format(java.util.Date(qso.startDate)))
+                            }
+
+                            OutlinedButton(
+                                onClick = { showStartTimePicker = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(timeFormat.format(java.util.Date(qso.startDate)))
+                            }
+                        }
+
+                        Text("End", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            OutlinedButton(
+                                onClick = { showEndDatePicker = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(dateFormat.format(java.util.Date(qso.endDate)))
+                            }
+
+                            OutlinedButton(
+                                onClick = { showEndTimePicker = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(timeFormat.format(java.util.Date(qso.endDate)))
+                            }
+                        }
+                        if (!isDateRangeValid) {
+                            Text(
+                                text = "End date/time cannot be before start date/time",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = qso.ituZone,
+                                onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(ituZone = f) },
+                                label = { Text("ITU Zone") },
+                                readOnly = isGeoLocked,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                isError = qso.ituZone.isNotBlank() && !isValidZone(qso.ituZone, 90)
+                            )
+                            OutlinedTextField(
+                                value = qso.cqZone,
+                                onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) qso = qso.copy(cqZone = f) },
+                                label = { Text("CQ Zone") },
+                                readOnly = isGeoLocked,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                isError = qso.cqZone.isNotBlank() && !isValidZone(qso.cqZone, 40)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = qso.gridSquare,
+                            onValueChange = {
+                                isGridManuallyEntered = true
+                                qso = qso.copy(gridSquare = com.example.util.LocationHelper.filterGridSquare(it))
+                            },
+                            label = { Text("Grid Square") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            isError = qso.gridSquare.isNotBlank() && !com.example.util.LocationHelper.isValidGridSquare(qso.gridSquare)
+                        )
+
+                        com.example.ui.components.PortableSigSection(
+                            sig = qso.sig,
+                            sigInfo = qso.sigInfo,
+                            mySig = qso.mySig,
+                            mySigInfo = qso.mySigInfo,
+                            onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
+                            onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
+                        )
+                    }
                 }
             }
 
@@ -1305,189 +2009,225 @@ fun DxSpotLogPage(
     }
 
     if (showStartDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.startDate)
-        DatePickerDialog(
-            onDismissRequest = { showStartDatePicker = false },
-            tonalElevation = 0.dp,
-            colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let {
-                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                        cal.timeInMillis = qso.startDate
-                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
-                        val minute = cal.get(java.util.Calendar.MINUTE)
-                        val second = cal.get(java.util.Calendar.SECOND)
+        if (isIosDesign) {
+            IosUtcDatePickerSheet(
+                title = "Start Date (UTC)",
+                initialMillis = qso.startDate,
+                onDismiss = { showStartDatePicker = false },
+                onSelect = { qso = qso.copy(startDate = it) }
+            )
+        } else {
+            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.startDate)
+            DatePickerDialog(
+                onDismissRequest = { showStartDatePicker = false },
+                tonalElevation = 0.dp,
+                colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                confirmButton = {
+                    TextButton(onClick = {
+                        datePickerState.selectedDateMillis?.let {
+                            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            cal.timeInMillis = qso.startDate
+                            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                            val minute = cal.get(java.util.Calendar.MINUTE)
+                            val second = cal.get(java.util.Calendar.SECOND)
 
-                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                        newCal.timeInMillis = it
-                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
-                        newCal.set(java.util.Calendar.MINUTE, minute)
-                        newCal.set(java.util.Calendar.SECOND, second)
+                            val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            newCal.timeInMillis = it
+                            newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                            newCal.set(java.util.Calendar.MINUTE, minute)
+                            newCal.set(java.util.Calendar.SECOND, second)
 
-                        qso = qso.copy(startDate = newCal.timeInMillis)
-                    }
-                    showStartDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
+                            qso = qso.copy(startDate = newCal.timeInMillis)
+                        }
+                        showStartDatePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
+                }
+            ) {
+                DatePicker(state = datePickerState)
             }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 
     if (showStartTimePicker) {
-        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-        cal.timeInMillis = qso.startDate
+        if (isIosDesign) {
+            IosUtcTimePickerSheet(
+                title = "Start Time (UTC)",
+                initialMillis = qso.startDate,
+                onDismiss = { showStartTimePicker = false },
+                onSelect = { qso = qso.copy(startDate = it) }
+            )
+        } else {
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+            cal.timeInMillis = qso.startDate
 
-        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
-        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
-        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+            var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+            var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+            var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
 
-        AlertDialog(
-            onDismissRequest = { showStartTimePicker = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            confirmButton = {
-                TextButton(onClick = {
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
-                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
-                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
-                    qso = qso.copy(startDate = cal.timeInMillis)
-                    showStartTimePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStartTimePicker = false }) { Text("Cancel") }
-            },
-            title = { Text("Select Time (UTC)") },
-            text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = hour,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("HH") }
-                    )
-                    Text(":")
-                    OutlinedTextField(
-                        value = minute,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("MM") }
-                    )
-                    Text(":")
-                    OutlinedTextField(
-                        value = second,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("SS") }
-                    )
+            AlertDialog(
+                onDismissRequest = { showStartTimePicker = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                confirmButton = {
+                    TextButton(onClick = {
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                        cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                        cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                        qso = qso.copy(startDate = cal.timeInMillis)
+                        showStartTimePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStartTimePicker = false }) { Text("Cancel") }
+                },
+                title = { Text("Select Time (UTC)") },
+                text = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = hour,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("HH") }
+                        )
+                        Text(":")
+                        OutlinedTextField(
+                            value = minute,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("MM") }
+                        )
+                        Text(":")
+                        OutlinedTextField(
+                            value = second,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("SS") }
+                        )
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     if (showEndDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.endDate)
-        DatePickerDialog(
-            onDismissRequest = { showEndDatePicker = false },
-            tonalElevation = 0.dp,
-            colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let {
-                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                        cal.timeInMillis = qso.endDate
-                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
-                        val minute = cal.get(java.util.Calendar.MINUTE)
-                        val second = cal.get(java.util.Calendar.SECOND)
+        if (isIosDesign) {
+            IosUtcDatePickerSheet(
+                title = "End Date (UTC)",
+                initialMillis = qso.endDate,
+                onDismiss = { showEndDatePicker = false },
+                onSelect = { qso = qso.copy(endDate = it) }
+            )
+        } else {
+            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = qso.endDate)
+            DatePickerDialog(
+                onDismissRequest = { showEndDatePicker = false },
+                tonalElevation = 0.dp,
+                colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                confirmButton = {
+                    TextButton(onClick = {
+                        datePickerState.selectedDateMillis?.let {
+                            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            cal.timeInMillis = qso.endDate
+                            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                            val minute = cal.get(java.util.Calendar.MINUTE)
+                            val second = cal.get(java.util.Calendar.SECOND)
 
-                        val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                        newCal.timeInMillis = it
-                        newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
-                        newCal.set(java.util.Calendar.MINUTE, minute)
-                        newCal.set(java.util.Calendar.SECOND, second)
+                            val newCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            newCal.timeInMillis = it
+                            newCal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                            newCal.set(java.util.Calendar.MINUTE, minute)
+                            newCal.set(java.util.Calendar.SECOND, second)
 
-                        qso = qso.copy(endDate = newCal.timeInMillis)
-                    }
-                    showEndDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
+                            qso = qso.copy(endDate = newCal.timeInMillis)
+                        }
+                        showEndDatePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
+                }
+            ) {
+                DatePicker(state = datePickerState)
             }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 
     if (showEndTimePicker) {
-        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-        cal.timeInMillis = qso.endDate
+        if (isIosDesign) {
+            IosUtcTimePickerSheet(
+                title = "End Time (UTC)",
+                initialMillis = qso.endDate,
+                onDismiss = { showEndTimePicker = false },
+                onSelect = { qso = qso.copy(endDate = it) }
+            )
+        } else {
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+            cal.timeInMillis = qso.endDate
 
-        var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
-        var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
-        var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
+            var hour by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')) }
+            var minute by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')) }
+            var second by remember { mutableStateOf(cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')) }
 
-        AlertDialog(
-            onDismissRequest = { showEndTimePicker = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            confirmButton = {
-                TextButton(onClick = {
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
-                    cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
-                    cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
-                    qso = qso.copy(endDate = cal.timeInMillis)
-                    showEndTimePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEndTimePicker = false }) { Text("Cancel") }
-            },
-            title = { Text("Select Time (UTC)") },
-            text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = hour,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("HH") }
-                    )
-                    Text(":")
-                    OutlinedTextField(
-                        value = minute,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("MM") }
-                    )
-                    Text(":")
-                    OutlinedTextField(
-                        value = second,
-                        onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                        label = { Text("SS") }
-                    )
+            AlertDialog(
+                onDismissRequest = { showEndTimePicker = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                confirmButton = {
+                    TextButton(onClick = {
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, hour.toIntOrNull()?.coerceIn(0, 23) ?: 0)
+                        cal.set(java.util.Calendar.MINUTE, minute.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                        cal.set(java.util.Calendar.SECOND, second.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+                        qso = qso.copy(endDate = cal.timeInMillis)
+                        showEndTimePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEndTimePicker = false }) { Text("Cancel") }
+                },
+                title = { Text("Select Time (UTC)") },
+                text = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = hour,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) hour = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("HH") }
+                        )
+                        Text(":")
+                        OutlinedTextField(
+                            value = minute,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) minute = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("MM") }
+                        )
+                        Text(":")
+                        OutlinedTextField(
+                            value = second,
+                            onValueChange = { val f = it.filter { c -> c.isDigit() }; if (f.length <= 2) second = f },
+                            modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            label = { Text("SS") }
+                        )
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     if (showPreviousQsosDialog && matchingPreviousQsos.isNotEmpty()) {

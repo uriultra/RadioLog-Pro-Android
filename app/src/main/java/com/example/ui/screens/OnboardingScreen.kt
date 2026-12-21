@@ -49,6 +49,11 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import com.example.network.PolicyUpdateChecker
 import com.example.util.ExternalBrowserHelper
 import com.example.ui.components.PremiumUpgradeDialog
+import com.example.ui.components.ios.IosCardHorizontalDivider
+import com.example.ui.components.ios.IosCardInlineInputCell
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,10 +156,11 @@ fun OnboardingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                    val isIosDesign = LocalLiquidGlassEnabled.current
                     Box(
                         modifier = Modifier
                             .size(100.dp)
-                            .clip(CircleShape)
+                            .clip(if (isIosDesign) RoundedCornerShape(24.dp) else CircleShape)
                             .background(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
@@ -212,53 +218,108 @@ fun OnboardingScreen(
                         textAlign = TextAlign.Center
                     )
                     
-                    OutlinedTextField(
-                        value = logName,
-                        onValueChange = { if (it.length <= 25) logName = it },
-                        label = { Text("Log Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        supportingText = {
-                            Text(
-                                text = "${logName.length}/25",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.End,
-                                color = if (logName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    val isIosDesign = LocalLiquidGlassEnabled.current
+                    if (isIosDesign) {
+                        IosFormCard {
+                            IosCardInlineInputCell(
+                                title = "Log Name",
+                                value = logName,
+                                onValueChange = { if (it.length <= 25) logName = it },
+                                placeholder = "My Log"
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Callsign",
+                                value = callsign,
+                                onValueChange = {
+                                    callsignTouched = true
+                                    callsign = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                },
+                                placeholder = "N0CALL",
+                                isError = callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
+                                )
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Grid Square",
+                                value = gridSquare,
+                                onValueChange = { gridSquare = LocationHelper.filterGridSquare(it) },
+                                placeholder = "e.g. KM72",
+                                isError = gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters
+                                )
                             )
                         }
-                    )
-                    
-                    OutlinedTextField(
-                        value = callsign,
-                        onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
-                        label = { Text("Callsign") },
-                        singleLine = true,
-                        isError = callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                            if (state.isFocused) {
-                                callsignTouched = true
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            if (callsignTouched && callsign.isNotBlank() && !isValidCallsign(callsign)) {
+                                Text(
+                                    text = "Please enter a valid callsign",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
                             }
-                            isCallsignFocused = state.isFocused
+                            Text(
+                                text = "${logName.length}/25",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (logName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
                         }
-                    )
-                    if (callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign)) {
-                        Text(
-                            text = "Please enter a valid callsign",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.fillMaxWidth().padding(end = 16.dp, top = 2.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End
+                    } else {
+                        OutlinedTextField(
+                            value = logName,
+                            onValueChange = { if (it.length <= 25) logName = it },
+                            label = { Text("Log Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            supportingText = {
+                                Text(
+                                    text = "${logName.length}/25",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.End,
+                                    color = if (logName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+
+                        OutlinedTextField(
+                            value = callsign,
+                            onValueChange = { callsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
+                            label = { Text("Callsign") },
+                            singleLine = true,
+                            isError = callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    callsignTouched = true
+                                }
+                                isCallsignFocused = state.isFocused
+                            }
+                        )
+                        if (callsignTouched && !isCallsignFocused && callsign.isNotBlank() && !isValidCallsign(callsign)) {
+                            Text(
+                                text = "Please enter a valid callsign",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth().padding(end = 16.dp, top = 2.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = gridSquare,
+                            onValueChange = { gridSquare = LocationHelper.filterGridSquare(it) },
+                            label = { Text("Grid Square") },
+                            singleLine = true,
+                            isError = gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    
-                    OutlinedTextField(
-                        value = gridSquare,
-                        onValueChange = { gridSquare = LocationHelper.filterGridSquare(it) },
-                        label = { Text("Grid Square") },
-                        singleLine = true,
-                        isError = gridSquare.isNotBlank() && !LocationHelper.isValidGridSquare(gridSquare),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     
                     TextButton(
                         onClick = {
@@ -330,69 +391,121 @@ fun OnboardingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        // 1. External Privacy Policy Link Card
-                        OutlinedCard(
-                            onClick = {
-                                ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.outlinedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Privacy Policy",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = "Open Privacy Policy",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                        if (LocalLiquidGlassEnabled.current) {
+                            IosFormCard {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
+                                        }
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Privacy Policy",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open Privacy Policy",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IosCardHorizontalDivider()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
+                                        }
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Terms & Conditions",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open Terms & Conditions",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
-                        }
-
-                        // 2. External Terms & Conditions Link Card
-                        OutlinedCard(
-                            onClick = {
-                                ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.outlinedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        } else {
+                            // 1. External Privacy Policy Link Card
+                            OutlinedCard(
+                                onClick = {
+                                    ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
                             ) {
-                                Text(
-                                    text = "Terms & Conditions",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Privacy Policy",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open Privacy Policy",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            // 2. External Terms & Conditions Link Card
+                            OutlinedCard(
+                                onClick = {
+                                    ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = "Open Terms & Conditions",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Terms & Conditions",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open Terms & Conditions",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
 

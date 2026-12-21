@@ -36,6 +36,9 @@ import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.ui.platform.LocalContext
 import com.example.billing.BillingManager
+import com.example.ui.components.ios.IosCloseButton
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 
 @Composable
 fun PremiumUpgradeDialog(
@@ -93,16 +96,17 @@ fun PremiumUpgradeDialog(
             val screenHeight = maxHeight
             val isCompact = screenHeight < 760.dp
 
+            val isIosDesign = LocalLiquidGlassEnabled.current
             Surface(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(if (isIosDesign) 28.dp else 24.dp),
+                color = if (isIosDesign) IosTokens.listRowBackground else MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
-                shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                shadowElevation = if (isIosDesign) 14.dp else 8.dp,
+                border = if (isIosDesign) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
                     modifier = Modifier
@@ -181,15 +185,19 @@ fun PremiumUpgradeContent(
             }
 
             if (showDismissButtons && onDismissRequest != null) {
-                IconButton(
-                    onClick = onDismissRequest,
-                    modifier = Modifier.size(if (isCompact) 32.dp else 36.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Close",
-                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
-                    )
+                if (LocalLiquidGlassEnabled.current) {
+                    IosCloseButton(onClick = onDismissRequest)
+                } else {
+                    IconButton(
+                        onClick = onDismissRequest,
+                        modifier = Modifier.size(if (isCompact) 32.dp else 36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Close",
+                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -251,7 +259,7 @@ fun PremiumUpgradeContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 CompactFeatureItem("Built-In DX Cluster with real-time spots")
-                CompactFeatureItem("Display & style customization (themes, colors, Liquid Glass)")
+                CompactFeatureItem("Display & style customization (themes, colors, iOS design)")
                 CompactFeatureItem("QRZ.com integration & log synchronization")
                 CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
                 CompactFeatureItem("Export & import ADIF / CSV log files")
@@ -267,7 +275,7 @@ fun PremiumUpgradeContent(
                 )
                 PremiumFeatureItem(
                     title = "Display and Style Settings",
-                    description = "App themes, primary colors, Liquid Glass & animations"
+                    description = "App themes, primary colors, iOS design & animations"
                 )
                 PremiumFeatureItem(
                     title = "QRZ.com integration:",

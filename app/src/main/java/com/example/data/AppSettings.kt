@@ -33,3 +33,6 @@ val AppSettings?.effectiveAnimationsEnabled: Boolean
 
 val AppSettings?.effectiveLiquidGlassEnabled: Boolean
     get() = if (this?.isPremium == true) liquidGlassEnabled else LIQUID_GLASS_TESTING_OVERRIDE
+
+val AppSettings?.effectiveIosDesignEnabled: Boolean
+    get() = effectiveLiquidGlassEnabled

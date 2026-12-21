@@ -80,6 +80,16 @@ fun MyApplicationTheme(
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
       }
 
+      liquidGlassEnabled && !darkTheme -> LightColorScheme.copy(
+          background = IosLightGroupedBackground,
+          surface = IosLightListRowBackground,
+          outlineVariant = IosLightSeparator
+      )
+      liquidGlassEnabled && darkTheme -> DarkColorScheme.copy(
+          background = IosDarkGroupedBackground,
+          surface = IosDarkListRowBackground,
+          outlineVariant = IosDarkSeparator
+      )
       darkTheme -> DarkColorScheme
       else -> LightColorScheme
     }

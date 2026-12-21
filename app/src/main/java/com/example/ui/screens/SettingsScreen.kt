@@ -101,9 +101,30 @@ import android.net.Uri
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LogProfile
+import com.example.ui.components.ios.IosAlertDialog
+import com.example.ui.components.ios.IosBackButton
+import com.example.ui.components.ios.IosBorderlessTextField
+import com.example.ui.components.ios.IosCardHorizontalDivider
+import com.example.ui.components.ios.IosCardInlineInputCell
+import com.example.ui.components.ios.IosCardInlineValueCell
+import com.example.ui.components.ios.IosCardTextRow
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosLiquidGlassPopupMenu
+import com.example.ui.components.ios.IosModalSheet
+import com.example.ui.components.ios.IosSettingsIconBadge
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.theme.IosBadgeBlue
+import com.example.ui.theme.IosBadgeGold
+import com.example.ui.theme.IosBadgeGray
+import com.example.ui.theme.IosBadgeGreen
+import com.example.ui.theme.IosBadgeIndigo
+import com.example.ui.theme.IosBadgePurple
+import com.example.ui.theme.IosBadgeSkyBlue
+import com.example.ui.theme.IosBadgeTeal
 import com.example.util.CallsignHelper
 import com.example.util.LocationHelper
 import com.example.ui.QsoViewModel
@@ -352,8 +373,213 @@ fun SettingsScreen(
         currentPage = SettingsPage.MAIN
     }
 
+    val isIosDesign = LocalLiquidGlassEnabled.current
+
     @Composable
     fun SettingsLeftMenuList(isSplitViewMode: Boolean) {
+        val openSupportEmail: () -> Unit = {
+            val supportEmailAddress = "radiologpro.support@gmail.com"
+            val callsignText = currentProfile?.callsign?.takeIf { it.isNotBlank() } ?: "N/A"
+            val subjectText = "[RadioLog Pro Support] Inquiry"
+            val bodyText = buildString {
+                appendLine("[Please write your message here]")
+                appendLine()
+                appendLine("----------------------------------------")
+                appendLine("Diagnostic Metadata:")
+                appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
+                appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+                appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                appendLine("Callsign: $callsignText")
+                append("----------------------------------------")
+            }
+            val uriString = "mailto:" + Uri.encode(supportEmailAddress) +
+                "?subject=" + Uri.encode(subjectText) +
+                "&body=" + Uri.encode(bodyText)
+            val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                data = Uri.parse(uriString)
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmailAddress))
+                putExtra(Intent.EXTRA_SUBJECT, subjectText)
+                putExtra(Intent.EXTRA_TEXT, bodyText)
+            }
+            try {
+                context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(
+                    context,
+                    "No email client found. Please write to $supportEmailAddress",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        if (isIosDesign) {
+            @Composable
+            fun IosSettingsRow(
+                title: String,
+                subtitle: String,
+                icon: androidx.compose.ui.graphics.vector.ImageVector,
+                badgeColor: Color,
+                selected: Boolean = false,
+                showLock: Boolean = false,
+                trailing: (@Composable () -> Unit)? = null,
+                onClick: () -> Unit
+            ) {
+                val rowBg = if (isSplitViewMode && selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    Color.Transparent
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(rowBg)
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    IosSettingsIconBadge(icon = icon, badgeColor = badgeColor)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (showLock) {
+                                Icon(
+                                    Icons.Default.Lock,
+                                    contentDescription = "Locked",
+                                    tint = IosTokens.destructive,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = IosTokens.placeholder
+                        )
+                    }
+                    if (trailing != null) {
+                        trailing()
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = IosTokens.tertiaryLabel,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            val iosContent: @Composable ColumnScope.() -> Unit = {
+                IosSettingsRow(
+                    title = "Premium Subscription",
+                    subtitle = if (settings?.isPremium == true) "Manage your subscription" else "Upgrade to Premium for exclusive features",
+                    icon = Icons.Default.Star,
+                    badgeColor = IosBadgeGold,
+                    selected = currentPage == SettingsPage.PREMIUM,
+                    onClick = { currentPage = SettingsPage.PREMIUM }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Personal Information",
+                    subtitle = "Change your log's name and view your callsign and grid square",
+                    icon = Icons.Default.Person,
+                    badgeColor = IosBadgeBlue,
+                    selected = currentPage == SettingsPage.PERSONAL,
+                    onClick = { currentPage = SettingsPage.PERSONAL }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Display and Style",
+                    subtitle = if (settings?.isPremium == true) "App theme, colors and design style" else "App theme, colors and design style (Premium Feature)",
+                    icon = Icons.Default.Palette,
+                    badgeColor = IosBadgePurple,
+                    selected = currentPage == SettingsPage.DISPLAY,
+                    showLock = settings?.isPremium != true,
+                    onClick = {
+                        if (settings?.isPremium != true) {
+                            showPremiumDialogForFeature = "Display and Style Settings"
+                        } else {
+                            currentPage = SettingsPage.DISPLAY
+                        }
+                    }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Save Current Session",
+                    subtitle = "Remember frequency, band and mode for next QSOs",
+                    icon = Icons.Default.Save,
+                    badgeColor = IosBadgeGreen,
+                    trailing = {
+                        Switch(
+                            checked = settings?.saveCurrentSession ?: true,
+                            onCheckedChange = { checked -> settings?.let { s -> viewModel.updateSettings(s.copy(saveCurrentSession = checked)) } }
+                        )
+                    },
+                    onClick = { settings?.let { s -> viewModel.updateSettings(s.copy(saveCurrentSession = !s.saveCurrentSession)) } }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Log Profiles",
+                    subtitle = "Manage and switch between logs",
+                    icon = Icons.Default.List,
+                    badgeColor = IosBadgeIndigo,
+                    selected = currentPage == SettingsPage.LOGS,
+                    onClick = { currentPage = SettingsPage.LOGS }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "QRZ.com Integration",
+                    subtitle = if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)",
+                    icon = Icons.Default.Language,
+                    badgeColor = IosBadgeTeal,
+                    selected = currentPage == SettingsPage.QRZ,
+                    showLock = settings?.isPremium != true,
+                    onClick = {
+                        if (settings?.isPremium != true) {
+                            showPremiumDialogForFeature = "QRZ.com Integration"
+                        } else {
+                            currentPage = SettingsPage.QRZ
+                        }
+                    }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Contact Support",
+                    subtitle = "Get help, report an issue or suggest a feature",
+                    icon = Icons.Filled.Email,
+                    badgeColor = IosBadgeSkyBlue,
+                    onClick = openSupportEmail
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "About RadioLog Pro",
+                    subtitle = "Version and legal information",
+                    icon = Icons.Filled.Info,
+                    badgeColor = IosBadgeGray,
+                    selected = currentPage == SettingsPage.ABOUT,
+                    onClick = { currentPage = SettingsPage.ABOUT }
+                )
+            }
+
+            if (isSplitViewMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp), content = iosContent)
+            } else {
+                Column {
+                    IosFormCard(content = iosContent)
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+            return
+        }
+
         val menuContent = @Composable {
             ListItem(
                 headlineContent = { Text("Premium Subscription") },
@@ -393,7 +619,7 @@ fun SettingsScreen(
                         }
                     }
                 },
-                supportingContent = { Text(if (settings?.isPremium == true) "App theme, colors and Liquid Glass" else "App theme, colors and Liquid Glass (Premium Feature)") },
+                supportingContent = { Text(if (settings?.isPremium == true) "App theme, colors and design style" else "App theme, colors and design style (Premium Feature)") },
                 leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable {
@@ -471,40 +697,7 @@ fun SettingsScreen(
                 supportingContent = { Text("Get help, report an issue or suggest a feature") },
                 leadingContent = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    val supportEmailAddress = "radiologpro.support@gmail.com"
-                    val callsignText = currentProfile?.callsign?.takeIf { it.isNotBlank() } ?: "N/A"
-                    val subjectText = "[RadioLog Pro Support] Inquiry"
-                    val bodyText = buildString {
-                        appendLine("[Please write your message here]")
-                        appendLine()
-                        appendLine("----------------------------------------")
-                        appendLine("Diagnostic Metadata:")
-                        appendLine("App Version: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})")
-                        appendLine("Android OS: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
-                        appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-                        appendLine("Callsign: $callsignText")
-                        append("----------------------------------------")
-                    }
-                    val uriString = "mailto:" + Uri.encode(supportEmailAddress) +
-                        "?subject=" + Uri.encode(subjectText) +
-                        "&body=" + Uri.encode(bodyText)
-                    val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                        data = Uri.parse(uriString)
-                        putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmailAddress))
-                        putExtra(Intent.EXTRA_SUBJECT, subjectText)
-                        putExtra(Intent.EXTRA_TEXT, bodyText)
-                    }
-                    try {
-                        context.startActivity(Intent.createChooser(emailIntent, "Send Email via..."))
-                    } catch (_: Exception) {
-                        android.widget.Toast.makeText(
-                            context,
-                            "No email client found. Please write to $supportEmailAddress",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    }
-                },
+                modifier = Modifier.clickable { openSupportEmail() },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -634,11 +827,7 @@ fun SettingsScreen(
                         Text("Log Profiles", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         profiles.forEachIndexed { index, profile ->
                             val isLocked = index >= 2 && settings?.isPremium != true
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = if (isLocked) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
+                            val profileBody: @Composable ColumnScope.() -> Unit = {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -698,9 +887,9 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
-                                    
+
                                     Spacer(modifier = Modifier.height(16.dp))
-                                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
                                             Button(
                                                 onClick = {
@@ -722,32 +911,56 @@ fun SettingsScreen(
                                                     Text("Export")
                                                 }
                                             }
-                                            DropdownMenu(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
-                                                expanded = showExportOptionsForProfile == profile.id,
-                                                onDismissRequest = { showExportOptionsForProfile = null }
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Export as ADI") },
-                                                    onClick = { 
+                                            if (isIosDesign) {
+                                                IosLiquidGlassPopupMenu(
+                                                    expanded = showExportOptionsForProfile == profile.id,
+                                                    onDismissRequest = { showExportOptionsForProfile = null },
+                                                    options = listOf("Export as ADI", "Export as CSV"),
+                                                    selectedId = "",
+                                                    onSelect = { choice ->
                                                         showExportOptionsForProfile = null
-                                                        exportFormat = "adi"
-                                                        profileForExport = profile.id
-                                                        exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.adi")
-                                                    }
+                                                        if (choice == "Export as ADI") {
+                                                            exportFormat = "adi"
+                                                            profileForExport = profile.id
+                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.adi")
+                                                        } else {
+                                                            exportFormat = "csv"
+                                                            profileForExport = profile.id
+                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
+                                                        }
+                                                    },
+                                                    alignEnd = false
                                                 )
-                                                DropdownMenuItem(
-                                                    text = { Text("Export as CSV") },
-                                                    onClick = { 
-                                                        showExportOptionsForProfile = null
-                                                        exportFormat = "csv"
-                                                        profileForExport = profile.id
-                                                        exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
-                                                    }
-                                                )
+                                            } else {
+                                                DropdownMenu(
+                                                    containerColor = MaterialTheme.colorScheme.surface,
+                                                    tonalElevation = 0.dp,
+                                                    expanded = showExportOptionsForProfile == profile.id,
+                                                    onDismissRequest = { showExportOptionsForProfile = null }
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Export as ADI") },
+                                                        onClick = {
+                                                            showExportOptionsForProfile = null
+                                                            exportFormat = "adi"
+                                                            profileForExport = profile.id
+                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.adi")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Export as CSV") },
+                                                        onClick = {
+                                                            showExportOptionsForProfile = null
+                                                            exportFormat = "csv"
+                                                            profileForExport = profile.id
+                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
-                                    
+
                                     if (settings?.currentLogProfileId != profile.id) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         OutlinedButton(
@@ -759,7 +972,17 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                        }
+                            }
+                            if (isIosDesign) {
+                                IosFormCard(content = profileBody)
+                            } else {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = if (isLocked) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    content = profileBody
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
@@ -801,23 +1024,36 @@ fun SettingsScreen(
                     
                     
                     if (profileToDelete != null) {
-                        AlertDialog(
-                            onDismissRequest = { profileToDelete = null },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                            title = { Text("Delete Log Profile", style = MaterialTheme.typography.headlineSmall) },
-                            text = { Text("Are you sure you want to delete '${profileToDelete?.logName}'? This will also delete all QSOs associated with it. This action cannot be undone.") },
-                            confirmButton = {
-                                TextButton(onClick = { viewModel.deleteLogProfile(profileToDelete!!); profileToDelete = null }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                        if (isIosDesign) {
+                            IosAlertDialog(
+                                onDismissRequest = { profileToDelete = null },
+                                title = "Delete Log Profile",
+                                message = "Are you sure you want to delete '${profileToDelete?.logName}'? This will also delete all QSOs associated with it. This action cannot be undone.",
+                                confirmText = "Delete",
+                                confirmDestructive = true,
+                                onConfirm = { viewModel.deleteLogProfile(profileToDelete!!); profileToDelete = null },
+                                dismissText = "Cancel",
+                                onDismiss = { profileToDelete = null }
+                            )
+                        } else {
+                            AlertDialog(
+                                onDismissRequest = { profileToDelete = null },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp,
+                                title = { Text("Delete Log Profile", style = MaterialTheme.typography.headlineSmall) },
+                                text = { Text("Are you sure you want to delete '${profileToDelete?.logName}'? This will also delete all QSOs associated with it. This action cannot be undone.") },
+                                confirmButton = {
+                                    TextButton(onClick = { viewModel.deleteLogProfile(profileToDelete!!); profileToDelete = null }) {
+                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { profileToDelete = null }) {
+                                        Text("Cancel")
+                                    }
                                 }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { profileToDelete = null }) {
-                                    Text("Cancel")
-                                }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
                 SettingsPage.QRZ -> {
@@ -930,41 +1166,82 @@ fun SettingsScreen(
                                             .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedTextField(
-                                            value = callbookUser,
-                                            onValueChange = { 
-                                                callbookUser = it.uppercase()
-                                                callbookError = null
-                                            },
-                                            label = { Text("QRZ Username") },
-                                            singleLine = true,
-                                            isError = callbookError != null,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        OutlinedTextField(
-                                            value = callbookPass,
-                                            onValueChange = { 
-                                                callbookPass = it
-                                                callbookError = null
-                                            },
-                                            label = { Text("QRZ Password") },
-                                            singleLine = true,
-                                            isError = callbookError != null,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Password,
-                                                autoCorrectEnabled = false
-                                            ),
-                                            visualTransformation = if (callbookPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                            trailingIcon = {
-                                                val image = if (callbookPassVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
-                                                val description = if (callbookPassVisible) "Hide password" else "Show password"
-                                                androidx.compose.material3.IconButton(onClick = { callbookPassVisible = !callbookPassVisible }) {
-                                                    Icon(imageVector = image, contentDescription = description)
-                                                }
+                                        if (isIosDesign) {
+                                            IosFormCard {
+                                                IosCardInlineInputCell(
+                                                    title = "Username",
+                                                    value = callbookUser,
+                                                    onValueChange = {
+                                                        callbookUser = it.uppercase()
+                                                        callbookError = null
+                                                    },
+                                                    placeholder = "QRZ Username",
+                                                    isError = callbookError != null
+                                                )
+                                                IosCardHorizontalDivider()
+                                                IosCardInlineInputCell(
+                                                    title = "Password",
+                                                    value = callbookPass,
+                                                    onValueChange = {
+                                                        callbookPass = it
+                                                        callbookError = null
+                                                    },
+                                                    placeholder = "QRZ Password",
+                                                    isError = callbookError != null,
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Password,
+                                                        autoCorrectEnabled = false
+                                                    ),
+                                                    visualTransformation = if (callbookPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                                    trailingContent = {
+                                                        val image = if (callbookPassVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
+                                                        val description = if (callbookPassVisible) "Hide password" else "Show password"
+                                                        androidx.compose.material3.IconButton(
+                                                            onClick = { callbookPassVisible = !callbookPassVisible },
+                                                            modifier = Modifier.size(32.dp)
+                                                        ) {
+                                                            Icon(imageVector = image, contentDescription = description, tint = IosTokens.placeholder, modifier = Modifier.size(18.dp))
+                                                        }
+                                                    }
+                                                )
                                             }
-                                        )
+                                        } else {
+                                            OutlinedTextField(
+                                                value = callbookUser,
+                                                onValueChange = {
+                                                    callbookUser = it.uppercase()
+                                                    callbookError = null
+                                                },
+                                                label = { Text("QRZ Username") },
+                                                singleLine = true,
+                                                isError = callbookError != null,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+
+                                            OutlinedTextField(
+                                                value = callbookPass,
+                                                onValueChange = {
+                                                    callbookPass = it
+                                                    callbookError = null
+                                                },
+                                                label = { Text("QRZ Password") },
+                                                singleLine = true,
+                                                isError = callbookError != null,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                keyboardOptions = KeyboardOptions(
+                                                    keyboardType = KeyboardType.Password,
+                                                    autoCorrectEnabled = false
+                                                ),
+                                                visualTransformation = if (callbookPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                                trailingIcon = {
+                                                    val image = if (callbookPassVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
+                                                    val description = if (callbookPassVisible) "Hide password" else "Show password"
+                                                    androidx.compose.material3.IconButton(onClick = { callbookPassVisible = !callbookPassVisible }) {
+                                                        Icon(imageVector = image, contentDescription = description)
+                                                    }
+                                                }
+                                            )
+                                        }
 
                                         AnimatedVisibility(
                                             visible = callbookError != null,
@@ -1249,29 +1526,55 @@ fun SettingsScreen(
                                             .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedTextField(
-                                            value = logbookApiKeyInput,
-                                            onValueChange = { 
-                                                logbookApiKeyInput = it.trim()
-                                                logbookError = null
-                                            },
-                                            label = { Text("QRZ Logbook API Key") },
-                                            singleLine = true,
-                                            isError = logbookError != null,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        if (isIosDesign) {
+                                            IosFormCard {
+                                                IosCardInlineInputCell(
+                                                    title = "API Key",
+                                                    value = logbookApiKeyInput,
+                                                    onValueChange = {
+                                                        logbookApiKeyInput = it.trim()
+                                                        logbookError = null
+                                                    },
+                                                    placeholder = "QRZ Logbook API Key",
+                                                    isError = logbookError != null
+                                                )
+                                                IosCardHorizontalDivider()
+                                                IosCardInlineInputCell(
+                                                    title = "Callsign",
+                                                    value = logbookSyncCallsignInput,
+                                                    onValueChange = {
+                                                        logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                                        logbookError = null
+                                                    },
+                                                    placeholder = "Logbook Callsign",
+                                                    isError = logbookSyncCallsignInput.isNotBlank() && !CallsignHelper.isValidCallsign(logbookSyncCallsignInput)
+                                                )
+                                            }
+                                        } else {
+                                            OutlinedTextField(
+                                                value = logbookApiKeyInput,
+                                                onValueChange = {
+                                                    logbookApiKeyInput = it.trim()
+                                                    logbookError = null
+                                                },
+                                                label = { Text("QRZ Logbook API Key") },
+                                                singleLine = true,
+                                                isError = logbookError != null,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
 
-                                        OutlinedTextField(
-                                            value = logbookSyncCallsignInput,
-                                            onValueChange = { 
-                                                logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 30)
-                                                logbookError = null
-                                            },
-                                            label = { Text("Logbook Callsign") },
-                                            singleLine = true,
-                                            isError = logbookSyncCallsignInput.isNotBlank() && !CallsignHelper.isValidCallsign(logbookSyncCallsignInput),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                            OutlinedTextField(
+                                                value = logbookSyncCallsignInput,
+                                                onValueChange = {
+                                                    logbookSyncCallsignInput = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                                    logbookError = null
+                                                },
+                                                label = { Text("Logbook Callsign") },
+                                                singleLine = true,
+                                                isError = logbookSyncCallsignInput.isNotBlank() && !CallsignHelper.isValidCallsign(logbookSyncCallsignInput),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
 
                                         Card(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1408,43 +1711,62 @@ fun SettingsScreen(
                         // Disconnect Callsign Lookups Dialog
                         // -------------------------------------------------------------
                         if (showDisconnectCallbookDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showDisconnectCallbookDialog = false },
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp,
-                                title = { Text("Disconnect Callsign Lookups", style = MaterialTheme.typography.headlineSmall) },
-                                text = { Text("Are you sure you want to disconnect QRZ.com Callsign Lookups? Auto-lookup of station details will be disabled.") },
-                                confirmButton = {
-                                    TextButton(onClick = {
+                            if (isIosDesign) {
+                                IosAlertDialog(
+                                    onDismissRequest = { showDisconnectCallbookDialog = false },
+                                    title = "Disconnect Callsign Lookups",
+                                    message = "Are you sure you want to disconnect QRZ.com Callsign Lookups? Auto-lookup of station details will be disabled.",
+                                    confirmText = "Disconnect",
+                                    confirmDestructive = true,
+                                    onConfirm = {
                                         callbookUser = ""
                                         callbookPass = ""
                                         isEditingCallbook = false
                                         viewModel.updateQrzCredentials("", "")
                                         showDisconnectCallbookDialog = false
-                                    }) {
-                                        Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                                    },
+                                    dismissText = "Cancel",
+                                    onDismiss = { showDisconnectCallbookDialog = false }
+                                )
+                            } else {
+                                AlertDialog(
+                                    onDismissRequest = { showDisconnectCallbookDialog = false },
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    title = { Text("Disconnect Callsign Lookups", style = MaterialTheme.typography.headlineSmall) },
+                                    text = { Text("Are you sure you want to disconnect QRZ.com Callsign Lookups? Auto-lookup of station details will be disabled.") },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            callbookUser = ""
+                                            callbookPass = ""
+                                            isEditingCallbook = false
+                                            viewModel.updateQrzCredentials("", "")
+                                            showDisconnectCallbookDialog = false
+                                        }) {
+                                            Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showDisconnectCallbookDialog = false }) {
+                                            Text("Cancel")
+                                        }
                                     }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showDisconnectCallbookDialog = false }) {
-                                        Text("Cancel")
-                                    }
-                                }
-                            )
+                                )
+                            }
                         }
 
                         // -------------------------------------------------------------
                         // Disconnect Logbook Sync Dialog
                         // -------------------------------------------------------------
                         if (showDisconnectLogbookDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showDisconnectLogbookDialog = false },
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp,
-                                title = { Text("Disconnect Logbook Sync", style = MaterialTheme.typography.headlineSmall) },
-                                text = { Text("Are you sure you want to disconnect QRZ Logbook synchronization for '${currentProfile?.logName}'?") },
-                                confirmButton = {
-                                    TextButton(onClick = {
+                            if (isIosDesign) {
+                                IosAlertDialog(
+                                    onDismissRequest = { showDisconnectLogbookDialog = false },
+                                    title = "Disconnect Logbook Sync",
+                                    message = "Are you sure you want to disconnect QRZ Logbook synchronization for '${currentProfile?.logName}'?",
+                                    confirmText = "Disconnect",
+                                    confirmDestructive = true,
+                                    onConfirm = {
                                         logbookApiKeyInput = ""
                                         isEditingLogbook = false
                                         currentProfile?.let { prof ->
@@ -1455,16 +1777,40 @@ fun SettingsScreen(
                                             viewModel.updateSettings(s.copy(qrzApiKey = "", qrzLogSyncEnabled = hasOtherProfileApiKey))
                                         }
                                         showDisconnectLogbookDialog = false
-                                    }) {
-                                        Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                                    },
+                                    dismissText = "Cancel",
+                                    onDismiss = { showDisconnectLogbookDialog = false }
+                                )
+                            } else {
+                                AlertDialog(
+                                    onDismissRequest = { showDisconnectLogbookDialog = false },
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    title = { Text("Disconnect Logbook Sync", style = MaterialTheme.typography.headlineSmall) },
+                                    text = { Text("Are you sure you want to disconnect QRZ Logbook synchronization for '${currentProfile?.logName}'?") },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            logbookApiKeyInput = ""
+                                            isEditingLogbook = false
+                                            currentProfile?.let { prof ->
+                                                viewModel.updateProfile(prof.copy(qrzApiKey = ""))
+                                            }
+                                            val hasOtherProfileApiKey = profiles.any { it.id != currentProfile?.id && it.qrzApiKey.isNotBlank() }
+                                            settings?.let { s ->
+                                                viewModel.updateSettings(s.copy(qrzApiKey = "", qrzLogSyncEnabled = hasOtherProfileApiKey))
+                                            }
+                                            showDisconnectLogbookDialog = false
+                                        }) {
+                                            Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showDisconnectLogbookDialog = false }) {
+                                            Text("Cancel")
+                                        }
                                     }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showDisconnectLogbookDialog = false }) {
-                                        Text("Cancel")
-                                    }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -1476,48 +1822,6 @@ fun SettingsScreen(
                         featureTitle = "Display and Style Settings",
                         onUpgradeClick = { showPremiumDialogForFeature = "Display and Style Settings" }
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Theme Mode", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        
-                        val themeMode = settings?.themeMode ?: 0
-                        ThemeModeSelector(selectedMode = themeMode, animationsEnabled = settings?.animationsEnabled != false, onModeSelected = { viewModel.updateThemeMode(it) })
-
-
-                        HorizontalDivider()
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text("UI Animations", style = MaterialTheme.typography.bodyLarge)
-                                Text("Enable or disable app animations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = settings?.animationsEnabled ?: true,
-                                onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text("Liquid Glass", style = MaterialTheme.typography.bodyLarge)
-                                Text("Translucent refractive glass on buttons, dock and sliders", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(
-                                checked = settings?.liquidGlassEnabled ?: true,
-                                onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
-                            )
-                        }
-
-
-                        Text("Color Scheme", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        
                         var showColorPicker by remember { mutableStateOf(false) }
 
                         val isDarkTheme = when (settings?.themeMode) {
@@ -1525,192 +1829,374 @@ fun SettingsScreen(
                             2 -> true
                             else -> androidx.compose.foundation.isSystemInDarkTheme()
                         }
-                        
+
                         val currentPrimary = settings?.primaryColor ?: 0xFF0050D1L
                         val displayColor = if (currentPrimary == 0xFF0050D1L && isDarkTheme) 0xFF3584E4L else currentPrimary
+                        val iosDesignOn = settings?.liquidGlassEnabled ?: true
+                        val iosDesignSubtitle = if (iosDesignOn) {
+                            "Using iOS design (turn off for Android design)"
+                        } else {
+                            "Using Android design (turn on for iOS design)"
+                        }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically, 
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showColorPicker = true }
-                                .padding(vertical = 8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .border(
-                                        width = 2.dp,
-                                        brush = Brush.sweepGradient(
-                                            listOf(
-                                                Color.Red,
-                                                Color.Yellow,
-                                                Color.Green,
-                                                Color.Cyan,
-                                                Color.Blue,
-                                                Color.Magenta,
-                                                Color.Red
-                                            )
-                                        ),
-                                        shape = androidx.compose.foundation.shape.CircleShape
-                                    )
-                                    .padding(6.dp)
-                                    .background(
-                                        androidx.compose.ui.graphics.Color(displayColor), 
-                                        shape = androidx.compose.foundation.shape.CircleShape
-                                    )
+                        Column(verticalArrangement = Arrangement.spacedBy(if (isIosDesign) 14.dp else 8.dp)) {
+                            Text(
+                                text = "Theme Mode",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                modifier = if (isIosDesign) Modifier.padding(start = 6.dp) else Modifier
                             )
-                            Text("Change Primary Color", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.updatePrimaryColor(0xFF0050D1L)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Reset to Default Color")
-                        }
 
-                        if (showColorPicker) {
-                            AlertDialog(
-                                onDismissRequest = { showColorPicker = false },
-                                title = { Text("Pick a Color") }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                        var customColorHex by remember(settings?.primaryColor, isDarkTheme) { 
-                                            val primary = settings?.primaryColor ?: 0xFF0050D1L
-                                            val hexColor = if (primary == 0xFF0050D1L && isDarkTheme) 0xFF3584E4L else primary
-                                            mutableStateOf(String.format(java.util.Locale.ROOT, "#%06X", (0xFFFFFF and hexColor.toInt())))
+                            val themeMode = settings?.themeMode ?: 0
+                            ThemeModeSelector(
+                                selectedMode = themeMode,
+                                animationsEnabled = settings?.animationsEnabled != false,
+                                onModeSelected = { viewModel.updateThemeMode(it) }
+                            )
+
+                            if (isIosDesign) {
+                                IosFormCard {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                            Text("UI Animations", style = MaterialTheme.typography.bodyLarge)
+                                            Text("Enable or disable app animations", style = MaterialTheme.typography.bodySmall, color = IosTokens.placeholder)
                                         }
-
-                                        OutlinedTextField(
-                                            value = customColorHex,
-                                            onValueChange = { 
-                                                customColorHex = it.uppercase()
-                                                if (customColorHex.matches(Regex("^#[0-9A-F]{6}\$"))) {
-                                                    try {
-                                                        val colorInt = android.graphics.Color.parseColor(customColorHex)
-                                                        viewModel.updatePrimaryColor(colorInt.toLong() and 0xFFFFFFFFL)
-                                                    } catch (e: Exception) {}
-                                                }
-                                            },
-                                            label = { Text("Hex Color") },
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
+                                        Switch(
+                                            checked = settings?.animationsEnabled ?: true,
+                                            onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
                                         )
-                                        
-                                        val currentColor = displayColor
-                                        val hsv = FloatArray(3)
-                                        android.graphics.Color.colorToHSV(currentColor.toInt(), hsv)
-                                        val currentHue = hsv[0] / 360f
-                                        val currentSat = hsv[1]
-                                        val currentBri = hsv[2]
-                                        
-                                        Text("Select Hue", style = MaterialTheme.typography.labelMedium)
-
-                                        val spectrumColors = listOf(
-                                            Color.Red,
-                                            Color.Yellow,
-                                            Color.Green,
-                                            Color.Cyan,
-                                            Color.Blue,
-                                            Color.Magenta,
-                                            Color.Red
-                                        )
-
-                                        Canvas(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .pointerInput(currentSat, currentBri) {
-                                                    detectTapGestures { offset ->
-                                                        val progress = (offset.x / size.width).coerceIn(0f, 1f)
-                                                        val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
-                                                        viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
-                                                    }
-                                                }
-                                                .pointerInput(currentSat, currentBri) {
-                                                    detectDragGestures { change, _ ->
-                                                        val progress = (change.position.x / size.width).coerceIn(0f, 1f)
-                                                        val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
-                                                        viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
-                                                    }
-                                                }
-                                        ) {
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(spectrumColors),
-                                                size = size
-                                            )
-                                            drawLine(
-                                                color = Color.White,
-                                                start = Offset(currentHue * size.width, 0f),
-                                                end = Offset(currentHue * size.width, size.height),
-                                                strokeWidth = 4.dp.toPx()
-                                            )
-                                            drawLine(
-                                                color = Color.Black,
-                                                start = Offset(currentHue * size.width, 0f),
-                                                end = Offset(currentHue * size.width, size.height),
-                                                strokeWidth = 2.dp.toPx()
-                                            )
-                                        }
-
-                                        Text("Select Brightness", style = MaterialTheme.typography.labelMedium)
-
-                                        val pureHueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), 1f)))
-                                        val brightnessColors = listOf(Color.Black, pureHueColor)
-
-                                        Canvas(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .pointerInput(currentHue, currentSat) {
-                                                    detectTapGestures { offset ->
-                                                        val progress = (offset.x / size.width).coerceIn(0f, 1f)
-                                                        val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
-                                                        viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
-                                                    }
-                                                }
-                                                .pointerInput(currentHue, currentSat) {
-                                                    detectDragGestures { change, _ ->
-                                                        val progress = (change.position.x / size.width).coerceIn(0f, 1f)
-                                                        val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
-                                                        viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
-                                                    }
-                                                }
-                                        ) {
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(brightnessColors),
-                                                size = size
-                                            )
-                                            drawLine(
-                                                color = Color.White,
-                                                start = Offset(currentBri * size.width, 0f),
-                                                end = Offset(currentBri * size.width, size.height),
-                                                strokeWidth = 4.dp.toPx()
-                                            )
-                                            drawLine(
-                                                color = Color.Black,
-                                                start = Offset(currentBri * size.width, 0f),
-                                                end = Offset(currentBri * size.width, size.height),
-                                                strokeWidth = 2.dp.toPx()
-                                            )
-                                        }
                                     }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { showColorPicker = false }) {
-                                        Text("Done")
+                                    IosCardHorizontalDivider()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                            Text("iOS Design", style = MaterialTheme.typography.bodyLarge)
+                                            Text(iosDesignSubtitle, style = MaterialTheme.typography.bodySmall, color = IosTokens.placeholder)
+                                        }
+                                        Switch(
+                                            checked = iosDesignOn,
+                                            onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
+                                        )
                                     }
                                 }
-                            )
+
+                                Text(
+                                    text = "Color Scheme",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = IosTokens.placeholder,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+
+                                IosFormCard {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showColorPicker = true }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .border(
+                                                    width = 2.dp,
+                                                    brush = Brush.sweepGradient(
+                                                        listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                                                    ),
+                                                    shape = CircleShape
+                                                )
+                                                .padding(5.dp)
+                                                .background(Color(displayColor), shape = CircleShape)
+                                        )
+                                        Text("Change Primary Color", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = IosTokens.tertiaryLabel,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IosCardHorizontalDivider()
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { viewModel.updatePrimaryColor(0xFF0050D1L) }
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Reset to Default Color",
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            } else {
+                                HorizontalDivider()
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text("UI Animations", style = MaterialTheme.typography.bodyLarge)
+                                        Text("Enable or disable app animations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = settings?.animationsEnabled ?: true,
+                                        onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text("iOS Design", style = MaterialTheme.typography.bodyLarge)
+                                        Text(iosDesignSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = iosDesignOn,
+                                        onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
+                                    )
+                                }
+
+                                Text("Color Scheme", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showColorPicker = true }
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .border(
+                                                width = 2.dp,
+                                                brush = Brush.sweepGradient(
+                                                    listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                                                ),
+                                                shape = CircleShape
+                                            )
+                                            .padding(6.dp)
+                                            .background(Color(displayColor), shape = CircleShape)
+                                    )
+                                    Text("Change Primary Color", style = MaterialTheme.typography.bodyLarge)
+                                }
+
+                                OutlinedButton(
+                                    onClick = { viewModel.updatePrimaryColor(0xFF0050D1L) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Reset to Default Color")
+                                }
+                            }
+
+                            if (showColorPicker) {
+                                val currentColor = displayColor
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(currentColor.toInt(), hsv)
+                                val currentHue = hsv[0] / 360f
+                                val currentSat = hsv[1]
+                                val currentBri = hsv[2]
+                                val spectrumColors = listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                                val pureHueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), 1f)))
+                                val brightnessColors = listOf(Color.Black, pureHueColor)
+
+                                var customColorHex by remember(settings?.primaryColor, isDarkTheme) {
+                                    val primary = settings?.primaryColor ?: 0xFF0050D1L
+                                    val hexColor = if (primary == 0xFF0050D1L && isDarkTheme) 0xFF3584E4L else primary
+                                    mutableStateOf(String.format(java.util.Locale.ROOT, "#%06X", (0xFFFFFF and hexColor.toInt())))
+                                }
+
+                                val onHexChange: (String) -> Unit = { input ->
+                                    customColorHex = input.uppercase()
+                                    if (customColorHex.matches(Regex("^#[0-9A-F]{6}\$"))) {
+                                        try {
+                                            val colorInt = android.graphics.Color.parseColor(customColorHex)
+                                            viewModel.updatePrimaryColor(colorInt.toLong() and 0xFFFFFFFFL)
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+
+                                if (isIosDesign) {
+                                    IosModalSheet(
+                                        onDismissRequest = { showColorPicker = false },
+                                        title = "Pick a Color",
+                                        trailingActionLabel = "Done",
+                                        onTrailingAction = { showColorPicker = false }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                                .padding(bottom = 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        ) {
+                                            IosFormCard {
+                                                IosCardInlineInputCell(
+                                                    title = "Hex Color",
+                                                    value = customColorHex,
+                                                    onValueChange = onHexChange,
+                                                    placeholder = "#0050D1",
+                                                    trailingContent = {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(26.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(displayColor))
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            IosFormCard {
+                                                Column(
+                                                    modifier = Modifier.padding(16.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Text("Select Hue", style = MaterialTheme.typography.labelMedium, color = IosTokens.placeholder)
+                                                    Canvas(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(44.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .pointerInput(currentSat, currentBri) {
+                                                                detectTapGestures { offset ->
+                                                                    val progress = (offset.x / size.width).coerceIn(0f, 1f)
+                                                                    val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
+                                                                    viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                                }
+                                                            }
+                                                            .pointerInput(currentSat, currentBri) {
+                                                                detectDragGestures { change, _ ->
+                                                                    val progress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                                                    val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
+                                                                    viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                                }
+                                                            }
+                                                    ) {
+                                                        drawRect(brush = Brush.horizontalGradient(spectrumColors), size = size)
+                                                        drawLine(color = Color.White, start = Offset(currentHue * size.width, 0f), end = Offset(currentHue * size.width, size.height), strokeWidth = 4.dp.toPx())
+                                                        drawLine(color = Color.Black, start = Offset(currentHue * size.width, 0f), end = Offset(currentHue * size.width, size.height), strokeWidth = 2.dp.toPx())
+                                                    }
+                                                    Text("Select Brightness", style = MaterialTheme.typography.labelMedium, color = IosTokens.placeholder)
+                                                    Canvas(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(44.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .pointerInput(currentHue, currentSat) {
+                                                                detectTapGestures { offset ->
+                                                                    val progress = (offset.x / size.width).coerceIn(0f, 1f)
+                                                                    val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
+                                                                    viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                                }
+                                                            }
+                                                            .pointerInput(currentHue, currentSat) {
+                                                                detectDragGestures { change, _ ->
+                                                                    val progress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                                                    val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
+                                                                    viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                                }
+                                                            }
+                                                    ) {
+                                                        drawRect(brush = Brush.horizontalGradient(brightnessColors), size = size)
+                                                        drawLine(color = Color.White, start = Offset(currentBri * size.width, 0f), end = Offset(currentBri * size.width, size.height), strokeWidth = 4.dp.toPx())
+                                                        drawLine(color = Color.Black, start = Offset(currentBri * size.width, 0f), end = Offset(currentBri * size.width, size.height), strokeWidth = 2.dp.toPx())
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    AlertDialog(
+                                        onDismissRequest = { showColorPicker = false },
+                                        title = { Text("Pick a Color") }, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                                OutlinedTextField(
+                                                    value = customColorHex,
+                                                    onValueChange = onHexChange,
+                                                    label = { Text("Hex Color") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Text("Select Hue", style = MaterialTheme.typography.labelMedium)
+                                                Canvas(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .pointerInput(currentSat, currentBri) {
+                                                            detectTapGestures { offset ->
+                                                                val progress = (offset.x / size.width).coerceIn(0f, 1f)
+                                                                val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
+                                                                viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                            }
+                                                        }
+                                                        .pointerInput(currentSat, currentBri) {
+                                                            detectDragGestures { change, _ ->
+                                                                val progress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                                                val color = android.graphics.Color.HSVToColor(floatArrayOf(progress * 360f, currentSat.coerceAtLeast(0.5f), currentBri.coerceAtLeast(0.5f)))
+                                                                viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                            }
+                                                        }
+                                                ) {
+                                                    drawRect(brush = Brush.horizontalGradient(spectrumColors), size = size)
+                                                    drawLine(color = Color.White, start = Offset(currentHue * size.width, 0f), end = Offset(currentHue * size.width, size.height), strokeWidth = 4.dp.toPx())
+                                                    drawLine(color = Color.Black, start = Offset(currentHue * size.width, 0f), end = Offset(currentHue * size.width, size.height), strokeWidth = 2.dp.toPx())
+                                                }
+                                                Text("Select Brightness", style = MaterialTheme.typography.labelMedium)
+                                                Canvas(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .pointerInput(currentHue, currentSat) {
+                                                            detectTapGestures { offset ->
+                                                                val progress = (offset.x / size.width).coerceIn(0f, 1f)
+                                                                val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
+                                                                viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                            }
+                                                        }
+                                                        .pointerInput(currentHue, currentSat) {
+                                                            detectDragGestures { change, _ ->
+                                                                val progress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                                                val color = android.graphics.Color.HSVToColor(floatArrayOf(currentHue * 360f, currentSat.coerceAtLeast(0.5f), progress))
+                                                                viewModel.updatePrimaryColor((0xFFL shl 24) or (color.toLong() and 0xFFFFFFL))
+                                                            }
+                                                        }
+                                                ) {
+                                                    drawRect(brush = Brush.horizontalGradient(brightnessColors), size = size)
+                                                    drawLine(color = Color.White, start = Offset(currentBri * size.width, 0f), end = Offset(currentBri * size.width, size.height), strokeWidth = 4.dp.toPx())
+                                                    drawLine(color = Color.Black, start = Offset(currentBri * size.width, 0f), end = Offset(currentBri * size.width, size.height), strokeWidth = 2.dp.toPx())
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = { showColorPicker = false }) {
+                                                Text("Done")
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
                 }
                 
                 SettingsPage.ABOUT -> {
@@ -1753,51 +2239,105 @@ fun SettingsScreen(
                         )
 
                         Spacer(modifier = Modifier.height(32.dp))
-                        
-                        OutlinedButton(
-                            onClick = {
-                                if (onTermsClick != null) {
-                                    onTermsClick()
-                                } else {
-                                    com.example.util.ExternalBrowserHelper.openUrl(
-                                        context,
-                                        com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL
+
+                        if (isIosDesign) {
+                            IosFormCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (onTermsClick != null) {
+                                                onTermsClick()
+                                            } else {
+                                                com.example.util.ExternalBrowserHelper.openUrl(
+                                                    context,
+                                                    com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Terms & Conditions", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open in browser",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(0.8f)
-                        ) {
-                            Text("Terms & Conditions")
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open in browser",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        OutlinedButton(
-                            onClick = {
-                                if (onPrivacyPolicyClick != null) {
-                                    onPrivacyPolicyClick()
-                                } else {
-                                    com.example.util.ExternalBrowserHelper.openUrl(
-                                        context,
-                                        com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL
+                                IosCardHorizontalDivider()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (onPrivacyPolicyClick != null) {
+                                                onPrivacyPolicyClick()
+                                            } else {
+                                                com.example.util.ExternalBrowserHelper.openUrl(
+                                                    context,
+                                                    com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Privacy Policy", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open in browser",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(0.8f)
-                        ) {
-                            Text("Privacy Policy")
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open in browser",
-                                modifier = Modifier.size(18.dp)
-                            )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    if (onTermsClick != null) {
+                                        onTermsClick()
+                                    } else {
+                                        com.example.util.ExternalBrowserHelper.openUrl(
+                                            context,
+                                            com.example.network.PolicyUpdateChecker.TERMS_CONDITIONS_URL
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(0.8f)
+                            ) {
+                                Text("Terms & Conditions")
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open in browser",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (onPrivacyPolicyClick != null) {
+                                        onPrivacyPolicyClick()
+                                    } else {
+                                        com.example.util.ExternalBrowserHelper.openUrl(
+                                            context,
+                                            com.example.network.PolicyUpdateChecker.PRIVACY_POLICY_URL
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(0.8f)
+                            ) {
+                                Text("Privacy Policy")
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open in browser",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1963,7 +2503,7 @@ fun SettingsScreen(
                                         )
                                         com.example.ui.components.PremiumFeatureItem(
                                             title = "Display and Style Settings",
-                                            description = "App themes, primary colors, Liquid Glass & animations"
+                                            description = "App themes, primary colors, iOS design & animations"
                                         )
                                         com.example.ui.components.PremiumFeatureItem(
                                             title = "QRZ.com integration:",
@@ -2083,15 +2623,13 @@ fun SettingsScreen(
                     ) 
                 },
                 navigationIcon = {
-                    IconButton(onClick = {
+                    IosBackButton(onClick = {
                         if (isSplitView || currentPage == SettingsPage.MAIN) {
                             onNavigateBack()
                         } else {
                             currentPage = SettingsPage.MAIN
                         }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
+                    })
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
@@ -2108,40 +2646,75 @@ fun SettingsScreen(
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
+                if (isIosDesign) {
+                    IosFormCard(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .weight(1f)
+                            .fillMaxHeight()
                     ) {
-                        SettingsLeftMenuList(isSplitViewMode = true)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            SettingsLeftMenuList(isSplitViewMode = true)
+                        }
                     }
-                }
 
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
+                    IosFormCard(
+                        useElevatedFill = false,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp)
-                            .imePadding(),
-                        verticalArrangement = Arrangement.spacedBy(24.dp)
+                            .weight(1f)
+                            .fillMaxHeight()
                     ) {
-                        RenderSettingsPageContent(currentPage)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(IosTokens.groupedBackground)
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp)
+                                .imePadding(),
+                            verticalArrangement = Arrangement.spacedBy(24.dp)
+                        ) {
+                            RenderSettingsPageContent(currentPage)
+                        }
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            SettingsLeftMenuList(isSplitViewMode = true)
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp)
+                                .imePadding(),
+                            verticalArrangement = Arrangement.spacedBy(24.dp)
+                        ) {
+                            RenderSettingsPageContent(currentPage)
+                        }
                     }
                 }
             }
@@ -2206,138 +2779,67 @@ fun SettingsScreen(
             val normalizedNewLogName = newLogName.trim().replace(Regex("\\s+"), " ")
             val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedNewLogName, ignoreCase = true) }
 
-            AlertDialog(
-                onDismissRequest = { showNewProfileDialog = false },
-                modifier = Modifier.imePadding(),
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                title = {
-                    Text("New Log Profile", style = MaterialTheme.typography.headlineSmall)
-                },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = newLogName,
-                            onValueChange = { if (it.length <= 25) newLogName = it },
-                            label = { Text("Log Name") },
-                            singleLine = true,
-                            isError = isNameDuplicate,
-                            modifier = Modifier.fillMaxWidth(),
-                            supportingText = {
-                                if (isNameDuplicate) {
-                                    Text(
-                                        text = "A log with that name already exists, please enter a different one",
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                } else {
-                                    Text(
-                                        text = "${newLogName.length}/25",
-                                        modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                        color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        )
-                        OutlinedTextField(
-                            value = newCallsign,
-                            onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
-                            label = { Text("Callsign") },
-                            singleLine = true,
-                            isError = newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    newCallsignTouched = true
-                                }
-                                isNewCallsignFocused = state.isFocused
-                            }
-                        )
-                        if (newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign)) {
-                            Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
-                        }
-                        OutlinedTextField(
-                            value = newGrid,
-                            onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
-                            label = { Text("Grid Square") },
-                            singleLine = true,
-                            isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        TextButton(
-                            onClick = {
-                                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                if (hasFine || hasCoarse) {
-                                    if (!LocationHelper.isLocationEnabled(context)) {
-                                        LocationHelper.promptEnableLocation(context)
-                                    } else {
-                                        scope.launch {
-                                            val location = LocationHelper.requestCurrentLocation(context)
-                                            if (location != null) {
-                                                newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                            } else {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Could not get current location. Make sure GPS/Location is enabled.",
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier.align(Alignment.Start)
-                        ) {
-                            androidx.compose.material3.Icon(
-                                Icons.Default.LocationOn,
-                                contentDescription = "Use Location",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Find using location")
-                        }
-                        if (pendingLocationRequest) {
-                            LaunchedEffect(Unit) {
-                                if (!LocationHelper.isLocationEnabled(context)) {
-                                    LocationHelper.promptEnableLocation(context)
-                                    pendingLocationRequest = false
-                                } else {
-                                    scope.launch {
-                                        val location = LocationHelper.requestCurrentLocation(context)
-                                        if (location != null) {
-                                            newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
-                                        } else {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                "Could not get current location. Make sure GPS/Location is enabled.",
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                        pendingLocationRequest = false
-                                    }
-                                }
+            val canCreate = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)
+            val triggerLocationLookup: () -> Unit = {
+                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (hasFine || hasCoarse) {
+                    if (!LocationHelper.isLocationEnabled(context)) {
+                        LocationHelper.promptEnableLocation(context)
+                    } else {
+                        scope.launch {
+                            val location = LocationHelper.requestCurrentLocation(context)
+                            if (location != null) {
+                                newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not get current location. Make sure GPS/Location is enabled.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { showNewProfileDialog = false }
-                    ) { Text("Cancel") }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
+                } else {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            }
+            if (pendingLocationRequest) {
+                LaunchedEffect(Unit) {
+                    if (!LocationHelper.isLocationEnabled(context)) {
+                        LocationHelper.promptEnableLocation(context)
+                        pendingLocationRequest = false
+                    } else {
+                        scope.launch {
+                            val location = LocationHelper.requestCurrentLocation(context)
+                            if (location != null) {
+                                newGrid = LocationHelper.getGridSquare(location.latitude, location.longitude)
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not get current location. Make sure GPS/Location is enabled.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            pendingLocationRequest = false
+                        }
+                    }
+                }
+            }
+
+            if (isIosDesign) {
+                IosModalSheet(
+                    onDismissRequest = { showNewProfileDialog = false },
+                    title = "New Log Profile",
+                    leadingActionLabel = "Cancel",
+                    trailingActionLabel = "Create",
+                    trailingEnabled = canCreate,
+                    onTrailingAction = {
                         viewModel.createProfileAndSetCurrent(
                             logName = newLogName.trim().ifEmpty { "New Log" },
                             callsign = newCallsign,
@@ -2346,120 +2848,306 @@ fun SettingsScreen(
                             qrzApiKey = ""
                         )
                         showNewProfileDialog = false
-                    }, enabled = isValidCallsign(newCallsign) && newLogName.trim().isNotBlank() && !isNameDuplicate && LocationHelper.isValidGridSquare(newGrid)) {
-                        Text("Create")
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IosFormCard(hasError = isNameDuplicate) {
+                            IosCardInlineInputCell(
+                                title = "Log Name",
+                                value = newLogName,
+                                onValueChange = { if (it.length <= 25) newLogName = it },
+                                placeholder = "My Log",
+                                isError = isNameDuplicate
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Callsign",
+                                value = newCallsign,
+                                onValueChange = {
+                                    newCallsignTouched = true
+                                    newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                },
+                                placeholder = "N0CALL",
+                                isError = newCallsignTouched && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
+                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Grid Square",
+                                value = newGrid,
+                                onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
+                                placeholder = "e.g. KM72",
+                                isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
+                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            if (isNameDuplicate) {
+                                Text(
+                                    text = "A log with that name already exists",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
+                            }
+                            Text(
+                                text = "${newLogName.length}/25",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
+                        }
+                        TextButton(
+                            onClick = triggerLocationLookup,
+                            modifier = Modifier.align(Alignment.Start)
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = "Use Location", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Find using location")
+                        }
                     }
                 }
-            )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { showNewProfileDialog = false },
+                    modifier = Modifier.imePadding(),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = {
+                        Text("New Log Profile", style = MaterialTheme.typography.headlineSmall)
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = newLogName,
+                                onValueChange = { if (it.length <= 25) newLogName = it },
+                                label = { Text("Log Name") },
+                                singleLine = true,
+                                isError = isNameDuplicate,
+                                modifier = Modifier.fillMaxWidth(),
+                                supportingText = {
+                                    if (isNameDuplicate) {
+                                        Text(
+                                            text = "A log with that name already exists, please enter a different one",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "${newLogName.length}/25",
+                                            modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                            color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            )
+                            OutlinedTextField(
+                                value = newCallsign,
+                                onValueChange = { newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30) },
+                                label = { Text("Callsign") },
+                                singleLine = true,
+                                isError = newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                                    if (state.isFocused) {
+                                        newCallsignTouched = true
+                                    }
+                                    isNewCallsignFocused = state.isFocused
+                                }
+                            )
+                            if (newCallsignTouched && !isNewCallsignFocused && newCallsign.isNotBlank() && !isValidCallsign(newCallsign)) {
+                                Text("Please enter a valid callsign", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                            }
+                            OutlinedTextField(
+                                value = newGrid,
+                                onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
+                                label = { Text("Grid Square") },
+                                singleLine = true,
+                                isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            TextButton(
+                                onClick = triggerLocationLookup,
+                                modifier = Modifier.align(Alignment.Start)
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    Icons.Default.LocationOn,
+                                    contentDescription = "Use Location",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Find using location")
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { showNewProfileDialog = false }
+                        ) { Text("Cancel") }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            viewModel.createProfileAndSetCurrent(
+                                logName = newLogName.trim().ifEmpty { "New Log" },
+                                callsign = newCallsign,
+                                name = "",
+                                gridSquare = newGrid,
+                                qrzApiKey = ""
+                            )
+                            showNewProfileDialog = false
+                        }, enabled = canCreate) {
+                            Text("Create")
+                        }
+                    }
+                )
+            }
         }
 
         // ADIF Import Flow Dialogs (hoisted outside Scaffold/imePadding so WindowInsets.ime is unconsumed)
         if (showInvalidLogDialog) {
             val invalidCalls = pendingAnalysis?.invalidQsoCallsigns.orEmpty()
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                onDismissRequest = {
-                    showInvalidLogDialog = false
-                    pendingAnalysis = null
-                },
-                title = { Text("Invalid Log") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("This log is invalid because no valid QSOs were found.")
-                        if (invalidCalls.isNotEmpty()) {
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = {
+                        showInvalidLogDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = "Invalid Log",
+                    message = "This log is invalid because no valid QSOs were found.",
+                    confirmText = "OK",
+                    onConfirm = {
+                        showInvalidLogDialog = false
+                        pendingAnalysis = null
+                    },
+                    customContent = if (invalidCalls.isNotEmpty()) {
+                        {
                             Text(
                                 text = "Invalid QSO callsigns:",
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold
                             )
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 180.dp)
+                                    .heightIn(max = 160.dp)
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 invalidCalls.forEach { call ->
-                                    Text(
-                                        text = "• $call",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                                    Text(text = "• $call", style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = {
+                    } else null
+                )
+            } else {
+                AlertDialog(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    onDismissRequest = {
                         showInvalidLogDialog = false
                         pendingAnalysis = null
-                    }) {
-                        Text("OK")
+                    },
+                    title = { Text("Invalid Log") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("This log is invalid because no valid QSOs were found.")
+                            if (invalidCalls.isNotEmpty()) {
+                                Text(
+                                    text = "Invalid QSO callsigns:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    invalidCalls.forEach { call ->
+                                        Text(
+                                            text = "• $call",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            showInvalidLogDialog = false
+                            pendingAnalysis = null
+                        }) {
+                            Text("OK")
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
         if (showNoMatchingQsosDialog) {
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                onDismissRequest = {
-                    showNoMatchingQsosDialog = false
-                    pendingAnalysis = null
-                },
-                title = { Text("No Matching QSOs Found") },
-                text = { Text("No QSOs with the entered operator callsign and grid square were found in the log, so it will not be uploaded.") },
-                confirmButton = {
-                    Button(onClick = {
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = {
                         showNoMatchingQsosDialog = false
                         pendingAnalysis = null
-                    }) {
-                        Text("OK")
+                    },
+                    title = "No Matching QSOs Found",
+                    message = "No QSOs with the entered operator callsign and grid square were found in the log, so it will not be uploaded.",
+                    confirmText = "OK",
+                    onConfirm = {
+                        showNoMatchingQsosDialog = false
+                        pendingAnalysis = null
                     }
-                }
-            )
+                )
+            } else {
+                AlertDialog(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    onDismissRequest = {
+                        showNoMatchingQsosDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = { Text("No Matching QSOs Found") },
+                    text = { Text("No QSOs with the entered operator callsign and grid square were found in the log, so it will not be uploaded.") },
+                    confirmButton = {
+                        Button(onClick = {
+                            showNoMatchingQsosDialog = false
+                            pendingAnalysis = null
+                        }) {
+                            Text("OK")
+                        }
+                    }
+                )
+            }
         }
 
         if (showPartialValidLogDialog) {
             val invalidCalls = pendingAnalysis?.invalidQsoCallsigns.orEmpty()
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                onDismissRequest = {
-                    showPartialValidLogDialog = false
-                    pendingAnalysis = null
-                },
-                title = { Text("Invalid QSOs Found") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Invalid QSOs were found in this log. All of the valid QSOs will be loaded.")
-                        if (invalidCalls.isNotEmpty()) {
-                            Text(
-                                text = "Invalid QSO callsigns:",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 180.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                invalidCalls.forEach { call ->
-                                    Text(
-                                        text = "• $call",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = {
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = {
+                        showPartialValidLogDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = "Invalid QSOs Found",
+                    message = "Invalid QSOs were found in this log. All of the valid QSOs will be loaded.",
+                    confirmText = "OK",
+                    onConfirm = {
                         showPartialValidLogDialog = false
                         val analysis = pendingAnalysis
                         if (analysis?.hasOperatorConflict == true) {
@@ -2467,133 +3155,281 @@ fun SettingsScreen(
                         } else {
                             showFinalImportDialog = true
                         }
-                    }) {
-                        Text("OK")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
+                    },
+                    dismissText = "Cancel",
+                    onDismiss = {
                         showPartialValidLogDialog = false
                         pendingAnalysis = null
-                    }) {
-                        Text("Cancel")
+                    },
+                    customContent = if (invalidCalls.isNotEmpty()) {
+                        {
+                            Text(
+                                text = "Invalid QSO callsigns:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 160.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                invalidCalls.forEach { call ->
+                                    Text(text = "• $call", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    } else null
+                )
+            } else {
+                AlertDialog(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    onDismissRequest = {
+                        showPartialValidLogDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = { Text("Invalid QSOs Found") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Invalid QSOs were found in this log. All of the valid QSOs will be loaded.")
+                            if (invalidCalls.isNotEmpty()) {
+                                Text(
+                                    text = "Invalid QSO callsigns:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    invalidCalls.forEach { call ->
+                                        Text(
+                                            text = "• $call",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            showPartialValidLogDialog = false
+                            val analysis = pendingAnalysis
+                            if (analysis?.hasOperatorConflict == true) {
+                                showOperatorConflictDialog = true
+                            } else {
+                                showFinalImportDialog = true
+                            }
+                        }) {
+                            Text("OK")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showPartialValidLogDialog = false
+                            pendingAnalysis = null
+                        }) {
+                            Text("Cancel")
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
         if (showOperatorConflictDialog) {
             val isCallsignValid = com.example.util.CallsignHelper.isValidCallsign(pendingOperatorCallsign)
             val isGridValid = com.example.util.LocationHelper.isValidGridSquare(pendingOperatorGridSquare)
-            AlertDialog(
-                onDismissRequest = {
-                    showOperatorConflictDialog = false
-                    pendingAnalysis = null
-                },
-                modifier = Modifier.imePadding(),
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                title = {
-                    Text(
-                        "Conflicting Operator Information",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                },
-                text = {
+            if (isIosDesign) {
+                IosModalSheet(
+                    onDismissRequest = {
+                        showOperatorConflictDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = "Operator Information",
+                    leadingActionLabel = "Cancel",
+                    trailingActionLabel = "Continue",
+                    trailingEnabled = isCallsignValid && isGridValid,
+                    onTrailingAction = {
+                        val analysis = pendingAnalysis
+                        showOperatorConflictDialog = false
+                        if (analysis != null) {
+                            val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
+                                analysis = analysis,
+                                targetCallsign = pendingOperatorCallsign,
+                                targetGridSquare = pendingOperatorGridSquare
+                            )
+                            if (filtered.isEmpty()) {
+                                showNoMatchingQsosDialog = true
+                            } else {
+                                pendingImportQsos = filtered
+                                showFinalImportDialog = true
+                            }
+                        }
+                    }
+                ) {
                     Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState())
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             "There is conflicting information about the operator across different QSOs in this log. Please enter the correct operator information below. Only QSOs with this operator information will be uploaded.",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IosTokens.placeholder
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        OutlinedTextField(
-                            value = pendingOperatorCallsign,
-                            onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
-                            label = { Text("Callsign") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
-                            isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
-                            supportingText = {
-                                if (pendingOperatorCallsign.isNotBlank() && !isCallsignValid) {
-                                    Text("Invalid callsign", color = MaterialTheme.colorScheme.error)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = pendingOperatorGridSquare,
-                            onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
-                            label = { Text("Grid Square") },
-                            singleLine = true,
-                            isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
-                            supportingText = {
-                                if (pendingOperatorGridSquare.isNotBlank() && !isGridValid) {
-                                    Text("Invalid grid square", color = MaterialTheme.colorScheme.error)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        showOperatorConflictDialog = false
-                        pendingAnalysis = null
-                    }) {
-                        Text("Cancel")
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val analysis = pendingAnalysis
-                            showOperatorConflictDialog = false
-                            if (analysis != null) {
-                                val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
-                                    analysis = analysis,
-                                    targetCallsign = pendingOperatorCallsign,
-                                    targetGridSquare = pendingOperatorGridSquare
-                                )
-                                if (filtered.isEmpty()) {
-                                    showNoMatchingQsosDialog = true
-                                } else {
-                                    pendingImportQsos = filtered
-                                    showFinalImportDialog = true
-                                }
-                            }
-                        },
-                        enabled = isCallsignValid && isGridValid
-                    ) {
-                        Text("Continue")
+                        IosFormCard {
+                            IosCardInlineInputCell(
+                                title = "Callsign",
+                                value = pendingOperatorCallsign,
+                                onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
+                                placeholder = "N0CALL",
+                                isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
+                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Grid Square",
+                                value = pendingOperatorGridSquare,
+                                onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
+                                placeholder = "e.g. KM72",
+                                isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
+                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
+                            )
+                        }
                     }
                 }
-            )
+            } else {
+                AlertDialog(
+                    onDismissRequest = {
+                        showOperatorConflictDialog = false
+                        pendingAnalysis = null
+                    },
+                    modifier = Modifier.imePadding(),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = {
+                        Text(
+                            "Conflicting Operator Information",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                "There is conflicting information about the operator across different QSOs in this log. Please enter the correct operator information below. Only QSOs with this operator information will be uploaded.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            OutlinedTextField(
+                                value = pendingOperatorCallsign,
+                                onValueChange = { pendingOperatorCallsign = com.example.util.CallsignHelper.filterCallsign(it) },
+                                label = { Text("Callsign") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
+                                isError = pendingOperatorCallsign.isNotBlank() && !isCallsignValid,
+                                supportingText = {
+                                    if (pendingOperatorCallsign.isNotBlank() && !isCallsignValid) {
+                                        Text("Invalid callsign", color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = pendingOperatorGridSquare,
+                                onValueChange = { pendingOperatorGridSquare = com.example.util.LocationHelper.filterGridSquare(it) },
+                                label = { Text("Grid Square") },
+                                singleLine = true,
+                                isError = pendingOperatorGridSquare.isNotBlank() && !isGridValid,
+                                supportingText = {
+                                    if (pendingOperatorGridSquare.isNotBlank() && !isGridValid) {
+                                        Text("Invalid grid square", color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showOperatorConflictDialog = false
+                            pendingAnalysis = null
+                        }) {
+                            Text("Cancel")
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val analysis = pendingAnalysis
+                                showOperatorConflictDialog = false
+                                if (analysis != null) {
+                                    val filtered = com.example.util.AdifHelper.filterQsosByOperatorInfo(
+                                        analysis = analysis,
+                                        targetCallsign = pendingOperatorCallsign,
+                                        targetGridSquare = pendingOperatorGridSquare
+                                    )
+                                    if (filtered.isEmpty()) {
+                                        showNoMatchingQsosDialog = true
+                                    } else {
+                                        pendingImportQsos = filtered
+                                        showFinalImportDialog = true
+                                    }
+                                }
+                            },
+                            enabled = isCallsignValid && isGridValid
+                        ) {
+                            Text("Continue")
+                        }
+                    }
+                )
+            }
         }
 
         if (showFinalImportDialog) {
             val normalizedPendingName = pendingImportName.trim().replace(Regex("\\s+"), " ")
             val isNameDuplicate = profiles.any { it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedPendingName, ignoreCase = true) }
-            AlertDialog(
-                onDismissRequest = {
-                    showFinalImportDialog = false
-                    pendingAnalysis = null
-                },
-                modifier = Modifier.imePadding(),
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                title = {
-                    Text(
-                        if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                },
-                text = {
+            if (isIosDesign) {
+                IosModalSheet(
+                    onDismissRequest = {
+                        showFinalImportDialog = false
+                        pendingAnalysis = null
+                    },
+                    title = if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
+                    leadingActionLabel = "Cancel",
+                    trailingActionLabel = "Import",
+                    trailingEnabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate,
+                    onTrailingAction = {
+                        viewModel.importValidatedQsosAsNewProfile(
+                            qsosToImport = pendingImportQsos,
+                            profileName = pendingImportName.trim(),
+                            callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
+                            gridSquare = pendingOperatorGridSquare.trim(),
+                            apiKey = ""
+                        )
+                        showFinalImportDialog = false
+                        pendingAnalysis = null
+                    }
+                ) {
                     Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState())
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             if (isNameDuplicate) {
@@ -2601,61 +3437,108 @@ fun SettingsScreen(
                             } else {
                                 "Enter a name for the imported log."
                             },
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IosTokens.placeholder
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        OutlinedTextField(
-                            value = pendingImportName,
-                            onValueChange = { if (it.length <= 25) pendingImportName = it },
-                            label = { Text("Log Name") },
-                            singleLine = true,
-                            isError = isNameDuplicate,
-                            modifier = Modifier.fillMaxWidth(),
-                            supportingText = {
-                                if (isNameDuplicate) {
-                                    Text("A log with that name already exists, please enter a different one", color = MaterialTheme.colorScheme.error)
-                                } else {
-                                    Text(
-                                        text = "${pendingImportName.length}/25",
-                                        modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                        color = if (pendingImportName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            showFinalImportDialog = false
-                            pendingAnalysis = null
-                        }
-                    ) {
-                        Text("Cancel")
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            viewModel.importValidatedQsosAsNewProfile(
-                                qsosToImport = pendingImportQsos,
-                                profileName = pendingImportName.trim(),
-                                callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
-                                gridSquare = pendingOperatorGridSquare.trim(),
-                                apiKey = ""
+                        IosFormCard(hasError = isNameDuplicate) {
+                            IosCardInlineInputCell(
+                                title = "Log Name",
+                                value = pendingImportName,
+                                onValueChange = { if (it.length <= 25) pendingImportName = it },
+                                placeholder = "Imported Log",
+                                isError = isNameDuplicate
                             )
-                            showFinalImportDialog = false
-                            pendingAnalysis = null
-                        },
-                        enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
-                    ) {
-                        Text("Import")
+                        }
+                        Text(
+                            text = "${pendingImportName.length}/25",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (pendingImportName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth().padding(end = 12.dp)
+                        )
                     }
                 }
-            )
+            } else {
+                AlertDialog(
+                    onDismissRequest = {
+                        showFinalImportDialog = false
+                        pendingAnalysis = null
+                    },
+                    modifier = Modifier.imePadding(),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = {
+                        Text(
+                            if (isNameDuplicate) "Duplicate Log Name" else "Import Log",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                if (isNameDuplicate) {
+                                    "A log with this name already exists. Please enter a different name for this log."
+                                } else {
+                                    "Enter a name for the imported log."
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            OutlinedTextField(
+                                value = pendingImportName,
+                                onValueChange = { if (it.length <= 25) pendingImportName = it },
+                                label = { Text("Log Name") },
+                                singleLine = true,
+                                isError = isNameDuplicate,
+                                modifier = Modifier.fillMaxWidth(),
+                                supportingText = {
+                                    if (isNameDuplicate) {
+                                        Text("A log with that name already exists, please enter a different one", color = MaterialTheme.colorScheme.error)
+                                    } else {
+                                        Text(
+                                            text = "${pendingImportName.length}/25",
+                                            modifier = Modifier.fillMaxWidth().offset(x = 12.dp),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                            color = if (pendingImportName.length == 25) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showFinalImportDialog = false
+                                pendingAnalysis = null
+                            }
+                        ) {
+                            Text("Cancel")
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.importValidatedQsosAsNewProfile(
+                                    qsosToImport = pendingImportQsos,
+                                    profileName = pendingImportName.trim(),
+                                    callsign = pendingOperatorCallsign.trim().ifBlank { "N0CALL" },
+                                    gridSquare = pendingOperatorGridSquare.trim(),
+                                    apiKey = ""
+                                )
+                                showFinalImportDialog = false
+                                pendingAnalysis = null
+                            },
+                            enabled = pendingImportName.trim().isNotBlank() && !isNameDuplicate
+                        ) {
+                            Text("Import")
+                        }
+                    }
+                )
+            }
         }
 
         if (showPremiumDialogForFeature != null) {
@@ -2671,28 +3554,43 @@ fun SettingsScreen(
         }
 
         if (showCancelSubscriptionDialog) {
-            AlertDialog(
-                onDismissRequest = { showCancelSubscriptionDialog = false },
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                title = { Text("Cancel Premium Subscription", style = MaterialTheme.typography.headlineSmall) },
-                text = { Text("To cancel your Premium subscription, you need to manage your subscriptions in the Google Play Store.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showCancelSubscriptionDialog = false
-                            com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = { showCancelSubscriptionDialog = false },
+                    title = "Cancel Premium Subscription",
+                    message = "To cancel your Premium subscription, you need to manage your subscriptions in the Google Play Store.",
+                    confirmText = "Open Play Store",
+                    onConfirm = {
+                        showCancelSubscriptionDialog = false
+                        com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
+                    },
+                    dismissText = "Close",
+                    onDismiss = { showCancelSubscriptionDialog = false }
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { showCancelSubscriptionDialog = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = { Text("Cancel Premium Subscription", style = MaterialTheme.typography.headlineSmall) },
+                    text = { Text("To cancel your Premium subscription, you need to manage your subscriptions in the Google Play Store.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showCancelSubscriptionDialog = false
+                                com.example.billing.BillingManager.openPlayStoreSubscriptions(context)
+                            }
+                        ) {
+                            Text("Open Play Store", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
-                    ) {
-                        Text("Open Play Store", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCancelSubscriptionDialog = false }) {
+                            Text("Close")
+                        }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCancelSubscriptionDialog = false }) {
-                        Text("Close")
-                    }
-                }
-            )
+                )
+            }
         }
     }
 }
@@ -2709,6 +3607,60 @@ fun ProfileEditor(
     val hasNameChanged = logName.trim() != profile.logName.trim()
     val normalizedLogName = logName.trim().replace(Regex("\\s+"), " ")
     val isNameDuplicate = allProfiles.any { it.id != profile.id && it.logName.trim().replace(Regex("\\s+"), " ").equals(normalizedLogName, ignoreCase = true) }
+
+    val isIosDesign = LocalLiquidGlassEnabled.current
+    if (isIosDesign) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            IosFormCard(hasError = isNameDuplicate) {
+                IosCardInlineInputCell(
+                    title = "Log Name",
+                    value = logName,
+                    onValueChange = { if (it.length <= 25) logName = it },
+                    placeholder = "My Log",
+                    isError = isNameDuplicate
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (isNameDuplicate) {
+                    Text(
+                        text = "A log with that name already exists, please enter a different one",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Text(
+                    text = "${logName.length}/25",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (logName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+            }
+
+            Button(
+                onClick = { onSave(profile.copy(logName = logName.trim())) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = hasNameChanged && logName.trim().isNotBlank() && !isNameDuplicate
+            ) {
+                Text("Save", textAlign = TextAlign.Center)
+            }
+
+            IosFormCard {
+                IosCardInlineValueCell(title = "Callsign", value = profile.callsign)
+                IosCardHorizontalDivider()
+                IosCardInlineValueCell(title = "Grid Square", value = profile.gridSquare)
+            }
+            Text(
+                text = "Callsign and Grid Square cannot be changed after a log is created.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IosTokens.placeholder,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+        }
+        return
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(

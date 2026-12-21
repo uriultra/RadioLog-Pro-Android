@@ -19,13 +19,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import com.example.ui.components.ios.IosBorderlessTextField
+import com.example.ui.components.ios.IosCardHorizontalDivider
+import com.example.ui.components.ios.IosCardInlineValueCell
+import com.example.ui.components.ios.IosFormCard
+import com.example.ui.components.ios.IosModalSheet
+import com.example.ui.components.ios.IosTokens
+import com.example.ui.components.ios.iosInsetGroupedListShape
 import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
+import com.example.ui.components.liquid.LocalLiquidGlassEnabled
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -66,42 +75,80 @@ internal fun CountryPickerField(
         }
     }
 
-    Box(modifier = modifier) {
-        OutlinedTextField(
-            value = country,
-            onValueChange = {},
-            label = {
-                Text(
-                    "Country",
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            readOnly = true,
-            singleLine = true,
-            trailingIcon = if (!isLocked) {
-                {
-                    Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "Select country or region"
-                    )
-                }
-            } else {
-                null
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (!isLocked) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(OutlinedTextFieldDefaults.shape)
+    if (LocalLiquidGlassEnabled.current) {
+        if (isLocked) {
+            IosCardInlineValueCell(
+                title = "Country",
+                value = country,
+                modifier = modifier
+            )
+        } else {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
                     .clickable {
                         focusManager.clearFocus()
                         showPicker = true
                     }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Country",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = country.ifBlank { "--" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (country.isBlank()) IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    } else {
+        Box(modifier = modifier) {
+            OutlinedTextField(
+                value = country,
+                onValueChange = {},
+                label = {
+                    Text(
+                        "Country",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                readOnly = true,
+                singleLine = true,
+                trailingIcon = if (!isLocked) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Select country or region"
+                        )
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth()
             )
+            if (!isLocked) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(OutlinedTextFieldDefaults.shape)
+                        .clickable {
+                            focusManager.clearFocus()
+                            showPicker = true
+                        }
+                )
+            }
         }
     }
 
@@ -147,6 +194,127 @@ internal fun CountryPickerDialog(
             }
             startsWith + contains
         }
+    }
+
+    if (LocalLiquidGlassEnabled.current) {
+        IosModalSheet(
+            onDismissRequest = onDismiss,
+            title = "Select Country / Region",
+            leadingActionLabel = "Cancel",
+            trailingActionLabel = if (selectedCountry.isNotBlank()) "Clear" else null,
+            onTrailingAction = if (selectedCountry.isNotBlank()) onClear else null
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IosFormCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = IosTokens.placeholder
+                        )
+                        IosBorderlessTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search country, region, or DXCC...",
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Default.Cancel,
+                                contentDescription = "Clear search",
+                                tint = IosTokens.placeholder,
+                                modifier = Modifier.clickable { searchQuery = "" }
+                            )
+                        }
+                    }
+                }
+
+                if (filteredEntities.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No matching countries or regions",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IosTokens.placeholder
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 460.dp)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        items(filteredEntities.size, key = { filteredEntities[it].dxcc }) { idx ->
+                            val entity = filteredEntities[idx]
+                            val isSelected = entity.country.equals(selectedCountry, ignoreCase = true)
+                            val flag = remember(entity.country) { getFlagEmojiForCountry(entity.country) }
+                            val rowShape = iosInsetGroupedListShape(idx, filteredEntities.size, 20.dp)
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .background(IosTokens.listRowBackground, rowShape)
+                                    .clickable { onSelect(entity) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (flag.isNotBlank()) {
+                                        Text(text = flag, style = MaterialTheme.typography.titleMedium)
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entity.country,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "DXCC ${entity.dxcc}  •  ITU ${entity.itu}  •  CQ ${entity.cq}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = IosTokens.placeholder
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                if (idx < filteredEntities.lastIndex) {
+                                    IosCardHorizontalDivider(startIndent = 16.dp, endIndent = 0.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     AlertDialog(
