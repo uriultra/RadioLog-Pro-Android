@@ -469,7 +469,7 @@ fun QsoEditForm(
                                 val newRstRecv = com.example.util.ModeUtils.convertRstForMode(currentQso.rstReceived, modeOption, oldMode)
                                 viewModel.updateCurrentQso(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
                             },
-                            showUpDownChevron = true,
+                            showUpDownChevron = false,
                             alignMenuEnd = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -560,7 +560,7 @@ fun QsoEditForm(
                                     viewModel.updateCurrentQso(rstSent = "$option$plusStr")
                                 },
                                 isError = currentQso.rstSent.isNotEmpty() && !isValidRstSent,
-                                showUpDownChevron = true,
+                                showUpDownChevron = false,
                                 alignMenuEnd = false,
                                 modifier = Modifier.weight(1f)
                             )
@@ -578,7 +578,7 @@ fun QsoEditForm(
                                     viewModel.updateCurrentQso(rstReceived = "$option$plusStr")
                                 },
                                 isError = currentQso.rstReceived.isNotEmpty() && !isValidRstRecv,
-                                showUpDownChevron = true,
+                                showUpDownChevron = false,
                                 alignMenuEnd = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1379,7 +1379,7 @@ fun QsoEditForm(
     if (showStartTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Start Time (UTC)",
+                title = "Select Start Time (UTC)",
                 initialMillis = currentQso.startDate,
                 onDismiss = { showStartTimePicker = false },
                 onSelect = { newMillis ->
@@ -1494,7 +1494,7 @@ fun QsoEditForm(
     if (showEndTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "End Time (UTC)",
+                title = "Select End Time (UTC)",
                 initialMillis = currentQso.endDate,
                 onDismiss = { showEndTimePicker = false },
                 onSelect = { newMillis ->

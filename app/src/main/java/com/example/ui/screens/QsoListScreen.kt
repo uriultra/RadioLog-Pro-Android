@@ -47,7 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -233,7 +236,12 @@ fun QsoListScreen(
             topBar = {
                 TopAppBar(
                     title = {
-                        Box {
+                        var logSwitcherAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                logSwitcherAnchorBounds = coords.boundsInRoot()
+                            }
+                        ) {
                             if (isLiquidGlass) {
                                 LiquidGlassChip(
                                     onClick = if (allProfiles.isNotEmpty()) { { showLogSwitcherMenu = true } } else null,
@@ -305,7 +313,8 @@ fun QsoListScreen(
                                             viewModel.switchProfile(profile.id)
                                         }
                                     },
-                                    maxHeight = 285.dp
+                                    maxHeight = 285.dp,
+                                    anchorBoundsInRoot = logSwitcherAnchorBounds
                                 )
                             } else {
                                 DropdownMenu(
@@ -1486,7 +1495,14 @@ fun QsoSearchBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Left: Criterion popup menu matching QsoSearchBarView in QsoListView.swift
-                    Box(modifier = Modifier.width(138.dp)) {
+                    var criterionAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+                    Box(
+                        modifier = Modifier
+                            .width(138.dp)
+                            .onGloballyPositioned { coords ->
+                                criterionAnchorBounds = coords.boundsInRoot()
+                            }
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1507,7 +1523,7 @@ fun QsoSearchBar(
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(16.dp)
@@ -1532,7 +1548,7 @@ fun QsoSearchBar(
                                     onCriterionChange(it)
                                 }
                             },
-                            maxHeight = 320.dp
+                            anchorBoundsInRoot = criterionAnchorBounds
                         )
                     }
 
@@ -1542,9 +1558,16 @@ fun QsoSearchBar(
                     when (criterion) {
                         QsoSearchCriterion.DXCC -> {
                             var expanded by remember { mutableStateOf(false) }
+                            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                             val entities = remember { listOf("All") + com.example.network.getAllDxccEntityNames() }
                             val active = selectedDxcc.ifBlank { "All" }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { coords ->
+                                        anchorBounds = coords.boundsInRoot()
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1561,7 +1584,7 @@ fun QsoSearchBar(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -1573,19 +1596,27 @@ fun QsoSearchBar(
                                     options = entities,
                                     selectedId = active,
                                     onSelect = onDxccChange,
-                                    alignEnd = true
+                                    alignEnd = true,
+                                    anchorBoundsInRoot = anchorBounds
                                 )
                             }
                         }
                         QsoSearchCriterion.CQ_ZONE -> {
                             var expanded by remember { mutableStateOf(false) }
+                            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                             val zones = remember {
                                 listOf(IosPopupMenuSection(items = (listOf("All") + (1..40).map { it.toString() }).map {
                                     IosPopupMenuItem(id = it, title = if (it == "All") "All" else "Zone $it")
                                 }))
                             }
                             val active = selectedCqZone.ifBlank { "All" }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { coords ->
+                                        anchorBounds = coords.boundsInRoot()
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1602,7 +1633,7 @@ fun QsoSearchBar(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -1614,19 +1645,27 @@ fun QsoSearchBar(
                                     sections = zones,
                                     selectedId = active,
                                     onSelect = onCqZoneChange,
-                                    alignEnd = true
+                                    alignEnd = true,
+                                    anchorBoundsInRoot = anchorBounds
                                 )
                             }
                         }
                         QsoSearchCriterion.ITU_ZONE -> {
                             var expanded by remember { mutableStateOf(false) }
+                            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                             val zones = remember {
                                 listOf(IosPopupMenuSection(items = (listOf("All") + (1..90).map { it.toString() }).map {
                                     IosPopupMenuItem(id = it, title = if (it == "All") "All" else "Zone $it")
                                 }))
                             }
                             val active = selectedItuZone.ifBlank { "All" }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { coords ->
+                                        anchorBounds = coords.boundsInRoot()
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1643,7 +1682,7 @@ fun QsoSearchBar(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -1655,17 +1694,25 @@ fun QsoSearchBar(
                                     sections = zones,
                                     selectedId = active,
                                     onSelect = onItuZoneChange,
-                                    alignEnd = true
+                                    alignEnd = true,
+                                    anchorBoundsInRoot = anchorBounds
                                 )
                             }
                         }
                         QsoSearchCriterion.BAND -> {
                             var expanded by remember { mutableStateOf(false) }
+                            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                             val bands = remember {
                                 listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm", "submm")
                             }
                             val active = selectedBand.ifBlank { "All" }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { coords ->
+                                        anchorBounds = coords.boundsInRoot()
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1682,7 +1729,7 @@ fun QsoSearchBar(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -1694,15 +1741,23 @@ fun QsoSearchBar(
                                     options = bands,
                                     selectedId = active,
                                     onSelect = onBandChange,
-                                    alignEnd = true
+                                    alignEnd = true,
+                                    anchorBoundsInRoot = anchorBounds
                                 )
                             }
                         }
                         QsoSearchCriterion.MODE -> {
                             var expanded by remember { mutableStateOf(false) }
+                            var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                             val modes = remember { listOf("All") + com.example.util.ModeUtils.SUPPORTED_MODES }
                             val active = selectedMode.ifBlank { "All" }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { coords ->
+                                        anchorBounds = coords.boundsInRoot()
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1719,7 +1774,7 @@ fun QsoSearchBar(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.Rounded.UnfoldMore,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -1731,7 +1786,8 @@ fun QsoSearchBar(
                                     options = modes,
                                     selectedId = active,
                                     onSelect = onModeChange,
-                                    alignEnd = true
+                                    alignEnd = true,
+                                    anchorBoundsInRoot = anchorBounds
                                 )
                             }
                         }

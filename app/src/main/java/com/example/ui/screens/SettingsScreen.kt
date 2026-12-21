@@ -79,6 +79,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -552,7 +555,11 @@ fun SettingsScreen(
                     var showExportOptionsForProfile by remember { mutableStateOf<Int?>(null) }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Log Profiles", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "Log Profiles",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
+                        )
                         profiles.forEach { profile ->
                             val profileBody: @Composable ColumnScope.() -> Unit = {
                                 Column(modifier = Modifier.padding(16.dp)) {
@@ -607,7 +614,14 @@ fun SettingsScreen(
 
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                        var exportAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onGloballyPositioned { coords ->
+                                                    exportAnchorBounds = coords.boundsInRoot()
+                                                }
+                                        ) {
                                             Button(
                                                 onClick = { showExportOptionsForProfile = profile.id },
                                                 modifier = Modifier.fillMaxWidth()
@@ -632,7 +646,8 @@ fun SettingsScreen(
                                                             exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
                                                         }
                                                     },
-                                                    alignEnd = false
+                                                    alignEnd = false,
+                                                    anchorBoundsInRoot = exportAnchorBounds
                                                 )
                                             } else {
                                                 DropdownMenu(
@@ -2266,51 +2281,80 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         IosFormCard(hasError = isNameDuplicate) {
-                            IosCardInlineInputCell(
-                                title = "Log Name",
-                                value = newLogName,
-                                onValueChange = { if (it.length <= 25) newLogName = it },
-                                placeholder = "My Log",
-                                isError = isNameDuplicate
-                            )
-                            IosCardHorizontalDivider()
-                            IosCardInlineInputCell(
-                                title = "Callsign",
-                                value = newCallsign,
-                                onValueChange = {
-                                    newCallsignTouched = true
-                                    newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30)
-                                },
-                                placeholder = "N0CALL",
-                                isError = newCallsignTouched && newCallsign.isNotBlank() && !isValidCallsign(newCallsign),
-                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
-                            )
-                            IosCardHorizontalDivider()
-                            IosCardInlineInputCell(
-                                title = "Grid Square",
-                                value = newGrid,
-                                onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
-                                placeholder = "e.g. KM72",
-                                isError = newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid),
-                                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters)
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            if (isNameDuplicate) {
+                            IosCardTextRow {
                                 Text(
-                                    text = "A log with that name already exists",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(start = 12.dp)
+                                    text = "Log Name",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = if (isNameDuplicate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                 )
-                            } else {
-                                Spacer(modifier = Modifier.width(1.dp))
+                                IosBorderlessTextField(
+                                    value = newLogName,
+                                    onValueChange = { if (it.length <= 25) newLogName = it },
+                                    placeholder = "",
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${newLogName.length}/25",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder
+                                )
                             }
+                            IosCardHorizontalDivider()
+                            IosCardTextRow {
+                                Text(
+                                    text = "Callsign",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = if (newCallsignTouched && newCallsign.isNotBlank() && !isValidCallsign(newCallsign)) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                IosBorderlessTextField(
+                                    value = newCallsign,
+                                    onValueChange = {
+                                        newCallsignTouched = true
+                                        newCallsign = CallsignHelper.filterCallsign(it, maxLength = 30)
+                                    },
+                                    placeholder = "",
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            IosCardHorizontalDivider()
+                            IosCardTextRow {
+                                Text(
+                                    text = "Grid Square",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                    color = if (newGrid.isNotBlank() && !LocationHelper.isValidGridSquare(newGrid)) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                IosBorderlessTextField(
+                                    value = newGrid,
+                                    onValueChange = { newGrid = LocationHelper.filterGridSquare(it) },
+                                    placeholder = "",
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        if (isNameDuplicate) {
                             Text(
-                                text = "${newLogName.length}/25",
+                                text = "A log with that name already exists",
+                                color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (newLogName.length == 25) MaterialTheme.colorScheme.error else IosTokens.placeholder,
-                                modifier = Modifier.padding(end = 12.dp)
+                                modifier = Modifier.padding(start = 12.dp)
                             )
                         }
                         TextButton(

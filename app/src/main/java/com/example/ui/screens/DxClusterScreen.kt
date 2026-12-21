@@ -1279,7 +1279,7 @@ fun DxSpotLogPage(
                                 val newRstRecv = com.example.util.ModeUtils.convertRstForMode(qso.rstReceived, modeOption, oldMode)
                                 qso = qso.copy(mode = modeOption, rstSent = newRstSent, rstReceived = newRstRecv)
                             },
-                            showUpDownChevron = true,
+                            showUpDownChevron = false,
                             alignMenuEnd = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -1350,7 +1350,7 @@ fun DxSpotLogPage(
                                     qso = qso.copy(rstSent = "$option$plusStr")
                                 },
                                 isError = qso.rstSent.isNotEmpty() && !isValidRstSent,
-                                showUpDownChevron = true,
+                                showUpDownChevron = false,
                                 alignMenuEnd = false,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1369,7 +1369,7 @@ fun DxSpotLogPage(
                                     qso = qso.copy(rstReceived = "$option$plusStr")
                                 },
                                 isError = qso.rstReceived.isNotEmpty() && !isValidRstRecv,
-                                showUpDownChevron = true,
+                                showUpDownChevron = false,
                                 alignMenuEnd = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -2054,7 +2054,7 @@ fun DxSpotLogPage(
     if (showStartTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "Start Time (UTC)",
+                title = "Select Start Time (UTC)",
                 initialMillis = qso.startDate,
                 onDismiss = { showStartTimePicker = false },
                 onSelect = { qso = qso.copy(startDate = it) }
@@ -2165,7 +2165,7 @@ fun DxSpotLogPage(
     if (showEndTimePicker) {
         if (isIosDesign) {
             IosUtcTimePickerSheet(
-                title = "End Time (UTC)",
+                title = "Select End Time (UTC)",
                 initialMillis = qso.endDate,
                 onDismiss = { showEndTimePicker = false },
                 onSelect = { qso = qso.copy(endDate = it) }

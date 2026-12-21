@@ -94,6 +94,7 @@ internal suspend fun PointerInputScope.observePressAndDragGestures(
  * bottom dock pill, segmented controls).
  */
 internal suspend fun PointerInputScope.inspectDragGestures(
+    consumeEvents: Boolean = true,
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: () -> Unit = {},
     onDragCancel: () -> Unit = {},
@@ -101,6 +102,7 @@ internal suspend fun PointerInputScope.inspectDragGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (consumeEvents) down.consume()
         onDragStart(down)
         val pointerId = down.id
         var cancelled = false
@@ -109,6 +111,7 @@ internal suspend fun PointerInputScope.inspectDragGestures(
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                 if (change.changedToUpIgnoreConsumed()) {
+                    if (consumeEvents) change.consume()
                     break
                 }
                 val delta = change.positionChange()
@@ -312,6 +315,8 @@ class LiquidDampedDragAnimation(
 
     private val mutatorMutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
+    private var pressDownUptimeMs = 0L
+    private var isCurrentlyDown = false
 
     val value: Float get() = valueAnimation.value
     val progress: Float
@@ -346,6 +351,8 @@ class LiquidDampedDragAnimation(
     }
 
     fun press() {
+        isCurrentlyDown = true
+        pressDownUptimeMs = SystemClock.uptimeMillis()
         velocityTracker.resetTracking()
         animationScope.launch {
             if (animationsEnabled) {
@@ -361,8 +368,14 @@ class LiquidDampedDragAnimation(
     }
 
     fun release() {
+        isCurrentlyDown = false
+        val downTime = pressDownUptimeMs
         animationScope.launch {
             if (animationsEnabled) {
+                val remainingPulseMs = 135L - (SystemClock.uptimeMillis() - downTime)
+                if (remainingPulseMs > 0L) {
+                    delay(remainingPulseMs)
+                }
                 awaitFrame()
                 if (value != targetValue) {
                     val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
@@ -370,9 +383,11 @@ class LiquidDampedDragAnimation(
                         .filter { abs(it - valueAnimation.targetValue) < threshold.coerceAtLeast(0.001f) }
                         .first()
                 }
-                launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-                launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
-                launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+                if (!isCurrentlyDown) {
+                    launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+                    launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
+                    launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+                }
             } else {
                 launch { pressProgressAnimation.snapTo(0f) }
                 launch { scaleXAnimation.snapTo(initialScale) }
