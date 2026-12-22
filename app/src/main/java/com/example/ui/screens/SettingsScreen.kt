@@ -3111,6 +3111,7 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
     }
     var containerWidth by remember { mutableStateOf(0) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val currentSelectedMode by rememberUpdatedState(selectedMode)
     val currentOnModeSelected by rememberUpdatedState(onModeSelected)
     val density = LocalDensity.current
 
@@ -3140,21 +3141,19 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
                         dragFraction = ((startOffset.x / segW) - 0.5f).coerceIn(0f, 2f)
                     },
                     onDragEnd = {
-                        val finalIdx = kotlin.math.round(dragFraction ?: selectedMode.toFloat()).toInt().coerceIn(0, 2)
+                        val finalIdx = kotlin.math.round(dragFraction ?: currentSelectedMode.toFloat()).toInt().coerceIn(0, 2)
                         dragFraction = null
-                        currentOnModeSelected(finalIdx)
+                        if (finalIdx != currentSelectedMode) {
+                            currentOnModeSelected(finalIdx)
+                        }
                     },
                     onDragCancel = {
                         dragFraction = null
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val next = ((dragFraction ?: selectedMode.toFloat()) + dragAmount / segW).coerceIn(0f, 2f)
+                        val next = ((dragFraction ?: currentSelectedMode.toFloat()) + dragAmount / segW).coerceIn(0f, 2f)
                         dragFraction = next
-                        val liveIdx = kotlin.math.round(next).toInt().coerceIn(0, 2)
-                        if (liveIdx != selectedMode) {
-                            currentOnModeSelected(liveIdx)
-                        }
                     }
                 )
             }
@@ -3217,6 +3216,7 @@ fun AppDesignSelector(
     }
     var containerWidth by remember { mutableStateOf(0) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     val currentOnDesignSelected by rememberUpdatedState(onDesignSelected)
     val density = LocalDensity.current
     val isLightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -3247,21 +3247,19 @@ fun AppDesignSelector(
                         dragFraction = ((startOffset.x / segW) - 0.5f).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
-                        val finalIdx = kotlin.math.round(dragFraction ?: selectedIndex.toFloat()).toInt().coerceIn(0, 1)
+                        val finalIdx = kotlin.math.round(dragFraction ?: currentSelectedIndex.toFloat()).toInt().coerceIn(0, 1)
                         dragFraction = null
-                        currentOnDesignSelected(finalIdx == 1)
+                        if (finalIdx != currentSelectedIndex) {
+                            currentOnDesignSelected(finalIdx == 1)
+                        }
                     },
                     onDragCancel = {
                         dragFraction = null
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val next = ((dragFraction ?: selectedIndex.toFloat()) + dragAmount / segW).coerceIn(0f, 1f)
+                        val next = ((dragFraction ?: currentSelectedIndex.toFloat()) + dragAmount / segW).coerceIn(0f, 1f)
                         dragFraction = next
-                        val liveIdx = kotlin.math.round(next).toInt().coerceIn(0, 1)
-                        if (liveIdx != selectedIndex) {
-                            currentOnDesignSelected(liveIdx == 1)
-                        }
                     }
                 )
             }
