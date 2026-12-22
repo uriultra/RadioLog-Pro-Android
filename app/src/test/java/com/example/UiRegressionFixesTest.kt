@@ -176,6 +176,54 @@ class UiRegressionFixesTest {
     }
 
     @Test
+    fun liquidGlassSwitch_manualDragAndRelease_withAnimationsEnabled_neverGetsStuck() {
+        var checked = true
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = true) {
+                var state by remember { mutableStateOf(true) }
+                LiquidGlassSwitch(
+                    checked = state,
+                    onCheckedChange = { next ->
+                        state = next
+                        checked = next
+                    },
+                    modifier = Modifier.testTag("lg_switch_anim")
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val node = composeTestRule.onNodeWithTag("lg_switch_anim")
+        // Drag slowly from ON toward OFF across midpoint and release
+        node.performTouchInput {
+            down(Offset(width * 0.8f, height * 0.5f))
+            moveBy(Offset(-width * 0.15f, 0f), delayMillis = 32)
+            moveBy(Offset(-width * 0.25f, 0f), delayMillis = 32)
+            moveBy(Offset(-width * 0.25f, 0f), delayMillis = 32)
+            up()
+        }
+        composeTestRule.mainClock.advanceTimeBy(1200)
+        composeTestRule.waitForIdle()
+        assertTrue("Manual drag across midpoint should settle OFF", !checked)
+
+        // Drag partially (< 50%) and release -> must snap cleanly back to OFF and remain interactive
+        node.performTouchInput {
+            down(Offset(width * 0.2f, height * 0.5f))
+            moveBy(Offset(width * 0.12f, 0f), delayMillis = 32)
+            up()
+        }
+        composeTestRule.mainClock.advanceTimeBy(1200)
+        composeTestRule.waitForIdle()
+        assertTrue("Partial drag under midpoint should revert OFF cleanly", !checked)
+
+        // Tap immediately afterward to verify switch is never stuck
+        node.performTouchInput { click(Offset(width * 0.5f, height * 0.5f)) }
+        composeTestRule.mainClock.advanceTimeBy(1200)
+        composeTestRule.waitForIdle()
+        assertTrue("Switch should toggle ON cleanly after manual drags", checked)
+    }
+
+    @Test
     fun iosUtcTimePickerSheet_displaysFullUtcTitle() {
         composeTestRule.setContent {
             MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {

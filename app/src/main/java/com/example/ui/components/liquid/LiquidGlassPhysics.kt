@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -432,9 +433,11 @@ class LiquidDampedDragAnimation(
                     awaitFrame()
                     if (value != targetValue) {
                         val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                        snapshotFlow { valueAnimation.value }
-                            .filter { abs(it - valueAnimation.targetValue) < threshold.coerceAtLeast(0.001f) }
-                            .first()
+                        withTimeoutOrNull(320L) {
+                            snapshotFlow { isCurrentlyDown to valueAnimation.value }
+                                .filter { (down, current) -> down || abs(current - valueAnimation.targetValue) < threshold.coerceAtLeast(0.001f) }
+                                .first()
+                        }
                     }
                     if (!isCurrentlyDown) {
                         launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
@@ -519,15 +522,18 @@ class LiquidDampedDragAnimation(
         }
     }
 
+    private val dragTrackAnimationSpec = spring(1f, 1800f, visibilityThreshold)
+
     fun updateValue(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
         latestTarget = target
         if (!useFrameSpringLoop) {
-            animationScope.launch {
+            valueJob?.cancel()
+            valueJob = animationScope.launch {
                 if (animationsEnabled) {
-                    launch { valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() } }
+                    valueAnimation.animateTo(target, dragTrackAnimationSpec) { updateVelocity() }
                 } else {
-                    launch { valueAnimation.snapTo(target) }
+                    valueAnimation.snapTo(target)
                 }
             }
             return
@@ -584,7 +590,11 @@ class LiquidDampedDragAnimation(
         ensureSpringLoopRunning()
     }
 
-    fun settleAndRelease(targetValue: Float, useBoostedJiggle: Boolean = isBoostedJiggleActive) {
+    fun settleAndRelease(
+        targetValue: Float,
+        useBoostedJiggle: Boolean = isBoostedJiggleActive,
+        skipMinPulse: Boolean = false
+    ) {
         isCurrentlyDown = false
         isBoostedJiggleActive = useBoostedJiggle
         val downTime = pressDownUptimeMs
@@ -615,32 +625,40 @@ class LiquidDampedDragAnimation(
             }
             valueJob = settleValueJob
             pressJob = animationScope.launch {
-                val scaleXInJob = launch {
-                    if (scaleXAnimation.value < pressedScale * 0.98f) {
-                        scaleXAnimation.animateTo(pressedScale, pressInScaleSpec)
+                val scaleXInJob = if (!skipMinPulse) {
+                    launch {
+                        if (scaleXAnimation.value < pressedScale * 0.98f) {
+                            scaleXAnimation.animateTo(pressedScale, pressInScaleSpec)
+                        }
                     }
-                }
-                val scaleYInJob = launch {
-                    if (scaleYAnimation.value < pressedScale * 0.98f) {
-                        scaleYAnimation.animateTo(pressedScale, pressInScaleSpec)
+                } else null
+                val scaleYInJob = if (!skipMinPulse) {
+                    launch {
+                        if (scaleYAnimation.value < pressedScale * 0.98f) {
+                            scaleYAnimation.animateTo(pressedScale, pressInScaleSpec)
+                        }
                     }
-                }
-                if (pressProgressAnimation.value < 0.92f) {
+                } else null
+                if (!skipMinPulse && pressProgressAnimation.value < 0.92f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
-                val remainingPulseMs = minSettlePulseMs - (SystemClock.uptimeMillis() - downTime)
-                if (remainingPulseMs > 0L) {
-                    delay(remainingPulseMs)
+                if (!skipMinPulse) {
+                    val remainingPulseMs = minSettlePulseMs - (SystemClock.uptimeMillis() - downTime)
+                    if (remainingPulseMs > 0L) {
+                        delay(remainingPulseMs)
+                    }
                 }
                 val threshold = ((valueRange.endInclusive - valueRange.start) * settleReleaseThresholdFrac).coerceAtLeast(0.001f)
                 if (!isCurrentlyDown && abs(valueAnimation.value - target) >= threshold) {
-                    snapshotFlow { isCurrentlyDown to valueAnimation.value }
-                        .filter { (down, current) -> down || abs(current - target) < threshold }
-                        .first()
+                    withTimeoutOrNull(320L) {
+                        snapshotFlow { isCurrentlyDown to valueAnimation.value }
+                            .filter { (down, current) -> down || abs(current - target) < threshold }
+                            .first()
+                    }
                 }
                 if (!isCurrentlyDown) {
-                    scaleXInJob.cancel()
-                    scaleYInJob.cancel()
+                    scaleXInJob?.cancel()
+                    scaleYInJob?.cancel()
                     launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
                     launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
                     launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
