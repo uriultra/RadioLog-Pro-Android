@@ -151,12 +151,16 @@ class QsoRepository(
     }
 
     suspend fun setPremiumStatus(isPremium: Boolean) {
+        val wasPremium = appSettingsDao.getIsPremiumSync() == true
         val updated = appSettingsDao.updateIsPremium(isPremium)
         if (updated == 0) {
-            appSettingsDao.insertSettingsIgnore(AppSettings(isPremium = isPremium))
+            appSettingsDao.insertSettingsIgnore(AppSettings(isPremium = isPremium, themeMode = 1))
             appSettingsDao.updateIsPremium(isPremium)
         }
-        if (!isPremium) {
+        if (isPremium && !wasPremium) {
+            // Keep lighting in Light mode (1) when unlocking Premium until the user explicitly changes it.
+            appSettingsDao.updateThemeMode(1)
+        } else if (!isPremium) {
             appSettingsDao.resetPremiumThemeAndDesign(DEFAULT_PRIMARY_COLOR)
             val profiles = logProfileDao.getAllLogProfilesSync()
             val currentId = appSettingsDao.getSettingsSync()?.currentLogProfileId ?: -1

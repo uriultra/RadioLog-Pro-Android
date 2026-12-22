@@ -30,7 +30,10 @@ interface AppSettingsDao {
     @Query("UPDATE app_settings SET isPremium = :isPremium WHERE id = 1")
     suspend fun updateIsPremium(isPremium: Boolean): Int
 
-    @Query("UPDATE app_settings SET liquidGlassEnabled = 0, primaryColor = :defaultColor WHERE id = 1")
+    @Query("UPDATE app_settings SET themeMode = :themeMode WHERE id = 1")
+    suspend fun updateThemeMode(themeMode: Int): Int
+
+    @Query("UPDATE app_settings SET liquidGlassEnabled = 0, primaryColor = :defaultColor, themeMode = 1 WHERE id = 1")
     suspend fun resetPremiumThemeAndDesign(defaultColor: Long = DEFAULT_PRIMARY_COLOR): Int
 
     @Query("UPDATE app_settings SET hasAcceptedPrivacyPolicy = :accepted WHERE id = 1")

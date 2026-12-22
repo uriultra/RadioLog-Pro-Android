@@ -76,8 +76,22 @@ class ExampleRobolectricTest {
       assertEquals(profileId, afterUnlock.currentLogProfileId)
       assertEquals(true, afterUnlock.hasAcceptedPrivacyPolicy)
       assertEquals("4X5DX", afterUnlock.qrzUsername)
-      assertEquals(2, afterUnlock.themeMode)
+      // Unlocking Premium must keep lighting in Light mode (1) until the user explicitly changes it
+      assertEquals(1, afterUnlock.themeMode)
       assertEquals(true, afterUnlock.isPremium)
+
+      // Once already Premium, user-chosen Dark mode (2) must be preserved across subsequent startup unlock checks
+      viewModel.updateThemeMode(2)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      kotlinx.coroutines.delay(100)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertEquals(2, repo.getSettingsSync()!!.themeMode)
+
+      viewModel.unlockAllPremiumFeatures()
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      kotlinx.coroutines.delay(100)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertEquals(2, repo.getSettingsSync()!!.themeMode)
 
       // Simulate cold app startup for non-subscribed user (pauseSubscription firing immediately)
       val viewModel2 = com.example.ui.QsoViewModel(repo, prefs, wasSetupCompleted = true)
@@ -91,7 +105,7 @@ class ExampleRobolectricTest {
       assertEquals(profileId, afterPause.currentLogProfileId)
       assertEquals(true, afterPause.hasAcceptedPrivacyPolicy)
       assertEquals("4X5DX", afterPause.qrzUsername)
-      assertEquals(2, afterPause.themeMode)
+      assertEquals(1, afterPause.themeMode)
       assertEquals(false, afterPause.isPremium)
     } finally {
       db.close()
