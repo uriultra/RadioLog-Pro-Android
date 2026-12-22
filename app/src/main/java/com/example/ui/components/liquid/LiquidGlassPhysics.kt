@@ -316,6 +316,8 @@ class LiquidDampedDragAnimation(
     pressProgressReleaseStiffness: Float = 1000f,
     private val minSettlePulseMs: Long = 155L,
     private val settleReleaseThresholdFrac: Float = 0.025f,
+    private val dragTrackStiffness: Float = 0f,
+    private val maxOvershootFraction: Float = 0.06f,
     private val useFrameSpringLoop: Boolean = false,
     val onDragStarted: LiquidDampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: LiquidDampedDragAnimation.() -> Unit,
@@ -491,19 +493,32 @@ class LiquidDampedDragAnimation(
                 val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
                 lastNanos = nowNanos
                 val boosted = isBoostedJiggleActive
-                val k = (if (boosted) boostedValueStiffness else valueStiffness).coerceAtLeast(60f)
-                val c = 2f * (if (boosted) boostedValueDampingRatio else valueDampingRatio).coerceIn(0.30f, 1.5f) * sqrt(k)
-                val overshoot = if (boosted) 0.10f else 0.06f
+                val useDirectDrag = isCurrentlyDown && dragTrackStiffness > 0f
+                val k = when {
+                    useDirectDrag -> dragTrackStiffness
+                    boosted -> boostedValueStiffness
+                    else -> valueStiffness
+                }.coerceAtLeast(60f)
+                val damping = when {
+                    useDirectDrag -> 0.94f
+                    boosted -> boostedValueDampingRatio
+                    else -> valueDampingRatio
+                }.coerceIn(0.30f, 1.5f)
+                val c = 2f * damping * sqrt(k)
+                val overshoot = if (boosted) 0.10f else maxOvershootFraction
                 val target = latestTarget
                 var pos = valueAnimation.value
-                // Sub-step twice for numerical stability with stiff springs
-                val subDt = dt * 0.5f
-                repeat(2) {
+                // Sub-step 4x for unconditional numerical stability with stiff drag-tracking springs
+                val subDt = dt * 0.25f
+                repeat(4) {
                     val force = k * (target - pos) - c * springVel
                     springVel += force * subDt
                     pos += springVel * subDt
                 }
                 val clampedPos = pos.coerceIn(valueRange.start - span * overshoot, valueRange.endInclusive + span * overshoot)
+                if (clampedPos != pos) {
+                    springVel = 0f
+                }
                 valueAnimation.snapTo(clampedPos)
                 if (boosted) {
                     val rawNormVel = springVel / span
@@ -512,7 +527,8 @@ class LiquidDampedDragAnimation(
                 } else {
                     velocityAnimation.snapTo(springVel / span)
                 }
-                if (!isCurrentlyDown && abs(target - clampedPos) < visibilityThreshold && abs(springVel) < visibilityThreshold * 4f) {
+                // Exit cleanly once settled even if pointer is still held stationary; the next updateValue/settleAndRelease restarts the loop.
+                if (abs(target - clampedPos) < visibilityThreshold && abs(springVel) < visibilityThreshold * 4f) {
                     springVel = 0f
                     valueAnimation.snapTo(target)
                     velocityAnimation.snapTo(0f)
@@ -522,22 +538,10 @@ class LiquidDampedDragAnimation(
         }
     }
 
-    private val dragTrackAnimationSpec = spring(1f, 1800f, visibilityThreshold)
-
     fun updateValue(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
         latestTarget = target
-        if (!useFrameSpringLoop) {
-            valueJob?.cancel()
-            valueJob = animationScope.launch {
-                if (animationsEnabled) {
-                    valueAnimation.animateTo(target, dragTrackAnimationSpec) { updateVelocity() }
-                } else {
-                    valueAnimation.snapTo(target)
-                }
-            }
-            return
-        }
+        // Always route through the single-coroutine frame loop so 120Hz touch moves never starve Animatable.animateTo.
         ensureSpringLoopRunning()
     }
 
@@ -674,37 +678,43 @@ class LiquidDampedDragAnimation(
         val activePressInScaleSpec = if (useBoostedJiggle) boostedPressInScaleSpec else pressInScaleSpec
         val activeScaleXSpec = if (useBoostedJiggle) boostedScaleXAnimationSpec else scaleXAnimationSpec
         val activeScaleYSpec = if (useBoostedJiggle) boostedScaleYAnimationSpec else scaleYAnimationSpec
-        val thresholdFrac = if (useBoostedJiggle) 0.06f else 0.08f
-        val maxTravelMs = if (useBoostedJiggle) 260L else 220L
+        val thresholdFrac = if (useBoostedJiggle) 0.06f else settleReleaseThresholdFrac
+        val maxTravelMs = if (useBoostedJiggle) 260L else 240L
         pressJob?.cancel()
         pressJob = animationScope.launch {
             if (animationsEnabled) {
-                val scaleXInJob = launch {
-                    if (scaleXAnimation.value < activePressedScale * 0.98f) {
-                        scaleXAnimation.animateTo(activePressedScale, activePressInScaleSpec)
+                val scaleXInJob = if (!skipMinPulse) {
+                    launch {
+                        if (scaleXAnimation.value < activePressedScale * 0.98f) {
+                            scaleXAnimation.animateTo(activePressedScale, activePressInScaleSpec)
+                        }
                     }
-                }
-                val scaleYInJob = launch {
-                    if (scaleYAnimation.value < activePressedScale * 0.98f) {
-                        scaleYAnimation.animateTo(activePressedScale, activePressInScaleSpec)
+                } else null
+                val scaleYInJob = if (!skipMinPulse) {
+                    launch {
+                        if (scaleYAnimation.value < activePressedScale * 0.98f) {
+                            scaleYAnimation.animateTo(activePressedScale, activePressInScaleSpec)
+                        }
                     }
-                }
-                if (pressProgressAnimation.value < 0.88f) {
+                } else null
+                if (!skipMinPulse && pressProgressAnimation.value < 0.88f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
-                val remainingPulseMs = 140L - (SystemClock.uptimeMillis() - downTime)
-                if (remainingPulseMs > 0L) {
-                    delay(remainingPulseMs)
+                if (!skipMinPulse) {
+                    val remainingPulseMs = minSettlePulseMs - (SystemClock.uptimeMillis() - downTime)
+                    if (remainingPulseMs > 0L) {
+                        delay(remainingPulseMs)
+                    }
                 }
-                // Wait briefly while traveling across tabs so the clear liquid glass droplet stays visible during motion
+                // Wait briefly while traveling so the clear liquid glass droplet stays visible during motion
                 val travelStart = SystemClock.uptimeMillis()
                 val threshold = ((valueRange.endInclusive - valueRange.start) * thresholdFrac).coerceAtLeast(0.01f)
                 while (!isCurrentlyDown && abs(valueAnimation.value - latestTarget) > threshold && (SystemClock.uptimeMillis() - travelStart) < maxTravelMs) {
                     withFrameNanos { }
                 }
                 if (!isCurrentlyDown) {
-                    scaleXInJob.cancel()
-                    scaleYInJob.cancel()
+                    scaleXInJob?.cancel()
+                    scaleYInJob?.cancel()
                     launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
                     launch { scaleXAnimation.animateTo(initialScale, activeScaleXSpec) }
                     launch { scaleYAnimation.animateTo(initialScale, activeScaleYSpec) }

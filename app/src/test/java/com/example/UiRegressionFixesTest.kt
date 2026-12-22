@@ -224,6 +224,76 @@ class UiRegressionFixesTest {
     }
 
     @Test
+    fun liquidGlassSwitchAndSlider_updateLiveDuringRapid120HzDrag_beforeRelease() {
+        var sliderVal = 0f
+        val sliderMidValues = mutableListOf<Float>()
+        var switchVal = false
+
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = true) {
+                androidx.compose.foundation.layout.Column {
+                    var sw by remember { mutableStateOf(false) }
+                    LiquidGlassSwitch(
+                        checked = sw,
+                        onCheckedChange = {
+                            sw = it
+                            switchVal = it
+                        },
+                        modifier = Modifier.testTag("lg_switch_120hz")
+                    )
+                    var sl by remember { mutableStateOf(0f) }
+                    com.example.ui.components.liquid.LiquidGlassSlider(
+                        value = sl,
+                        onValueChange = {
+                            sl = it
+                            sliderVal = it
+                        },
+                        valueRange = 0f..60f,
+                        steps = 5,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lg_slider_120hz")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Drag switch in 8ms (120Hz) increments across midpoint and verify it completes cleanly
+        val swNode = composeTestRule.onNodeWithTag("lg_switch_120hz")
+        swNode.performTouchInput {
+            down(Offset(width * 0.15f, height * 0.5f))
+            repeat(12) {
+                moveBy(Offset(width * 0.06f, 0f), delayMillis = 8)
+            }
+            up()
+        }
+        composeTestRule.mainClock.advanceTimeBy(800)
+        composeTestRule.waitForIdle()
+        assertTrue("120Hz drag across switch should toggle ON", switchVal)
+
+        // Drag slider in 8ms (120Hz) increments and record live values BEFORE finger up()
+        val slNode = composeTestRule.onNodeWithTag("lg_slider_120hz")
+        var swDragWidth = 0
+        slNode.performTouchInput {
+            swDragWidth = width
+            down(Offset(width * 0.05f, height * 0.5f))
+        }
+        repeat(12) {
+            slNode.performTouchInput {
+                moveBy(Offset(width * 0.05f, 0f), delayMillis = 8)
+            }
+            composeTestRule.mainClock.advanceTimeByFrame()
+            sliderMidValues.add(sliderVal)
+        }
+        assertTrue("Slider (w=$swDragWidth, beforeUp=$sliderVal) must emit live updates BEFORE finger release, got $sliderMidValues", sliderMidValues.any { it >= 20f })
+        slNode.performTouchInput { up() }
+        composeTestRule.mainClock.advanceTimeBy(800)
+        composeTestRule.waitForIdle()
+        assertTrue("Slider should finish at stepped value >= 30f, got $sliderVal", sliderVal >= 30f)
+    }
+
+    @Test
     fun iosUtcTimePickerSheet_displaysFullUtcTitle() {
         composeTestRule.setContent {
             MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
