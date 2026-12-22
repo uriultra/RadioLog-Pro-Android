@@ -1348,14 +1348,27 @@ fun LiquidDockTabItem(
     iconSize: androidx.compose.ui.unit.Dp = 22.dp,
     isAnimated: Boolean = true
 ) {
-    val targetContentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    val contentColor by if (isAnimated) {
-        androidx.compose.animation.animateColorAsState(
-            targetValue = targetContentColor,
-            label = "liquidDockContentColor"
-        )
+    val colorOverride = com.example.ui.components.liquid.LocalLiquidDockTabColorOverride.current
+    val lensActiveProgress = com.example.ui.components.liquid.LocalLiquidDockLensActiveProgress.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val neutralColor = MaterialTheme.colorScheme.onSurface
+    val contentColor = if (colorOverride != null) {
+        colorOverride
     } else {
-        androidx.compose.runtime.rememberUpdatedState(targetContentColor)
+        val baseSelectedColor = if (selected) {
+            androidx.compose.ui.graphics.lerp(primaryColor, neutralColor, lensActiveProgress)
+        } else {
+            neutralColor
+        }
+        val animatedBase by if (isAnimated && lensActiveProgress < 0.01f) {
+            androidx.compose.animation.animateColorAsState(
+                targetValue = baseSelectedColor,
+                label = "liquidDockContentColor"
+            )
+        } else {
+            androidx.compose.runtime.rememberUpdatedState(baseSelectedColor)
+        }
+        animatedBase
     }
 
     Column(
@@ -1392,7 +1405,7 @@ fun LiquidDockTabItem(
             color = contentColor,
             fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
             lineHeight = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false
         )
