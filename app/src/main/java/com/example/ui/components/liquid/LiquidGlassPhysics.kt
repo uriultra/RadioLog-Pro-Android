@@ -11,6 +11,7 @@ import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Non-consuming gesture observer used by [LiquidInteractiveHighlight] so even feather-light,
@@ -305,6 +307,8 @@ class LiquidDampedDragAnimation(
     val onDragStopped: LiquidDampedDragAnimation.() -> Unit,
     val onDrag: LiquidDampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
+    private val valueDampingRatio: Float = valueDampingRatio
+    private val valueStiffness: Float = valueStiffness
     private val valueAnimationSpec = spring(valueDampingRatio, valueStiffness, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressInAnimationSpec = spring(0.76f, 2200f, 0.001f)
@@ -321,6 +325,8 @@ class LiquidDampedDragAnimation(
 
     private val mutatorMutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
+    private var latestTarget: Float = initialValue
+    private var springVel: Float = 0f
     private var valueJob: Job? = null
     private var velocityJob: Job? = null
     private var pressJob: Job? = null
@@ -333,7 +339,7 @@ class LiquidDampedDragAnimation(
             val span = valueRange.endInclusive - valueRange.start
             return if (span == 0f) 0f else ((value - valueRange.start) / span).fastCoerceIn(0f, 1f)
         }
-    val targetValue: Float get() = valueAnimation.targetValue
+    val targetValue: Float get() = latestTarget
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
@@ -400,20 +406,57 @@ class LiquidDampedDragAnimation(
         }
     }
 
-    fun updateValue(newValue: Float) {
-        val target = newValue.coerceIn(valueRange)
-        valueJob?.cancel()
+    private fun ensureSpringLoopRunning() {
+        if (!animationsEnabled) {
+            valueJob?.cancel()
+            springVel = 0f
+            valueJob = animationScope.launch {
+                valueAnimation.snapTo(latestTarget)
+                velocityAnimation.snapTo(0f)
+            }
+            return
+        }
+        if (valueJob?.isActive == true) return
+        val k = valueStiffness.coerceAtLeast(60f)
+        val c = 2f * valueDampingRatio.coerceIn(0.35f, 1.5f) * sqrt(k)
+        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
         valueJob = animationScope.launch {
-            if (animationsEnabled) {
-                valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
-            } else {
-                valueAnimation.snapTo(target)
+            var lastNanos = withFrameNanos { it }
+            while (true) {
+                val nowNanos = withFrameNanos { it }
+                val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+                lastNanos = nowNanos
+                val target = latestTarget
+                var pos = valueAnimation.value
+                // Sub-step twice for numerical stability with stiff springs
+                val subDt = dt * 0.5f
+                repeat(2) {
+                    val force = k * (target - pos) - c * springVel
+                    springVel += force * subDt
+                    pos += springVel * subDt
+                }
+                val clampedPos = pos.coerceIn(valueRange.start - span * 0.06f, valueRange.endInclusive + span * 0.06f)
+                valueAnimation.snapTo(clampedPos)
+                velocityAnimation.snapTo(springVel / span)
+                if (!isCurrentlyDown && abs(target - clampedPos) < visibilityThreshold && abs(springVel) < visibilityThreshold * 4f) {
+                    springVel = 0f
+                    valueAnimation.snapTo(target)
+                    velocityAnimation.snapTo(0f)
+                    break
+                }
             }
         }
     }
 
+    fun updateValue(newValue: Float) {
+        latestTarget = newValue.coerceIn(valueRange)
+        ensureSpringLoopRunning()
+    }
+
     fun snapValueWithoutPress(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
+        latestTarget = target
+        springVel = 0f
         valueJob?.cancel()
         pressJob?.cancel()
         animationScope.launch {
@@ -430,49 +473,38 @@ class LiquidDampedDragAnimation(
 
     fun slideToValueWithoutPress(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
-        valueJob?.cancel()
-        valueJob = animationScope.launch {
-            if (!isCurrentlyDown && pressProgressAnimation.value > 0f) {
-                pressJob?.cancel()
+        latestTarget = target
+        if (!isCurrentlyDown && pressProgressAnimation.value > 0f) {
+            pressJob?.cancel()
+            animationScope.launch {
                 pressProgressAnimation.snapTo(0f)
                 scaleXAnimation.snapTo(initialScale)
                 scaleYAnimation.snapTo(initialScale)
             }
-            launch { valueAnimation.animateTo(target, valueAnimationSpec) }
-            if (velocity != 0f) {
-                velocityJob?.cancel()
-                launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
-            }
         }
+        ensureSpringLoopRunning()
     }
 
     fun settleAndRelease(targetValue: Float) {
         isCurrentlyDown = false
         val downTime = pressDownUptimeMs
-        val target = targetValue.coerceIn(valueRange)
-        valueJob?.cancel()
+        latestTarget = targetValue.coerceIn(valueRange)
+        ensureSpringLoopRunning()
         pressJob?.cancel()
-        valueJob = animationScope.launch {
-            if (animationsEnabled) {
-                valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
-                velocityJob?.cancel()
-                velocityJob = animationScope.launch {
-                    velocityAnimation.animateTo(0f, velocityAnimationSpec)
-                }
-            } else {
-                velocityJob?.cancel()
-                valueAnimation.snapTo(target)
-                velocityAnimation.snapTo(0f)
-            }
-        }
         pressJob = animationScope.launch {
             if (animationsEnabled) {
-                if (pressProgressAnimation.value < 0.85f) {
+                if (pressProgressAnimation.value < 0.88f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
-                val remainingPulseMs = 105L - (SystemClock.uptimeMillis() - downTime)
+                val remainingPulseMs = 140L - (SystemClock.uptimeMillis() - downTime)
                 if (remainingPulseMs > 0L) {
                     delay(remainingPulseMs)
+                }
+                // Wait briefly while traveling across tabs so the clear liquid glass droplet stays visible during motion
+                val travelStart = SystemClock.uptimeMillis()
+                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.08f).coerceAtLeast(0.01f)
+                while (!isCurrentlyDown && abs(valueAnimation.value - latestTarget) > threshold && (SystemClock.uptimeMillis() - travelStart) < 220L) {
+                    withFrameNanos { }
                 }
                 if (!isCurrentlyDown) {
                     launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }

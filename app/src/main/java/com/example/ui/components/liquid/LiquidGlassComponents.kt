@@ -1470,6 +1470,7 @@ fun LiquidGlassBottomDock(
     }
 
     val dockCapsuleBackdrop = rememberLayerBackdrop()
+    val tabsBackdrop = rememberLayerBackdrop()
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val currentSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
     val currentPagerPosition by rememberUpdatedState(pagerPosition)
@@ -1600,15 +1601,96 @@ fun LiquidGlassBottomDock(
 
         // Unclipped outer wrapper so the iOS 26 crystal magnifying glass droplet swells
         // above and below the 62.dp dock pill during press & drag without scaling the whole dock.
-        // Both Layer 2 (resting pill) and Layer 4 (droplet) stay mounted unconditionally to avoid
-        // recomposition lag or first-frame touch-down drops.
+        // Pointer handling lives on the outer 62.dp Box so dragging/tapping works across the entire dock.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp),
+                .height(62.dp)
+                .pointerInput(dampedDragAnimation, tabsCount, tabWidth, horizontalPadPx, isLtr, animationsEnabled) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isDockGestureActive = true
+                        pendingTargetIndex = null
+                        dampedDragAnimation.press()
+                        val pointerId = down.id
+                        var totalDragX = 0f
+                        var dragged = false
+                        var lastX = down.position.x
+                        val slop = viewConfiguration.touchSlop
+                        var cancelled = false
+                        val maxIdxFloat = (tabsCount - 1).coerceAtLeast(0).toFloat()
+                        val maxFollowPx = with(density) { 2.dp.toPx() }
+                        val innerWidth = (size.width - horizontalPadPx * 2f).coerceAtLeast(1f)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    change.consume()
+                                    break
+                                }
+                                val dx = change.position.x - lastX
+                                lastX = change.position.x
+                                totalDragX += abs(dx)
+                                if (!dragged && totalDragX > slop * 0.35f) {
+                                    dragged = true
+                                }
+                                if (dragged && dx != 0f) {
+                                    change.consume()
+                                    val localX = change.position.x - horizontalPadPx
+                                    val rawTouchVal = (if (isLtr) localX else (innerWidth - localX)) / tabWidth - 0.5f
+                                    val touchVal = rawTouchVal.fastCoerceIn(0f, maxIdxFloat)
+                                    dampedDragAnimation.updateValue(touchVal)
+                                    val baseOffset = if (rawDragOffsetPx != 0f) rawDragOffsetPx else offsetAnimation.value
+                                    rawDragOffsetPx = if (rawTouchVal < 0f || rawTouchVal > maxIdxFloat) {
+                                        (baseOffset + dx).coerceIn(-maxFollowPx * 8f, maxFollowPx * 8f)
+                                    } else {
+                                        (baseOffset + dx * 0.2f).coerceIn(-maxFollowPx * 4f, maxFollowPx * 4f)
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            cancelled = true
+                        } finally {
+                            val targetIndex = if (cancelled) {
+                                currentIndex
+                            } else if (dragged) {
+                                dampedDragAnimation.targetValue.fastRoundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+                            } else {
+                                val localDownX = down.position.x - horizontalPadPx
+                                val rawIdx = (if (isLtr) localDownX else (innerWidth - localDownX)) / tabWidth
+                                rawIdx.toInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+                            }
+                            isDockGestureActive = false
+                            currentIndex = targetIndex
+                            pendingTargetIndex = if (!cancelled) targetIndex else null
+                            dampedDragAnimation.settleAndRelease(targetIndex.toFloat())
+                            if (!cancelled) {
+                                currentOnTabSelected(targetIndex)
+                            }
+                            val releaseOffset = rawDragOffsetPx
+                            if (releaseOffset == 0f) {
+                                animationScope.launch {
+                                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                                }
+                            } else {
+                                animationScope.launch {
+                                    offsetAnimation.snapTo(releaseOffset)
+                                    rawDragOffsetPx = 0f
+                                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                                }
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.CenterStart
         ) {
-            // 1. Frosted dock capsule background (stays stationary in size; only area under droplet pinches)
+            // 1. Clear Liquid Glass dock capsule (refracts scrolled page content cleanly)
             Box(
                 modifier = dockModifier
                     .fillMaxWidth()
@@ -1644,9 +1726,22 @@ fun LiquidGlassBottomDock(
                     .height(54.dp)
             )
 
-            // 3. iOS 26 Crystal-Clear Magnifying Glass Droplet rendered BEHIND the crisp foreground tabs
-            // so icons/labels remain 100% razor-sharp with zero double-vision ghosting or white wash,
-            // while live scrolling page content & the pinched dock capsule refract cleanly around the rim.
+            // 3. Foreground tab row captured at 1:1 into tabsBackdrop for crisp edge refraction
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(horizontal = 4.dp)
+                    .graphicsLayer { translationX = panelOffset }
+                    .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(tabsBackdrop) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                content = tabContent
+            )
+
+            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs.
+            // Refracts live scrolled content + vertically pinched dock rim + 1:1 tabsBackdrop
+            // (zero shrink on tabs so center icons align pixel-perfectly with zero double-vision,
+            // while curved glass edges refract & magnify icons and dock outline with zero white wash).
             if (canUseHardwareBackdrop) {
                 Box(
                     modifier = Modifier
@@ -1670,7 +1765,8 @@ fun LiquidGlassBottomDock(
                                     scale(scaleX = sx, scaleY = sy) {
                                         drawDock()
                                     }
-                                }
+                                },
+                                tabsBackdrop
                             ),
                             shape = { CircleShape },
                             effects = {
@@ -1690,7 +1786,7 @@ fun LiquidGlassBottomDock(
                                 Highlight.Default.copy(
                                     width = 1.dp,
                                     blurRadius = 0.6.dp,
-                                    alpha = ((if (isDark) 0.55f else 0.72f) * progress).coerceIn(0f, 1f)
+                                    alpha = ((if (isDark) 0.55f else 0.70f) * progress).coerceIn(0f, 1f)
                                 )
                             },
                             shadow = {
@@ -1717,9 +1813,9 @@ fun LiquidGlassBottomDock(
                                 val baseScale = lerp(1f, 1.16f, progress).coerceAtLeast(1f)
                                 val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.90f, 1.14f)
                                 val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.90f, 1.14f)
-                                val v = (dampedDragAnimation.velocity / 7f).fastCoerceIn(-1f, 1f)
-                                sx *= jellyX * (1f + abs(v) * 0.12f)
-                                sy *= jellyY * (1f - abs(v) * 0.09f)
+                                val v = (dampedDragAnimation.velocity / 5f).fastCoerceIn(-1f, 1f)
+                                sx *= jellyX * (1f + abs(v) * 0.14f)
+                                sy *= jellyY * (1f - abs(v) * 0.10f)
                                 scaleX = sx
                                 scaleY = sy
                             },
@@ -1734,96 +1830,6 @@ fun LiquidGlassBottomDock(
                         .height(54.dp)
                 )
             }
-
-            // 4. Crisp foreground tab row (handles pointer press & drag directly)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .padding(horizontal = 4.dp)
-                    .graphicsLayer { translationX = panelOffset }
-                    .pointerInput(dampedDragAnimation, tabsCount, tabWidth, isLtr, animationsEnabled) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            isDockGestureActive = true
-                            pendingTargetIndex = null
-                            dampedDragAnimation.press()
-                            val pointerId = down.id
-                            var totalDragX = 0f
-                            var dragged = false
-                            var lastX = down.position.x
-                            val slop = viewConfiguration.touchSlop
-                            var cancelled = false
-                            val maxIdxFloat = (tabsCount - 1).coerceAtLeast(0).toFloat()
-                            val maxFollowPx = with(density) { 2.dp.toPx() }
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == pointerId }
-                                    if (change == null) {
-                                        cancelled = true
-                                        break
-                                    }
-                                    if (change.changedToUpIgnoreConsumed()) {
-                                        change.consume()
-                                        break
-                                    }
-                                    val dx = change.position.x - lastX
-                                    lastX = change.position.x
-                                    totalDragX += abs(dx)
-                                    if (!dragged && totalDragX > slop * 0.45f) {
-                                        dragged = true
-                                    }
-                                    if (dragged && dx != 0f) {
-                                        change.consume()
-                                        val rawTouchVal = (if (isLtr) change.position.x else (size.width - change.position.x)) / tabWidth - 0.5f
-                                        val touchVal = rawTouchVal.fastCoerceIn(0f, maxIdxFloat)
-                                        dampedDragAnimation.updateValue(touchVal)
-                                        val baseOffset = if (rawDragOffsetPx != 0f) rawDragOffsetPx else offsetAnimation.value
-                                        rawDragOffsetPx = if (rawTouchVal < 0f || rawTouchVal > maxIdxFloat) {
-                                            (baseOffset + dx).coerceIn(-maxFollowPx * 8f, maxFollowPx * 8f)
-                                        } else {
-                                            (baseOffset + dx * 0.2f).coerceIn(-maxFollowPx * 4f, maxFollowPx * 4f)
-                                        }
-                                    }
-                                }
-                            } catch (_: Throwable) {
-                                cancelled = true
-                            } finally {
-                                val targetIndex = if (cancelled) {
-                                    currentIndex
-                                } else if (dragged) {
-                                    dampedDragAnimation.targetValue.fastRoundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-                                } else {
-                                    val rawIdx = (if (isLtr) down.position.x else (size.width - down.position.x)) / tabWidth
-                                    rawIdx.toInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-                                }
-                                isDockGestureActive = false
-                                currentIndex = targetIndex
-                                pendingTargetIndex = if (!cancelled) targetIndex else null
-                                dampedDragAnimation.settleAndRelease(targetIndex.toFloat())
-                                if (!cancelled) {
-                                    currentOnTabSelected(targetIndex)
-                                }
-                                val releaseOffset = rawDragOffsetPx
-                                if (releaseOffset == 0f) {
-                                    animationScope.launch {
-                                        offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                                    }
-                                } else {
-                                    animationScope.launch {
-                                        offsetAnimation.snapTo(releaseOffset)
-                                        rawDragOffsetPx = 0f
-                                        offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                                    }
-                                }
-                            }
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                content = tabContent
-            )
         }
     }
 }
