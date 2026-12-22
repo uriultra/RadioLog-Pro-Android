@@ -37,7 +37,10 @@ import com.example.ui.components.ios.IosCardPopupPickerCell
 import com.example.ui.components.ios.IosFormCard
 import com.example.ui.components.ios.IosModalSheet
 import com.example.ui.components.ios.IosOverlayHost
+import com.example.ui.components.ios.IosUtcDatePickerSheet
 import com.example.ui.components.ios.IosUtcTimePickerSheet
+import java.util.Calendar
+import java.util.TimeZone
 import com.example.ui.components.liquid.LiquidGlassSwitch
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.NetworkMonitor
@@ -184,6 +187,49 @@ class UiRegressionFixesTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Start Time (UTC)").assertExists()
+    }
+
+    @Test
+    fun iosUtcDatePickerSheet_preservesSelectedDate_whenInitialMillisTicks() {
+        val baseCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 15, 12, 0, 0)
+        }
+        val tickingMillis = mutableStateOf(baseCal.timeInMillis)
+        var pickedMillis = -1L
+
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
+                IosOverlayHost {
+                    IosUtcDatePickerSheet(
+                        title = "Start Date (UTC)",
+                        initialMillis = tickingMillis.value,
+                        onDismiss = {},
+                        onSelect = { pickedMillis = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // User picks day 5
+        composeTestRule.onNodeWithText("5").performClick()
+        composeTestRule.waitForIdle()
+
+        // Simulate live UTC clock ticking forward by 2 seconds
+        tickingMillis.value = baseCal.timeInMillis + 2_000L
+        composeTestRule.waitForIdle()
+
+        // Confirm OK and verify day 5 was NOT reset to day 15
+        composeTestRule.onNodeWithText("OK").performClick()
+        composeTestRule.waitForIdle()
+
+        val resultCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = pickedMillis
+        }
+        assertEquals(2026, resultCal.get(Calendar.YEAR))
+        assertEquals(Calendar.DECEMBER, resultCal.get(Calendar.MONTH))
+        assertEquals(5, resultCal.get(Calendar.DAY_OF_MONTH))
     }
 
     @Test

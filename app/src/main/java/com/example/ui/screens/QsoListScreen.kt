@@ -410,7 +410,9 @@ fun QsoListScreen(
                         .fillMaxSize()
                         .then(
                             if (isLiquidGlass && canUseHardwareBackdrop) {
-                                Modifier.layerBackdrop(contentBackdrop)
+                                Modifier
+                                    .layerBackdrop(contentBackdrop)
+                                    .background(MaterialTheme.colorScheme.background)
                             } else {
                                 Modifier
                             }
@@ -1103,34 +1105,35 @@ fun QsoListScreen(
                     featureTitle = showPremiumDialogForFeature
                 )
             }
-            
-            if (!isSplitScreen) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = spotToLog != null,
-                    enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }),
-                    exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }),
-                    modifier = Modifier.fillMaxSize().zIndex(10f)
-                ) {
-                    activeSpot?.let { spot ->
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.background
-                        ) {
-                            DxSpotLogPage(
-                                spot = spot,
-                                viewModel = viewModel,
-                                onDismiss = { spotToLog = null },
-                                onSaved = {
-                                    val call = spot.dxCall?.removeSuffix("-@") ?: ""
-                                    android.widget.Toast.makeText(context, "QSO with $call logged!", android.widget.Toast.LENGTH_SHORT).show()
-                                    spotToLog = null
-                                }
-                            )
-                        }
+        } // Scaffold end
+
+        // Render DxSpotLogPage outside Scaffold so it slides cleanly over the TopAppBar and dock.
+        if (!isSplitScreen) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = spotToLog != null,
+                enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }),
+                exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }),
+                modifier = Modifier.fillMaxSize().zIndex(20f)
+            ) {
+                activeSpot?.let { spot ->
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        DxSpotLogPage(
+                            spot = spot,
+                            viewModel = viewModel,
+                            onDismiss = { spotToLog = null },
+                            onSaved = {
+                                val call = spot.dxCall?.removeSuffix("-@") ?: ""
+                                android.widget.Toast.makeText(context, "QSO with $call logged!", android.widget.Toast.LENGTH_SHORT).show()
+                                spotToLog = null
+                            }
+                        )
                     }
                 }
             }
-        } // Scaffold end
+        }
     } // BoxWithConstraints end
 }
 

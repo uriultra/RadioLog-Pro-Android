@@ -85,18 +85,19 @@ fun IosUtcDatePickerSheet(
     onDismiss: () -> Unit,
     onSelect: (Long) -> Unit
 ) {
-    val initialCal = remember(initialMillis) {
-        Calendar.getInstance(UTC_TZ).apply { timeInMillis = initialMillis }
+    val openingMillis = remember { initialMillis }
+    val initialCal = remember {
+        Calendar.getInstance(UTC_TZ).apply { timeInMillis = openingMillis }
     }
     val todayCal = remember { Calendar.getInstance(UTC_TZ) }
     val animationsEnabled = LocalLiquidGlassAnimations.current
 
-    var selectedYear by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
-    var selectedMonth by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
-    var selectedDay by remember(initialMillis) { mutableIntStateOf(initialCal.get(Calendar.DAY_OF_MONTH)) }
+    var selectedYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
+    var selectedMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
+    var selectedDay by remember { mutableIntStateOf(initialCal.get(Calendar.DAY_OF_MONTH)) }
 
-    var displayedYear by remember(initialMillis) { mutableIntStateOf(selectedYear) }
-    var displayedMonth by remember(initialMillis) { mutableIntStateOf(selectedMonth) }
+    var displayedYear by remember { mutableIntStateOf(selectedYear) }
+    var displayedMonth by remember { mutableIntStateOf(selectedMonth) }
     var showMonthYearWheel by remember { mutableStateOf(false) }
 
     val yearRange = remember { (1970..2099).toList() }
@@ -108,7 +109,7 @@ fun IosUtcDatePickerSheet(
         trailingActionLabel = "OK",
         onTrailingAction = {
             val merged = Calendar.getInstance(UTC_TZ).apply {
-                timeInMillis = initialMillis
+                timeInMillis = openingMillis
                 val h = get(Calendar.HOUR_OF_DAY)
                 val m = get(Calendar.MINUTE)
                 val s = get(Calendar.SECOND)
@@ -389,16 +390,17 @@ fun IosUtcTimePickerSheet(
     onDismiss: () -> Unit,
     onSelect: (Long) -> Unit
 ) {
-    val initialCal = remember(initialMillis) {
-        Calendar.getInstance(UTC_TZ).apply { timeInMillis = initialMillis }
+    val openingMillis = remember { initialMillis }
+    val initialCal = remember {
+        Calendar.getInstance(UTC_TZ).apply { timeInMillis = openingMillis }
     }
     val initialHour = initialCal.get(Calendar.HOUR_OF_DAY)
     val initialMinute = initialCal.get(Calendar.MINUTE)
     val initialSecond = initialCal.get(Calendar.SECOND)
 
-    var hourText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialHour)) }
-    var minuteText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialMinute)) }
-    var secondText by remember(initialMillis) { mutableStateOf(String.format(Locale.US, "%02d", initialSecond)) }
+    var hourText by remember { mutableStateOf(String.format(Locale.US, "%02d", initialHour)) }
+    var minuteText by remember { mutableStateOf(String.format(Locale.US, "%02d", initialMinute)) }
+    var secondText by remember { mutableStateOf(String.format(Locale.US, "%02d", initialSecond)) }
 
     IosModalSheet(
         onDismissRequest = onDismiss,
@@ -410,7 +412,7 @@ fun IosUtcTimePickerSheet(
             val m = (minuteText.toIntOrNull() ?: initialMinute).coerceIn(0, 59)
             val s = (secondText.toIntOrNull() ?: initialSecond).coerceIn(0, 59)
             val merged = Calendar.getInstance(UTC_TZ).apply {
-                timeInMillis = initialMillis
+                timeInMillis = openingMillis
                 set(Calendar.HOUR_OF_DAY, h)
                 set(Calendar.MINUTE, m)
                 set(Calendar.SECOND, s)
