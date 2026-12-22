@@ -1338,6 +1338,8 @@ fun IosAlertDialog(
  * - smooth slide-down dismiss animation
  * - nested [IosOverlayHost] so popup menus inside sheets blur the sheet content
  */
+val LocalIosSheetDismiss = androidx.compose.runtime.compositionLocalOf<((() -> Unit) -> Unit)?> { null }
+
 @Composable
 fun IosModalSheet(
     onDismissRequest: () -> Unit,
@@ -1347,6 +1349,7 @@ fun IosModalSheet(
     trailingActionLabel: String? = null,
     trailingEnabled: Boolean = true,
     onTrailingAction: (() -> Unit)? = null,
+    dismissOnTrailingAction: Boolean = false,
     maxContentHeightFraction: Float = 0.90f,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -1367,7 +1370,7 @@ fun IosModalSheet(
     val currentOnDismiss by rememberUpdatedState(onDismissRequest)
     val currentTrailingAction by rememberUpdatedState(onTrailingAction)
 
-    val dismissAnimated: () -> Unit = {
+    val dismissAnimatedWithAction: (() -> Unit) -> Unit = { afterDismiss ->
         if (!isDismissing) {
             isDismissing = true
             scope.launch {
@@ -1375,9 +1378,13 @@ fun IosModalSheet(
                     launch { scrimAlpha.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
                     slideFraction.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
                 }
-                currentOnDismiss()
+                afterDismiss()
             }
         }
+    }
+
+    val dismissAnimated: () -> Unit = {
+        dismissAnimatedWithAction { currentOnDismiss() }
     }
 
     LaunchedEffect(Unit) {
@@ -1409,7 +1416,8 @@ fun IosModalSheet(
 
         CompositionLocalProvider(
             LocalIosOverlayHost provides childOverlayState,
-            LocalRootLiquidBackdrop provides if (canUseHardwareBackdrop) fullSheetBackdrop else null
+            LocalRootLiquidBackdrop provides if (canUseHardwareBackdrop) fullSheetBackdrop else null,
+            LocalIosSheetDismiss provides dismissAnimatedWithAction
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
@@ -1568,7 +1576,13 @@ fun IosModalSheet(
                                 if (trailingActionLabel != null && currentTrailingAction != null) {
                                     Box(modifier = Modifier.align(Alignment.CenterEnd)) {
                                         LiquidGlassTextButton(
-                                            onClick = { currentTrailingAction?.invoke() },
+                                            onClick = {
+                                                if (dismissOnTrailingAction) {
+                                                    dismissAnimatedWithAction { currentTrailingAction?.invoke() }
+                                                } else {
+                                                    currentTrailingAction?.invoke()
+                                                }
+                                            },
                                             enabled = trailingEnabled,
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                         ) {

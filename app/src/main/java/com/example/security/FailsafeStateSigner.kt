@@ -21,6 +21,7 @@ object FailsafeStateSigner {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val HMAC_ALGORITHM = "HmacSHA256"
     const val KEY_STATE_SIGNATURE = "state_integrity_signature"
+    const val KEY_DB_SETTINGS_SIGNATURE = "db_settings_integrity_signature"
 
     @Volatile
     private var robolectricTestKey: SecretKey? = null
@@ -181,5 +182,81 @@ object FailsafeStateSigner {
             Log.e("FailsafeStateSigner", "Integrity check failed: State signature mismatch! File was modified externally.")
         }
         return isValid
+    }
+
+    fun isStateSignatureTampered(context: Context, prefs: SharedPreferences): Boolean {
+        val savedSignature = prefs.getString(KEY_STATE_SIGNATURE, null)
+        val hasTrackedState =
+            prefs.getBoolean("had_premium_before_pause", false) ||
+                prefs.contains("subscription_expiration_ms") ||
+                !savedSignature.isNullOrBlank()
+        if (!hasTrackedState) return false
+        if (savedSignature.isNullOrBlank()) return prefs.getBoolean("had_premium_before_pause", false)
+        val expected = computeSignatureForPrefs(context, prefs)
+        if (expected.isBlank()) return true
+        val savedBytes = savedSignature.uppercase().toByteArray(Charsets.UTF_8)
+        val expectedBytes = expected.uppercase().toByteArray(Charsets.UTF_8)
+        return !MessageDigest.isEqual(savedBytes, expectedBytes)
+    }
+
+    fun computeDbSettingsSignature(
+        context: Context,
+        isPremium: Boolean,
+        currentLogProfileId: Int,
+        themeMode: Int,
+        primaryColor: Long,
+        liquidGlassEnabled: Boolean,
+        qrzLogSyncEnabled: Boolean
+    ): String {
+        val salt = getDeviceSalt(context)
+        val canonical = buildString {
+            append("db_v1")
+            append("|p=").append(isPremium)
+            append("|pid=").append(currentLogProfileId)
+            append("|tm=").append(themeMode)
+            append("|pc=").append(primaryColor)
+            append("|lg=").append(liquidGlassEnabled)
+            append("|qs=").append(qrzLogSyncEnabled)
+            append("|pkg=").append(context.packageName)
+            append("|s=").append(salt)
+        }
+        return try {
+            val secretKey = getOrCreateHmacKey() ?: return ""
+            val mac = Mac.getInstance(HMAC_ALGORITHM)
+            mac.init(secretKey)
+            val hash = mac.doFinal(canonical.toByteArray(Charsets.UTF_8))
+            hash.joinToString("") { "%02X".format(it) }
+        } catch (e: Exception) {
+            Log.w("FailsafeStateSigner", "Failed to compute DB settings HMAC: ${e.message}")
+            ""
+        }
+    }
+
+    fun isDbSettingsSignatureValid(
+        context: Context,
+        prefs: SharedPreferences,
+        isPremium: Boolean,
+        currentLogProfileId: Int,
+        themeMode: Int,
+        primaryColor: Long,
+        liquidGlassEnabled: Boolean,
+        qrzLogSyncEnabled: Boolean
+    ): Boolean {
+        val saved = prefs.getString(KEY_DB_SETTINGS_SIGNATURE, null)
+        if (saved.isNullOrBlank()) return false
+        val expected = computeDbSettingsSignature(
+            context = context,
+            isPremium = isPremium,
+            currentLogProfileId = currentLogProfileId,
+            themeMode = themeMode,
+            primaryColor = primaryColor,
+            liquidGlassEnabled = liquidGlassEnabled,
+            qrzLogSyncEnabled = qrzLogSyncEnabled
+        )
+        if (expected.isBlank()) return false
+        return MessageDigest.isEqual(
+            saved.uppercase().toByteArray(Charsets.UTF_8),
+            expected.uppercase().toByteArray(Charsets.UTF_8)
+        )
     }
 }

@@ -495,8 +495,10 @@ fun FilterDialog(
             title = "Filter DX Cluster",
             leadingActionLabel = "Cancel",
             trailingActionLabel = "Apply",
-            onTrailingAction = { onApply(country, itu, cq, continent, band, mode) }
+            onTrailingAction = { onApply(country, itu, cq, continent, band, mode) },
+            dismissOnTrailingAction = true
         ) {
+            val dismissSheetWithAction = com.example.ui.components.ios.LocalIosSheetDismiss.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -566,7 +568,14 @@ fun FilterDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onApply("All", "All", "All", "All", "All", "All") }
+                                .clickable {
+                                    val clearAction = { onApply("All", "All", "All", "All", "All", "All") }
+                                    if (dismissSheetWithAction != null) {
+                                        dismissSheetWithAction(clearAction)
+                                    } else {
+                                        clearAction()
+                                    }
+                                }
                                 .padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {

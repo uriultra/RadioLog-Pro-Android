@@ -51,6 +51,7 @@ object SubscriptionFailsafeManager {
     private const val KEY_SHOWN_DAY_7_PAUSED_ALERT = "shown_day_7_paused_alert"
     private const val KEY_IS_PAUSED_BY_FAILSAFE = "is_paused_by_failsafe"
     private const val KEY_PAUSED_DUE_TO_CLOCK_TAMPER = "is_paused_due_to_clock_tamper"
+    private const val KEY_PAUSED_DUE_TO_DB_TAMPER = "is_paused_due_to_db_tamper"
     private const val KEY_HAD_PREMIUM_BEFORE_PAUSE = "had_premium_before_pause"
     private const val KEY_SUBSCRIPTION_EXPIRATION_MS = "subscription_expiration_ms"
     private const val KEY_SUBSCRIPTION_WILL_RENEW = "subscription_will_renew"
@@ -70,6 +71,8 @@ object SubscriptionFailsafeManager {
         DAY_4_WARNING,
         DAY_7_PAUSED,
         CLOCK_TAMPER_PAUSED,
+        DB_TAMPER_PAUSED,
+        OFFLINE_EXPIRED_PAUSED,
         REACTIVATED,
         ENDED
     }
@@ -440,7 +443,7 @@ object SubscriptionFailsafeManager {
         if (isOnline && expTime != null && expTime <= effectiveNow) {
             return false
         }
-        if (!isOnline && !isPausedByOfflineFailsafe(context) && !isCanceledAndExpired(context, now)) {
+        if (!isOnline && !isPausedByOfflineFailsafe(context) && !isPastKnownExpiration(context, now)) {
             val hasEntitlementRecord = entitlement != null ||
                 customerInfo.allPurchasedProductIds.any {
                     it == BillingManager.PRODUCT_ID || it.startsWith("${BillingManager.PRODUCT_ID}:")
@@ -690,7 +693,7 @@ object SubscriptionFailsafeManager {
                         .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
                         .apply()
                 }
-                PopupType.DAY_7_PAUSED, PopupType.CLOCK_TAMPER_PAUSED -> {
+                PopupType.DAY_7_PAUSED, PopupType.CLOCK_TAMPER_PAUSED, PopupType.DB_TAMPER_PAUSED, PopupType.OFFLINE_EXPIRED_PAUSED -> {
                     prefs.edit()
                         .putBoolean(KEY_SHOWN_DAY_2_WARNING, true)
                         .putBoolean(KEY_SHOWN_DAY_4_WARNING, true)
@@ -753,6 +756,7 @@ object SubscriptionFailsafeManager {
             putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
+            putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false)
             putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
             putBoolean(KEY_PENDING_SUBSCRIPTION_ENDED_POPUP, false)
         }
@@ -786,6 +790,7 @@ object SubscriptionFailsafeManager {
             putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
             putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
             putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
+            putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false)
             if (hadSubEver) {
                 putBoolean(KEY_FREE_TRIAL_ELIGIBLE_CACHE, false)
             }
@@ -819,6 +824,64 @@ object SubscriptionFailsafeManager {
                     isPausedAlert = true,
                     isReactivatedAlert = false,
                     popupType = PopupType.ENDED
+                )
+            }
+            return
+        }
+
+        // Exact-timestamp (date + time) offline expiration check: if the current billing period's
+        // saved expiration date & time has passed while offline, immediately lock Premium until
+        // the user reconnects and renewal is verified with Google Play.
+        if (isPastKnownExpiration(context)) {
+            val hadPremiumBefore = hadPremiumBeforePause(context)
+            val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+            val shownExpiredPause = prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+            if (!alreadyPaused || isPremium) {
+                applySignedEdit(
+                    context = context,
+                    prefs = prefs,
+                    hadPremium = hadPremiumBefore,
+                    isPaused = true
+                )
+                _isPaused.value = true
+                onPause()
+            } else {
+                _isPaused.value = true
+            }
+            if (hadPremiumBefore && !shownExpiredPause) {
+                _popupState.value = FailsafePopup(
+                    title = "Subscription Paused",
+                    message = "Your current subscription billing period has ended while offline. Premium features have been locked until you reconnect to the internet so we can verify your subscription.",
+                    isPausedAlert = true,
+                    isReactivatedAlert = false,
+                    popupType = PopupType.OFFLINE_EXPIRED_PAUSED
+                )
+            }
+            return
+        }
+
+        if (prefs.getBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false) || FailsafeStateSigner.isStateSignatureTampered(context, prefs)) {
+            val alreadyPaused = prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)
+            val shownAlert = prefs.getBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
+            if (!alreadyPaused || isPremium || !prefs.getBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false)) {
+                applySignedEdit(
+                    context = context,
+                    prefs = prefs,
+                    hadPremium = false,
+                    isPaused = true
+                ) {
+                    putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, true)
+                }
+                _isPaused.value = true
+                onPause()
+            }
+            if (!shownAlert) {
+                _popupState.value = FailsafePopup(
+                    title = "Subscription Paused",
+                    message = "Unauthorized changes to the local database were detected. Premium features have been locked until you reconnect to the internet so we can verify your subscription.",
+                    isPausedAlert = true,
+                    isReactivatedAlert = false,
+                    popupType = PopupType.DB_TAMPER_PAUSED
                 )
             }
             return
@@ -995,6 +1058,7 @@ object SubscriptionFailsafeManager {
                                 putBoolean(KEY_SHOWN_DAY_4_WARNING, false)
                                 putBoolean(KEY_SHOWN_DAY_7_PAUSED_ALERT, false)
                                 putBoolean(KEY_PAUSED_DUE_TO_CLOCK_TAMPER, false)
+                                putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false)
                                 putBoolean(KEY_PENDING_SUBSCRIPTION_ENDED_POPUP, false)
                             }
                             _isPaused.value = false
@@ -1143,8 +1207,82 @@ object SubscriptionFailsafeManager {
     fun isPausedByOfflineFailsafe(context: Context): Boolean {
         val prefs = getPrefs(context)
         if (prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) return true
+        if (prefs.getBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false)) return true
+        if (FailsafeStateSigner.isStateSignatureTampered(context, prefs)) return true
+        if (isPastKnownExpiration(context)) return true
         val offlineDurationMs = computeOfflineDurationMs(context, updateState = false)
         return offlineDurationMs >= SEVEN_DAYS_MS
+    }
+
+    fun isPausedDueToDbTamper(context: Context): Boolean {
+        val prefs = getPrefs(context)
+        return prefs.getBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, false) ||
+            FailsafeStateSigner.isStateSignatureTampered(context, prefs)
+    }
+
+    /**
+     * Records a KeyStore-backed HMAC signature of security-sensitive fields in Room's app_settings
+     * whenever the app itself legitimately writes to the database via QsoRepository.
+     * Any direct external SQLite edit on a rooted device will mismatch this signature.
+     */
+    fun recordAuthorizedDatabaseSettings(context: Context, settings: com.example.data.AppSettings) {
+        val prefs = getPrefs(context)
+        val sig = FailsafeStateSigner.computeDbSettingsSignature(
+            context = context,
+            isPremium = settings.isPremium,
+            currentLogProfileId = settings.currentLogProfileId,
+            themeMode = settings.themeMode,
+            primaryColor = settings.primaryColor,
+            liquidGlassEnabled = settings.liquidGlassEnabled,
+            qrzLogSyncEnabled = settings.qrzLogSyncEnabled
+        )
+        if (sig.isNotBlank()) {
+            synchronized(prefsStateLock) {
+                prefs.edit().putString(FailsafeStateSigner.KEY_DB_SETTINGS_SIGNATURE, sig).commit()
+            }
+        }
+    }
+
+    /**
+     * Checks whether Room's app_settings row or failsafe preferences were modified externally
+     * (e.g. via SQLite editor on a rooted Android device). Returns true if tampering was detected.
+     */
+    fun detectDatabaseTampering(
+        context: Context,
+        dbSettings: com.example.data.AppSettings?
+    ): Boolean {
+        val prefs = getPrefs(context)
+        if (FailsafeStateSigner.isStateSignatureTampered(context, prefs)) {
+            Log.e("SubscriptionFailsafe", "Tampered failsafe preferences signature detected!")
+            return true
+        }
+        val settings = dbSettings ?: return false
+        val savedDbSig = prefs.getString(FailsafeStateSigner.KEY_DB_SETTINGS_SIGNATURE, null)
+        if (savedDbSig.isNullOrBlank()) {
+            // No baseline signature recorded yet (e.g. first launch after upgrade).
+            // Only flag tamper if DB claims premium without a valid KeyStore-signed failsafe state.
+            if (settings.isPremium && !hadPremiumBeforePause(context)) {
+                Log.e("SubscriptionFailsafe", "DB claims isPremium=true without signed entitlement!")
+                return true
+            }
+            recordAuthorizedDatabaseSettings(context, settings)
+            return false
+        }
+        val valid = FailsafeStateSigner.isDbSettingsSignatureValid(
+            context = context,
+            prefs = prefs,
+            isPremium = settings.isPremium,
+            currentLogProfileId = settings.currentLogProfileId,
+            themeMode = settings.themeMode,
+            primaryColor = settings.primaryColor,
+            liquidGlassEnabled = settings.liquidGlassEnabled,
+            qrzLogSyncEnabled = settings.qrzLogSyncEnabled
+        )
+        if (!valid) {
+            Log.e("SubscriptionFailsafe", "Room app_settings HMAC mismatch! External rooted DB modification detected.")
+            return true
+        }
+        return false
     }
 
     suspend fun verifyAndSyncDatabasePremiumState(
@@ -1152,7 +1290,8 @@ object SubscriptionFailsafeManager {
         isOnline: Boolean,
         currentDbIsPremium: Boolean,
         onSetPremiumStatus: suspend (Boolean) -> Unit,
-        subscriptionChecker: (suspend (Boolean) -> Boolean?)? = null
+        subscriptionChecker: (suspend (Boolean) -> Boolean?)? = null,
+        currentDbSettings: com.example.data.AppSettings? = null
     ): Boolean? {
         return checkMutex.withLock {
             try {
@@ -1163,11 +1302,51 @@ object SubscriptionFailsafeManager {
                     return@withLock false
                 }
 
+                val prefs = getPrefs(context)
+                val dbTampered = detectDatabaseTampering(context, currentDbSettings)
+                if (dbTampered) {
+                    Log.e("SubscriptionFailsafe", "Database tampering detected! Locking premium until online verification.")
+                    applySignedEdit(
+                        context = context,
+                        prefs = prefs,
+                        hadPremium = false,
+                        isPaused = true,
+                        commitSync = true
+                    ) {
+                        putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, true)
+                    }
+                    _isPaused.value = true
+                    onSetPremiumStatus(false)
+                    if (!isOnline) {
+                        _popupState.value = FailsafePopup(
+                            title = "Subscription Paused",
+                            message = "Unauthorized changes to the local database were detected. Premium features have been locked until you reconnect to the internet so we can verify your subscription.",
+                            isPausedAlert = true,
+                            isReactivatedAlert = false,
+                            popupType = PopupType.DB_TAMPER_PAUSED
+                        )
+                        return@withLock false
+                    }
+                }
+
                 val hadPremiumBefore = hadPremiumBeforePause(context)
 
                 if (!isOnline) {
                     if (isCanceledAndExpired(context)) {
                         markUserHasNoActiveSubscription(context)
+                        if (currentDbIsPremium) {
+                            onSetPremiumStatus(false)
+                        }
+                        return@withLock false
+                    }
+                    if (isPastKnownExpiration(context)) {
+                        withContext(Dispatchers.Main) {
+                            checkOfflineStatus(
+                                context = context,
+                                isPremium = currentDbIsPremium,
+                                onPause = {}
+                            )
+                        }
                         if (currentDbIsPremium) {
                             onSetPremiumStatus(false)
                         }
@@ -1181,7 +1360,6 @@ object SubscriptionFailsafeManager {
                         return@withLock false
                     }
                     if (isPausedByOfflineFailsafe(context)) {
-                        val prefs = getPrefs(context)
                         if (currentDbIsPremium || !prefs.getBoolean(KEY_IS_PAUSED_BY_FAILSAFE, false)) {
                             withContext(Dispatchers.Main) {
                                 checkOfflineStatus(
@@ -1357,6 +1535,7 @@ object SubscriptionFailsafeManager {
             }
         }
 
+        val externalDbEventFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         val dbFile = appContext.getDatabasePath("logbook_database")
         val dbDir = dbFile.parentFile
         val fileObserver = if (dbDir != null) {
@@ -1367,6 +1546,7 @@ object SubscriptionFailsafeManager {
             ) {
                 override fun onEvent(event: Int, path: String?) {
                     if (path == null || path.startsWith("logbook_database")) {
+                        externalDbEventFlag.set(true)
                         triggerChannel.trySend(Unit)
                     }
                 }
@@ -1383,12 +1563,15 @@ object SubscriptionFailsafeManager {
                     evaluateOfflineOrOnlineTimeState()
 
                     val isOnline = NetworkMonitor.isCurrentlyOnline(appContext)
-                    val currentDbIsPremium = repository.getIsPremiumSync() ?: return
+                    val currentDbSettings = repository.getRawSettingsSync() ?: return
+                    val currentDbIsPremium = currentDbSettings.isPremium
+                    val dbEvent = externalDbEventFlag.getAndSet(false)
+                    val dbTamperedNow = detectDatabaseTampering(appContext, currentDbSettings)
                     val pausedNow = !isOnline && isPausedByOfflineFailsafe(appContext)
                     val now = System.currentTimeMillis()
                     val expiredNow = currentDbIsPremium && isPastKnownExpiration(appContext, now) && (now - lastExpirationCheckAttemptMs >= 5_000L)
                     val periodicVerifyDue = isOnline && currentDbIsPremium && (now - lastPeriodicOnlineVerifyMs >= 10_000L)
-                    if (!forceCheck && !expiredNow && !periodicVerifyDue && currentDbIsPremium == lastVerifiedDbIsPremium && !(pausedNow && currentDbIsPremium)) {
+                    if (!forceCheck && !dbEvent && !dbTamperedNow && !expiredNow && !periodicVerifyDue && currentDbIsPremium == lastVerifiedDbIsPremium && !(pausedNow && currentDbIsPremium)) {
                         return
                     }
                     if (expiredNow) {
@@ -1407,7 +1590,8 @@ object SubscriptionFailsafeManager {
                         onSetPremiumStatus = { shouldBePremium ->
                             repository.setPremiumStatus(shouldBePremium)
                             database.invalidationTracker.refreshVersionsAsync()
-                        }
+                        },
+                        currentDbSettings = currentDbSettings
                     )
                     lastVerifiedDbIsPremium = authoritative ?: repository.getIsPremiumSync() ?: currentDbIsPremium
                 }

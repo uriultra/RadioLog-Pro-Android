@@ -124,11 +124,20 @@ class QsoRepository(
 
     suspend fun getSettingsSync(): AppSettings? = hydrateSettings(appSettingsDao.getSettingsSync())
 
+    suspend fun getRawSettingsSync(): AppSettings? = appSettingsDao.getSettingsSync()
+
     suspend fun getIsPremiumSync(): Boolean? = appSettingsDao.getIsPremiumSync()
+
+    private suspend fun recordAuthorizedSettingsSignature() {
+        val ctx = context ?: return
+        val current = appSettingsDao.getSettingsSync() ?: return
+        com.example.billing.SubscriptionFailsafeManager.recordAuthorizedDatabaseSettings(ctx, current)
+    }
 
     suspend fun insertSettings(settings: AppSettings) {
         SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
         appSettingsDao.insertSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+        recordAuthorizedSettingsSignature()
     }
 
     suspend fun insertSettingsIgnore(settings: AppSettings): Long {
@@ -136,17 +145,22 @@ class QsoRepository(
         if (rowId != -1L && settings.qrzPassword.isNotBlank()) {
             SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
         }
+        if (rowId != -1L) {
+            recordAuthorizedSettingsSignature()
+        }
         return rowId
     }
 
     suspend fun updateSettings(settings: AppSettings) {
         SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
         appSettingsDao.updateSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+        recordAuthorizedSettingsSignature()
     }
 
     suspend fun getOrCreateSettingsSync(): AppSettings {
         getSettingsSync()?.let { return it }
         appSettingsDao.insertSettingsIgnore(AppSettings())
+        recordAuthorizedSettingsSignature()
         return getSettingsSync() ?: AppSettings()
     }
 
@@ -169,6 +183,7 @@ class QsoRepository(
                 appSettingsDao.updateCurrentLogProfileId(profiles.first().id)
             }
         }
+        recordAuthorizedSettingsSignature()
     }
 
     suspend fun setHasAcceptedPrivacyPolicy(accepted: Boolean) {
@@ -177,6 +192,7 @@ class QsoRepository(
             appSettingsDao.insertSettingsIgnore(AppSettings(hasAcceptedPrivacyPolicy = accepted))
             appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
         }
+        recordAuthorizedSettingsSignature()
     }
 
     suspend fun setCurrentLogProfileId(profileId: Int) {
@@ -185,9 +201,14 @@ class QsoRepository(
             appSettingsDao.insertSettingsIgnore(AppSettings(currentLogProfileId = profileId))
             appSettingsDao.updateCurrentLogProfileId(profileId)
         }
+        recordAuthorizedSettingsSignature()
     }
 
-    suspend fun recoverSetupState(profileId: Int): Int = appSettingsDao.recoverSetupState(profileId)
+    suspend fun recoverSetupState(profileId: Int): Int {
+        val count = appSettingsDao.recoverSetupState(profileId)
+        recordAuthorizedSettingsSignature()
+        return count
+    }
 
     suspend fun checkQrzConnection(username: String, password: String) = qrzService.checkQrzConnection(username, password)
     suspend fun checkQrzApiKey(apiKey: String) = qrzService.checkQrzApiKey(apiKey)

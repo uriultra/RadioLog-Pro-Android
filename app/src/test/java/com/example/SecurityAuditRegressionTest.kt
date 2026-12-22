@@ -527,4 +527,97 @@ class SecurityAuditRegressionTest {
             SubscriptionFailsafeManager.hasActiveOrGraceEntitlement(context, failedSig, isOnline = true, playStoreStatus = activePlayStatus)
         )
     }
+
+    @Test
+    fun `offline subscription locks immediately at exact expiration timestamp even when willRenew is true`() = runBlocking {
+        NetworkMonitor.setOnlineForTesting(true)
+        SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+        val now = System.currentTimeMillis()
+        // Exact timestamp 1 minute in the future (same calendar day) -> still active offline
+        SubscriptionFailsafeManager.recordEntitlementMetadata(
+            context = context,
+            expirationTimeMs = now + 60_000L,
+            willRenew = true
+        )
+        NetworkMonitor.setOnlineForTesting(false)
+        var paused = false
+        SubscriptionFailsafeManager.checkOfflineStatus(
+            context = context,
+            isPremium = true,
+            onPause = { paused = true }
+        )
+        assertFalse("Subscription must stay active before exact expiration time", paused)
+
+        // Now exact expiration timestamp has passed by 1 second while offline -> immediately lock!
+        SubscriptionFailsafeManager.recordEntitlementMetadata(
+            context = context,
+            expirationTimeMs = now - 1_000L,
+            willRenew = true
+        )
+        SubscriptionFailsafeManager.checkOfflineStatus(
+            context = context,
+            isPremium = true,
+            onPause = { paused = true }
+        )
+        assertTrue("Subscription must lock immediately once exact expiration time passes offline", paused)
+        assertTrue(SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))
+    }
+
+    @Test
+    fun `rooted external SQLite modification immediately locks premium until reconnected online`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            NetworkMonitor.setOnlineForTesting(true)
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            SubscriptionFailsafeManager.recordEntitlementMetadata(
+                context = context,
+                expirationTimeMs = System.currentTimeMillis() + 30L * 86_400_000L,
+                willRenew = true
+            )
+            // Legitimate write through QsoRepository stores authorized KeyStore HMAC for app_settings
+            repo.setPremiumStatus(true)
+            val validRow = repo.getRawSettingsSync()!!
+            assertFalse(SubscriptionFailsafeManager.detectDatabaseTampering(context, validRow))
+
+            // Device goes offline; rooted user edits app_settings directly in SQLite (bypassing QsoRepository)
+            NetworkMonitor.setOnlineForTesting(false)
+            db.appSettingsDao().insertSettings(validRow.copy(primaryColor = 0xFFFF00FFL, liquidGlassEnabled = true))
+            val tamperedRow = repo.getRawSettingsSync()!!
+            assertTrue("External SQLite edit must trigger tamper detection", SubscriptionFailsafeManager.detectDatabaseTampering(context, tamperedRow))
+
+            val res = SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+                context = context,
+                isOnline = false,
+                currentDbIsPremium = tamperedRow.isPremium,
+                onSetPremiumStatus = { repo.setPremiumStatus(it) },
+                currentDbSettings = tamperedRow
+            )
+            assertEquals(false, res)
+            assertFalse("Tampered DB must immediately lock premium", repo.getIsPremiumSync()!!)
+            assertTrue("Must remain locked in DB tamper pause state while offline", SubscriptionFailsafeManager.isPausedDueToDbTamper(context))
+            assertTrue(SubscriptionFailsafeManager.isPausedByOfflineFailsafe(context))
+
+            // Even if rooted user edits SQLite back to isPremium=1 while offline, it stays locked!
+            db.appSettingsDao().updateIsPremium(true)
+            val resAgain = SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+                context = context,
+                isOnline = false,
+                currentDbIsPremium = true,
+                onSetPremiumStatus = { repo.setPremiumStatus(it) },
+                currentDbSettings = repo.getRawSettingsSync()
+            )
+            assertEquals(false, resAgain)
+            assertFalse(repo.getIsPremiumSync()!!)
+
+            // Once reconnected online and verified active, tamper lock clears and premium unlocks cleanly
+            NetworkMonitor.setOnlineForTesting(true)
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            assertFalse(SubscriptionFailsafeManager.isPausedDueToDbTamper(context))
+        } finally {
+            db.close()
+        }
+    }
 }
