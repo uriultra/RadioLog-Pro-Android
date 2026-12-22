@@ -10,7 +10,9 @@ import java.io.OutputStreamWriter
 import java.io.PrintWriter
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 data class TelnetClusterNode(
     val host: String,
@@ -18,34 +20,47 @@ data class TelnetClusterNode(
     val name: String
 )
 
+data class ParsedSpotLine(
+    val spot: DxSpot,
+    val isHistoryLine: Boolean
+)
+
+sealed class SpotPostResult {
+    data class Success(val confirmedSpot: DxSpot?) : SpotPostResult()
+    data class Failure(val reason: String) : SpotPostResult()
+}
+
 object DxClusterService {
     private const val TAG = "DxClusterService"
 
-    // Premier global amateur radio Telnet DX Cluster servers
+    // Verified global open-spotting DXSpider Telnet nodes (high ports first to avoid carrier port-23 blocks)
+    // whose global spot feed matches DXWatch & Holy Cluster.
     val DEFAULT_NODES = listOf(
-        TelnetClusterNode("dx.k3lr.com", 23, "K3LR AR-Cluster"),
-        TelnetClusterNode("w3lpl.net", 23, "W3LPL DX Cluster"),
-        TelnetClusterNode("sk3w.se", 8000, "SK3W DX Cluster")
+        TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider"),
+        TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
+        TelnetClusterNode("sk3w.se", 8000, "SK3W DXSpider"),
+        TelnetClusterNode("w3lpl.net", 23, "W3LPL DXSpider")
     )
 
     private val idCounter = AtomicLong(System.currentTimeMillis())
 
     // Standard Live DX spot pattern:
-    // "DX de <DE_CALL>:  <FREQ>  <DX_CALL>  <COMMENTS>  <TIME>Z [<GRID>]"
+    // "DX de <DE_CALL>:  <FREQ>  <DX_CALL>  [<COMMENTS>]  <TIME>Z [<GRID>]"
     private val liveSpotRegex = Regex(
-        """^DX\s+de\s+([A-Za-z0-9\-\#\/]+):\s+([\d\.]+)\s+([A-Za-z0-9\/]+)\s+(.*?)\s+(\d{4}Z)(?:\s+([A-Za-z0-9]{4,6}))?.*$""",
+        """^DX\s+de\s+([A-Za-z0-9\-\#\/@]+):\s+([\d\.]+)\s+([A-Za-z0-9\-\/@]+)\s+(?:(.*?)\s+)?(\d{4}Z)(?:\s+([A-Za-z0-9]{4,6}))?.*$""",
         RegexOption.IGNORE_CASE
     )
 
     // Standard SH/DX spot pattern:
     // "  <FREQ>  <DX_CALL>  <DATE> <TIME>Z  <COMMENTS>  <<DE_CALL>>"
     private val shDxSpotRegex = Regex(
-        """^\s*([\d\.]+)\s+([A-Za-z0-9\/]+)\s+(?:[\w\-]+\s+)?(\d{4}Z)\s+(.*?)\s*<([A-Za-z0-9\-\#\/]+)>.*$""",
+        """^\s*([\d\.]+)\s+([A-Za-z0-9\-\/@]+)\s+(?:[\w\-]+\s+)?(\d{4}Z)\s+(.*?)\s*<([A-Za-z0-9\-\#\/@]+)>.*$""",
         RegexOption.IGNORE_CASE
     )
 
-    fun parseSpotLine(line: String): DxSpot? {
-        val trimmed = line.trimEnd()
+    fun parseSpotLineDetailed(line: String): ParsedSpotLine? {
+        val trimmed = line.replace("\u0007", "").trimEnd()
         if (trimmed.isBlank()) return null
 
         val liveMatch = liveSpotRegex.find(trimmed)
@@ -60,15 +75,18 @@ object DxClusterService {
             val baseCall = CallsignHelper.extractBaseCallsign(dxCall)
             val country = getPrefixData(baseCall)["country"] ?: ""
 
-            return DxSpot(
-                id = idCounter.incrementAndGet(),
-                deCall = deCall,
-                dxCall = dxCall,
-                frequency = freq,
-                rawFrequency = rawFreq,
-                time = formattedTime,
-                info = info,
-                dxCountry = country
+            return ParsedSpotLine(
+                spot = DxSpot(
+                    id = idCounter.incrementAndGet(),
+                    deCall = deCall,
+                    dxCall = dxCall,
+                    frequency = freq,
+                    rawFrequency = rawFreq,
+                    time = formattedTime,
+                    info = info,
+                    dxCountry = country
+                ),
+                isHistoryLine = false
             )
         }
 
@@ -84,20 +102,25 @@ object DxClusterService {
             val baseCall = CallsignHelper.extractBaseCallsign(dxCall)
             val country = getPrefixData(baseCall)["country"] ?: ""
 
-            return DxSpot(
-                id = idCounter.incrementAndGet(),
-                deCall = deCall,
-                dxCall = dxCall,
-                frequency = freq,
-                rawFrequency = rawFreq,
-                time = formattedTime,
-                info = info,
-                dxCountry = country
+            return ParsedSpotLine(
+                spot = DxSpot(
+                    id = idCounter.incrementAndGet(),
+                    deCall = deCall,
+                    dxCall = dxCall,
+                    frequency = freq,
+                    rawFrequency = rawFreq,
+                    time = formattedTime,
+                    info = info,
+                    dxCountry = country
+                ),
+                isHistoryLine = true
             )
         }
 
         return null
     }
+
+    fun parseSpotLine(line: String): DxSpot? = parseSpotLineDetailed(line)?.spot
 
     fun formatClusterTime(rawTime: String): String {
         val digits = rawTime.filter { it.isDigit() }
@@ -107,18 +130,18 @@ object DxClusterService {
         } else if (digits.length >= 4) {
             val hh = digits.substring(0, 2)
             val mm = digits.substring(2, 4)
-            val curHh = String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.HOUR_OF_DAY))
-            val curMm = String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.MINUTE))
+            val curHh = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.HOUR_OF_DAY))
+            val curMm = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.MINUTE))
             val ss = if (hh == curHh && mm == curMm) {
-                String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.SECOND))
+                String.format(Locale.US, "%02d", cal.get(java.util.Calendar.SECOND))
             } else {
                 "00"
             }
             "$hh:$mm:$ss UTC"
         } else {
-            val curHh = String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.HOUR_OF_DAY))
-            val curMm = String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.MINUTE))
-            val curSs = String.format(java.util.Locale.US, "%02d", cal.get(java.util.Calendar.SECOND))
+            val curHh = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.HOUR_OF_DAY))
+            val curMm = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.MINUTE))
+            val curSs = String.format(Locale.US, "%02d", cal.get(java.util.Calendar.SECOND))
             "$curHh:$curMm:$curSs UTC"
         }
     }
@@ -141,13 +164,151 @@ object DxClusterService {
     }
 
     /**
-     * Connects to a global Telnet cluster node, logs in, queries recent spots via SH/DX,
-     * parses the response lines into DxSpot models, and disconnects.
+     * Normalizes a callsign for DXSpider Telnet login by stripping portable/country modifiers
+     * (e.g. "4X5DX/P" -> "4X5DX", "HB9/4X5DX" -> "4X5DX"), since DXSpider rejects slash logins.
      */
-    suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL", timeoutMs: Int = 3000): List<DxSpot> = withContext(Dispatchers.IO) {
-        val sanitizedCall = sanitizeTelnetField(callsign, maxLength = 20, allowSpaces = false).uppercase()
-        val cleanCall = if (CallsignHelper.isValidCallsign(sanitizedCall) && !sanitizedCall.equals("N0CALL", ignoreCase = true)) {
-            sanitizedCall
+    fun normalizeLoginCallsign(raw: String): String {
+        val sanitized = sanitizeTelnetField(raw, maxLength = 20, allowSpaces = false).uppercase(Locale.US)
+        if (sanitized.isBlank()) return ""
+        val base = CallsignHelper.extractBaseCallsign(sanitized).uppercase(Locale.US)
+        return base.ifBlank { sanitized }
+    }
+
+    fun isLoginRejectionLine(text: String): Boolean {
+        val lower = text.lowercase(Locale.US)
+        return lower.contains("invalid callsign") ||
+            lower.contains("temporarily delayed") ||
+            lower.contains("banned") ||
+            lower.contains("not allowed") ||
+            lower.contains("disconnected") ||
+            (lower.contains("sorry") && (lower.contains("callsign") || lower.contains("login") || lower.contains("denied")))
+    }
+
+    fun isClusterPromptLine(text: String): Boolean {
+        val lower = text.lowercase(Locale.US).trim()
+        if (lower.isEmpty()) return false
+        return lower.contains("dxspider >") ||
+            lower.contains("dxspider>") ||
+            lower.contains("arc6>") ||
+            (lower.contains(" de ") && lower.endsWith(">"))
+    }
+
+    fun extractSpotRejectionReason(line: String): String? {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("DX de ", ignoreCase = true)) return null
+        val lower = trimmed.lowercase(Locale.US)
+        return when {
+            lower.contains("not in band") -> "Frequency is not in an amateur radio band."
+            lower.contains("need to be registered") || lower.contains("not registered") ->
+                "This cluster node requires callsign registration to post spots."
+            lower.contains("duplicate") -> "This spot was already posted recently (duplicate)."
+            lower.contains("too soon") -> "Please wait a moment before posting another spot."
+            lower.contains("usage: dx") || lower.contains("need a callsign") ->
+                "Invalid spot format. Please check the frequency and callsigns."
+            lower.contains("invalid") || lower.contains("bad ") ->
+                trimmed.take(120)
+            lower.contains("sorry") ||
+                lower.contains("not allowed") ||
+                lower.contains("denied") ||
+                lower.contains("ignored") ||
+                lower.contains("cannot") ||
+                lower.contains("unknown command") ||
+                lower.contains("temporarily delayed") ||
+                lower.contains("banned") -> trimmed.take(120)
+            else -> null
+        }
+    }
+
+    fun isNodePolicyRejection(reason: String): Boolean {
+        val lower = reason.lowercase(Locale.US)
+        return lower.contains("registr") ||
+            lower.contains("not allowed") ||
+            lower.contains("delayed") ||
+            lower.contains("banned") ||
+            lower.contains("unknown command") ||
+            lower.contains("denied")
+    }
+
+    internal fun readUntilLoginPrompt(reader: BufferedReader, timeoutMs: Int): String {
+        val promptBuffer = StringBuilder()
+        val startTime = System.currentTimeMillis()
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            if (reader.ready()) {
+                val ch = reader.read()
+                if (ch == -1) break
+                promptBuffer.append(ch.toChar())
+                val lower = promptBuffer.toString().lowercase(Locale.US)
+                if (lower.contains("login:") || lower.contains("call:") || lower.contains("callsign:") || lower.contains("enter your call")) {
+                    break
+                }
+            } else {
+                Thread.sleep(40)
+            }
+        }
+        return promptBuffer.toString()
+    }
+
+    internal fun awaitLoginAcceptance(reader: BufferedReader, timeoutMs: Int = 2500): Boolean {
+        val startTime = System.currentTimeMillis()
+        val lineBuf = StringBuilder()
+        var sawWelcome = false
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            if (reader.ready()) {
+                val ch = reader.read()
+                if (ch == -1) return false
+                val c = ch.toChar()
+                if (c == '\n' || c == '\r') {
+                    val line = lineBuf.toString().trim()
+                    lineBuf.setLength(0)
+                    if (line.isNotEmpty()) {
+                        if (isLoginRejectionLine(line)) return false
+                        if (isClusterPromptLine(line)) return true
+                        val lower = line.lowercase(Locale.US)
+                        if (lower.contains("hello") || lower.contains("welcome") || lower.contains("dxspider") || lower.contains("please enter your name")) {
+                            sawWelcome = true
+                        }
+                    }
+                } else {
+                    lineBuf.append(c)
+                    val partial = lineBuf.toString()
+                    if (isLoginRejectionLine(partial)) return false
+                    if (isClusterPromptLine(partial)) return true
+                }
+            } else {
+                if (sawWelcome && (System.currentTimeMillis() - startTime) > 700) {
+                    return true
+                }
+                Thread.sleep(40)
+            }
+        }
+        val tail = lineBuf.toString()
+        if (tail.isNotBlank() && isLoginRejectionLine(tail)) return false
+        return sawWelcome || isClusterPromptLine(tail)
+    }
+
+    private fun timeSortKey(spot: DxSpot): Int {
+        val digits = spot.time?.filter { it.isDigit() }.orEmpty()
+        return digits.take(6).padEnd(6, '0').toIntOrNull() ?: 0
+    }
+
+    private fun isOlderThanWrapAware(first: DxSpot, last: DxSpot): Boolean {
+        val t1 = timeSortKey(first)
+        val t2 = timeSortKey(last)
+        if (t1 == t2) return false
+        // Handle UTC midnight wrap (e.g. 23:55 vs 00:05)
+        val diff = t2 - t1
+        return diff in 1..43_0000
+    }
+
+    /**
+     * Connects to a global DXSpider Telnet cluster node, verifies login, queries recent spots
+     * via SH/DX, preserves newest-first order (matching DXWatch & Holy Cluster), and disconnects.
+     */
+    suspend fun fetchSpots(limit: Int = 80, callsign: String = "N0CALL", timeoutMs: Int = 3500): List<DxSpot> = withContext(Dispatchers.IO) {
+        val normalized = normalizeLoginCallsign(callsign)
+        val cleanCall = if (CallsignHelper.isValidCallsign(normalized) && !normalized.equals("N0CALL", ignoreCase = true)) {
+            normalized
         } else {
             "N0CALL-${(10..99).random()}"
         }
@@ -163,131 +324,214 @@ object DxClusterService {
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
                 val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
 
-                // Read banner until login prompt
-                val promptBuffer = StringBuilder()
-                val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < timeoutMs) {
-                    if (reader.ready()) {
-                        val ch = reader.read()
-                        if (ch == -1) break
-                        promptBuffer.append(ch.toChar())
-                        val lower = promptBuffer.toString().lowercase()
-                        if (lower.contains("login:") || lower.contains("call:") || lower.contains("callsign:")) {
-                            break
-                        }
-                    } else {
-                        Thread.sleep(50)
-                    }
-                }
+                readUntilLoginPrompt(reader, timeoutMs)
 
-                // Send login callsign
                 writer.print("$cleanCall\r\n")
                 writer.flush()
-                Thread.sleep(600)
+                if (writer.checkError() || !awaitLoginAcceptance(reader, 2500)) {
+                    continue
+                }
 
-                // Query past spots
                 writer.print("SH/DX $limit\r\n")
                 writer.flush()
 
                 val readStart = System.currentTimeMillis()
+                var lastSpotTime = readStart
                 while (System.currentTimeMillis() - readStart < 3500) {
+                    var readAny = false
                     while (reader.ready()) {
                         val line = reader.readLine() ?: break
-                        val spot = parseSpotLine(line)
-                        if (spot != null) {
-                            spots.add(spot)
+                        readAny = true
+                        val parsed = parseSpotLineDetailed(line)
+                        if (parsed != null) {
+                            spots.add(parsed.spot)
+                            lastSpotTime = System.currentTimeMillis()
+                        } else if (spots.isNotEmpty() && isClusterPromptLine(line)) {
+                            lastSpotTime = 0L
+                            break
                         }
                     }
-                    Thread.sleep(80)
+                    if (lastSpotTime == 0L) break
+                    if (spots.isNotEmpty() && !readAny && (System.currentTimeMillis() - lastSpotTime) > 500) {
+                        break
+                    }
+                    Thread.sleep(60)
                 }
 
                 try {
                     writer.print("QUIT\r\n")
                     writer.flush()
-                } catch (ignored: Exception) {}
+                } catch (_: Exception) {}
 
                 if (spots.isNotEmpty()) {
-                    break // Successfully fetched
+                    break
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed fetching spots from ${node.host}:${node.port}: ${e.message}")
             } finally {
                 try {
                     socket?.close()
-                } catch (ignored: Exception) {}
+                } catch (_: Exception) {}
             }
         }
 
-        spots.distinctBy { "${it.dxCall?.uppercase()}_${it.frequency}_${it.time}" }
+        val ordered = if (spots.size >= 2 && isOlderThanWrapAware(spots.first(), spots.last())) {
+            spots.asReversed()
+        } else {
+            spots
+        }
+        ordered.distinctBy { "${it.dxCall?.uppercase(Locale.US)}_${String.format(Locale.US, "%.1f", it.frequency)}_${it.time}" }
     }
 
     /**
-     * Connects to a global Telnet cluster node, logs in with the operator's callsign,
-     * sends the DX spot command, and disconnects.
+     * Connects to a global DXSpider Telnet cluster node, verifies login with the base callsign,
+     * sends the DX spot command, and reads server response to confirm success or report exact error.
      */
+    suspend fun postSpotDetailed(
+        deCall: String,
+        dxCall: String,
+        frequency: Double,
+        info: String,
+        excludeHost: String? = null
+    ): SpotPostResult = withContext(Dispatchers.IO) {
+        val loginCall = normalizeLoginCallsign(deCall)
+        val cleanDx = sanitizeTelnetField(dxCall, maxLength = 20, allowSpaces = false).uppercase(Locale.US)
+        if (loginCall.isBlank() || !CallsignHelper.isValidCallsign(loginCall) || loginCall.equals("N0CALL", ignoreCase = true)) {
+            return@withContext SpotPostResult.Failure("Please enter a valid callsign (DE).")
+        }
+        if (cleanDx.isBlank()) {
+            return@withContext SpotPostResult.Failure("Please enter a valid DX callsign.")
+        }
+
+        val orderedNodes = if (excludeHost != null) {
+            DEFAULT_NODES.filterNot { it.host.equals(excludeHost, ignoreCase = true) } +
+                DEFAULT_NODES.filter { it.host.equals(excludeHost, ignoreCase = true) }
+        } else {
+            DEFAULT_NODES
+        }
+
+        val formattedFreq = String.format(Locale.US, "%.1f", frequency)
+        val comment = sanitizeTelnetField(info, maxLength = 60, allowSpaces = true)
+        val cmd = if (comment.isNotBlank()) {
+            "DX $formattedFreq $cleanDx $comment\r\n"
+        } else {
+            "DX $formattedFreq $cleanDx\r\n"
+        }
+
+        var lastError: String? = null
+
+        for (node in orderedNodes) {
+            var socket: Socket? = null
+            try {
+                socket = Socket()
+                socket.soTimeout = 3500
+                socket.connect(InetSocketAddress(node.host, node.port), 3500)
+
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
+                val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
+
+                readUntilLoginPrompt(reader, 3500)
+
+                writer.print("$loginCall\r\n")
+                writer.flush()
+                if (writer.checkError() || !awaitLoginAcceptance(reader, 2500)) {
+                    lastError = "Node ${node.name} rejected login."
+                    continue
+                }
+
+                // Drain any remaining greeting lines briefly before posting
+                while (reader.ready()) {
+                    if (reader.readLine() == null) break
+                }
+
+                writer.print(cmd)
+                writer.flush()
+                if (writer.checkError()) {
+                    lastError = "Connection error while sending spot."
+                    continue
+                }
+
+                val readStart = System.currentTimeMillis()
+                var promptSeenAt = 0L
+                var echoedSpot: DxSpot? = null
+                val lineBuf = StringBuilder()
+
+                while (System.currentTimeMillis() - readStart < 3000) {
+                    if (reader.ready()) {
+                        val ch = reader.read()
+                        if (ch == -1) break
+                        val c = ch.toChar()
+                        if (c == '\n' || c == '\r') {
+                            val line = lineBuf.toString().trim()
+                            lineBuf.setLength(0)
+                            if (line.isNotEmpty()) {
+                                val parsed = parseSpotLineDetailed(line)
+                                if (parsed != null && !parsed.isHistoryLine &&
+                                    parsed.spot.dxCall.equals(cleanDx, ignoreCase = true) &&
+                                    abs((parsed.spot.frequency ?: 0.0) - frequency) < 2.0
+                                ) {
+                                    echoedSpot = parsed.spot
+                                    break
+                                }
+                                val rejection = extractSpotRejectionReason(line)
+                                if (rejection != null) {
+                                    if (!isNodePolicyRejection(rejection)) {
+                                        try {
+                                            writer.print("QUIT\r\n")
+                                            writer.flush()
+                                        } catch (_: Exception) {}
+                                        return@withContext SpotPostResult.Failure(rejection)
+                                    }
+                                    lastError = rejection
+                                    promptSeenAt = -1L
+                                    break
+                                }
+                                if (isClusterPromptLine(line) && promptSeenAt == 0L) {
+                                    promptSeenAt = System.currentTimeMillis()
+                                }
+                            }
+                        } else {
+                            lineBuf.append(c)
+                            val partial = lineBuf.toString()
+                            if (isClusterPromptLine(partial) && promptSeenAt == 0L) {
+                                promptSeenAt = System.currentTimeMillis()
+                            }
+                        }
+                    } else {
+                        if (promptSeenAt > 0L && (System.currentTimeMillis() - promptSeenAt) >= 400L) {
+                            break
+                        }
+                        Thread.sleep(40)
+                    }
+                }
+
+                try {
+                    writer.print("QUIT\r\n")
+                    writer.flush()
+                } catch (_: Exception) {}
+
+                if (promptSeenAt == -1L) {
+                    continue
+                }
+                if (echoedSpot != null || promptSeenAt > 0L) {
+                    return@withContext SpotPostResult.Success(echoedSpot)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to post spot to ${node.host}:${node.port}: ${e.message}")
+                lastError = "Failed to connect to ${node.name}."
+            } finally {
+                try {
+                    socket?.close()
+                } catch (_: Exception) {}
+            }
+        }
+        SpotPostResult.Failure(lastError ?: "Failed to publish spot to DX cluster. Please try again.")
+    }
+
     suspend fun postSpot(
         deCall: String,
         dxCall: String,
         frequency: Double,
         info: String
-    ): Boolean = withContext(Dispatchers.IO) {
-        val cleanDe = sanitizeTelnetField(deCall, maxLength = 20, allowSpaces = false).uppercase()
-        val cleanDx = sanitizeTelnetField(dxCall, maxLength = 20, allowSpaces = false).uppercase()
-        if (cleanDe.isBlank() || cleanDx.isBlank()) return@withContext false
-
-        for (node in DEFAULT_NODES) {
-            var socket: Socket? = null
-            try {
-                socket = Socket()
-                socket.soTimeout = 4000
-                socket.connect(InetSocketAddress(node.host, node.port), 3000)
-
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
-                val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
-
-                // Login handshake
-                val promptBuffer = StringBuilder()
-                val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 3000) {
-                    if (reader.ready()) {
-                        val ch = reader.read()
-                        if (ch == -1) break
-                        promptBuffer.append(ch.toChar())
-                        val lower = promptBuffer.toString().lowercase()
-                        if (lower.contains("login:") || lower.contains("call:") || lower.contains("callsign:")) {
-                            break
-                        }
-                    } else {
-                        Thread.sleep(50)
-                    }
-                }
-
-                writer.print("$cleanDe\r\n")
-                writer.flush()
-                Thread.sleep(600)
-
-                // Send spot
-                val formattedFreq = String.format(java.util.Locale.US, "%.1f", frequency)
-                val comment = sanitizeTelnetField(info, maxLength = 60, allowSpaces = true).ifBlank { "CQ" }
-                val cmd = "DX $formattedFreq $cleanDx $comment\r\n"
-                writer.print(cmd)
-                writer.flush()
-                Thread.sleep(800)
-
-                try {
-                    writer.print("QUIT\r\n")
-                    writer.flush()
-                } catch (ignored: Exception) {}
-
-                return@withContext true
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to post spot to ${node.host}:${node.port}: ${e.message}")
-            } finally {
-                try {
-                    socket?.close()
-                } catch (ignored: Exception) {}
-            }
-        }
-        false
-    }
+    ): Boolean = postSpotDetailed(deCall, dxCall, frequency, info) is SpotPostResult.Success
 }
