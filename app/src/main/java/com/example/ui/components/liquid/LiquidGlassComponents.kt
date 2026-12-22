@@ -1462,9 +1462,9 @@ fun LiquidGlassBottomDock(
         Color.White.copy(alpha = 0.76f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.24f)
+        Color.White.copy(alpha = 0.30f)
     } else {
-        Color.Black.copy(alpha = 0.14f)
+        Color.Black.copy(alpha = 0.16f)
     }
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
@@ -1594,7 +1594,7 @@ fun LiquidGlassBottomDock(
                     exportedBackdrop = dockCapsuleBackdrop,
                     onDrawSurface = {
                         drawRect(containerColor)
-                        val strokePx = 1.dp.toPx()
+                        val strokePx = 1.25.dp.toPx()
                         val half = strokePx / 2f
                         drawRoundRect(
                             color = borderColor,
@@ -1806,7 +1806,7 @@ fun LiquidGlassBottomDock(
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
                                     val sx = lerp(1f, 0.96f, progress)
-                                    val sy = lerp(1f, 0.74f, progress)
+                                    val sy = lerp(1f, 0.62f, progress)
                                     scale(scaleX = sx, scaleY = sy) {
                                         drawDock()
                                     }
@@ -1819,8 +1819,8 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = 14.dp.toPx() * progress,
-                                        refractionAmount = 22.dp.toPx() * progress,
+                                        refractionHeight = 8.5.dp.toPx() * progress,
+                                        refractionAmount = 14.dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
@@ -1854,7 +1854,7 @@ fun LiquidGlassBottomDock(
                             layerBlock = {
                                 val progress = dampedDragAnimation.pressProgress
                                 var sx = lerp(1f, 1.18f, progress)
-                                var sy = lerp(1f, 1.26f, progress)
+                                var sy = lerp(1f, 1.24f, progress)
                                 val baseScale = lerp(1f, 1.18f, progress).coerceAtLeast(1f)
                                 val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.84f, 1.24f)
                                 val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.84f, 1.24f)
