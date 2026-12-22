@@ -4,10 +4,12 @@ import android.content.Context
 import com.example.network.QrzResponse
 import com.example.network.QrzService
 import com.example.security.SecureCredentialsStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class QsoRepository(
     private val qsoDao: QsoDao,
@@ -18,7 +20,10 @@ class QsoRepository(
 ) {
     private val settingsWriteMutex = Mutex()
 
-    suspend fun <T> withSettingsLock(block: suspend () -> T): T = settingsWriteMutex.withLock { block() }
+    suspend fun <T> withSettingsLock(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            settingsWriteMutex.withLock { block() }
+        }
 
     init {
         context?.let { SecureCredentialsStore.init(it) }

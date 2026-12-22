@@ -63,16 +63,30 @@ class ExampleRobolectricTest {
         )
       )
 
+      suspend fun awaitSettings(
+        timeoutMs: Long = 2000L,
+        predicate: (com.example.data.AppSettings) -> Boolean
+      ): com.example.data.AppSettings {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          val current = repo.getSettingsSync()
+          if (current != null && predicate(current)) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            return current
+          }
+          kotlinx.coroutines.delay(20)
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        return repo.getSettingsSync()!!
+      }
+
       val prefs = context.getSharedPreferences("startup_race_test", Context.MODE_PRIVATE)
       // Simulate cold app startup where RevenueCat listener fires immediately before StateFlow emits
       val viewModel = com.example.ui.QsoViewModel(repo, prefs, wasSetupCompleted = true)
       viewModel.unlockAllPremiumFeatures()
 
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      kotlinx.coroutines.delay(100)
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-
-      val afterUnlock = repo.getSettingsSync()!!
+      val afterUnlock = awaitSettings { it.isPremium }
       assertEquals(profileId, afterUnlock.currentLogProfileId)
       assertEquals(true, afterUnlock.hasAcceptedPrivacyPolicy)
       assertEquals("4X5DX", afterUnlock.qrzUsername)
@@ -82,26 +96,21 @@ class ExampleRobolectricTest {
 
       // Once already Premium, user-chosen Dark mode (2) must be preserved across subsequent startup unlock checks
       viewModel.updateThemeMode(2)
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      kotlinx.coroutines.delay(100)
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      assertEquals(2, repo.getSettingsSync()!!.themeMode)
+      assertEquals(2, awaitSettings { it.themeMode == 2 }.themeMode)
 
       viewModel.unlockAllPremiumFeatures()
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      kotlinx.coroutines.delay(100)
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      repeat(3) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        kotlinx.coroutines.delay(50)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      }
       assertEquals(2, repo.getSettingsSync()!!.themeMode)
 
       // Simulate cold app startup for non-subscribed user (pauseSubscription firing immediately)
       val viewModel2 = com.example.ui.QsoViewModel(repo, prefs, wasSetupCompleted = true)
       viewModel2.pauseSubscription()
 
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      kotlinx.coroutines.delay(100)
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-
-      val afterPause = repo.getSettingsSync()!!
+      val afterPause = awaitSettings { !it.isPremium }
       assertEquals(profileId, afterPause.currentLogProfileId)
       assertEquals(true, afterPause.hasAcceptedPrivacyPolicy)
       assertEquals("4X5DX", afterPause.qrzUsername)

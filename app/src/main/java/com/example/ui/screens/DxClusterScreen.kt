@@ -146,6 +146,7 @@ fun EmbeddedDxClusterScreen(
 
     val spots by viewModel.spots.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val isPostingSpot by viewModel.isPostingSpot.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
 
@@ -435,7 +436,7 @@ fun EmbeddedDxClusterScreen(
                     }
                 )
             },
-            isLoading = isLoading
+            isLoading = isPostingSpot
         )
     }
 

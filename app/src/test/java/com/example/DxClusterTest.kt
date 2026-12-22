@@ -82,4 +82,75 @@ class DxClusterTest {
         assertEquals("DL1AA", vm.spots.value[1].dxCall)
         assertEquals("W1AW", vm.spots.value[2].dxCall)
     }
+
+    @Test
+    fun testNormalizeLoginCallsignStripsPortableModifiers() {
+        assertEquals("4X5DX", DxClusterService.normalizeLoginCallsign("4X5DX/P"))
+        assertEquals("4X5DX", DxClusterService.normalizeLoginCallsign("HB9/4X5DX"))
+        assertEquals("4X5DX", DxClusterService.normalizeLoginCallsign("4x5dx"))
+        assertEquals("K1ABC", DxClusterService.normalizeLoginCallsign("K1ABC/M\r\nQUIT"))
+    }
+
+    @Test
+    fun testParseLiveSpotWithEmptyCommentAndHyphenCallsign() {
+        val line = "DX de W3LPL-2:   14074.0  K1ABC/P      1829Z"
+        val parsed = DxClusterService.parseSpotLineDetailed(line)
+        assertNotNull(parsed)
+        assertEquals(false, parsed?.isHistoryLine)
+        assertEquals("W3LPL-2", parsed?.spot?.deCall)
+        assertEquals("K1ABC/P", parsed?.spot?.dxCall)
+        assertEquals(14074.0, parsed?.spot?.frequency ?: 0.0, 0.01)
+        assertEquals("", parsed?.spot?.info)
+    }
+
+    @Test
+    fun testHistorySpotsPreserveNewestFirstOrderAndLiveSpotsPrependOnTop() {
+        val vm = com.example.ui.DxClusterViewModel(autoStart = false)
+        // DXSpider SH/DX emits newest spot first
+        val newestHist = DxClusterService.parseSpotLineDetailed(" 14200.0  VE2DM       22-Dec-2026 1829Z  WWFF      <VE2DM>")!!
+        val midHist = DxClusterService.parseSpotLineDetailed("  3790.0  OH7WP       22-Dec-2026 1828Z  Tnx       <VK2EFM>")!!
+        val oldHist = DxClusterService.parseSpotLineDetailed("  7002.0  5H3DX       22-Dec-2026 1827Z  CCC 5H*   <IZ7DJS>")!!
+        assertEquals(true, newestHist.isHistoryLine)
+
+        vm.addIncomingHistorySpot(newestHist.spot)
+        vm.addIncomingHistorySpot(midHist.spot)
+        vm.addIncomingHistorySpot(oldHist.spot)
+        vm.flushStagedSpots()
+
+        assertEquals(3, vm.spots.value.size)
+        assertEquals("VE2DM", vm.spots.value[0].dxCall)
+        assertEquals("OH7WP", vm.spots.value[1].dxCall)
+        assertEquals("5H3DX", vm.spots.value[2].dxCall)
+
+        // Live spot arriving after history must sit above history at index 0
+        val live = DxClusterService.parseSpotLineDetailed("DX de W1AW:      21025.0  DL1XYZ       CW        1830Z")!!
+        assertEquals(false, live.isHistoryLine)
+        vm.addIncomingSpot(live.spot)
+        vm.flushStagedSpots()
+        assertEquals("DL1XYZ", vm.spots.value[0].dxCall)
+        assertEquals("VE2DM", vm.spots.value[1].dxCall)
+    }
+
+    @Test
+    fun testSpotAndLoginRejectionDetection() {
+        assertEquals(true, DxClusterService.isLoginRejectionLine("Sorry 4X5DX/P is an invalid callsign"))
+        assertEquals(true, DxClusterService.isLoginRejectionLine("Login temporarily delayed; retry in 390 seconds."))
+        assertEquals(false, DxClusterService.isLoginRejectionLine("4X5DX de W3LPL 22-Dec-2026 1835Z dxspider >"))
+        assertEquals(true, DxClusterService.isClusterPromptLine("4X5DX de W3LPL 22-Dec-2026 1835Z dxspider >"))
+
+        val outOfBand = DxClusterService.extractSpotRejectionReason("Frequency 1000 not in band (see show/band); usage: DX")
+        assertNotNull(outOfBand)
+        assertEquals(false, DxClusterService.isNodePolicyRejection(outOfBand!!))
+
+        val regReq = DxClusterService.extractSpotRejectionReason("Sorry, you need to be registered (SP G1TLH to register)")
+        assertNotNull(regReq)
+        assertEquals(true, DxClusterService.isNodePolicyRejection(regReq!!))
+
+        val dup = DxClusterService.extractSpotRejectionReason("Spot rejected - duplicate spot")
+        assertNotNull(dup)
+        assertEquals(false, DxClusterService.isNodePolicyRejection(dup!!))
+
+        // Normal live spot line must never be treated as a rejection
+        assertEquals(null, DxClusterService.extractSpotRejectionReason("DX de W1AW: 14074.0 K1ABC sorry dup test 1835Z"))
+    }
 }
