@@ -1462,9 +1462,9 @@ fun LiquidGlassBottomDock(
         Color.White.copy(alpha = 0.48f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.28f)
+        Color.White.copy(alpha = 0.32f)
     } else {
-        Color.Black.copy(alpha = 0.15f)
+        Color.Black.copy(alpha = 0.18f)
     }
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
@@ -1599,7 +1599,7 @@ fun LiquidGlassBottomDock(
                     exportedBackdrop = dockCapsuleBackdrop,
                     onDrawSurface = {
                         drawRect(containerColor)
-                        val strokePx = 1.dp.toPx()
+                        val strokePx = 1.25.dp.toPx()
                         val half = strokePx / 2f
                         drawRoundRect(
                             color = borderColor,
@@ -1811,8 +1811,8 @@ fun LiquidGlassBottomDock(
                                 backdrop,
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
-                                    val sx = lerp(1f, 0.97f, progress)
-                                    val sy = lerp(1f, 0.88f, progress)
+                                    val sx = lerp(1f, 0.96f, progress)
+                                    val sy = lerp(1f, 0.66f, progress)
                                     scale(scaleX = sx, scaleY = sy) {
                                         drawDock()
                                     }
@@ -1825,8 +1825,8 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = 5.0.dp.toPx() * progress,
-                                        refractionAmount = 9.5.dp.toPx() * progress,
+                                        refractionHeight = 7.5.dp.toPx() * progress,
+                                        refractionAmount = 13.dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
