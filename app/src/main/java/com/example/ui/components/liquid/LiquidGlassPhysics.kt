@@ -311,6 +311,10 @@ class LiquidDampedDragAnimation(
     boostedScaleDampingRatio: Float = scaleDampingRatio,
     boostedScaleStiffness: Float = scaleStiffness,
     boostedPressedScale: Float = pressedScale,
+    pressProgressInStiffness: Float = 1000f,
+    pressProgressReleaseStiffness: Float = 1000f,
+    private val minSettlePulseMs: Long = 155L,
+    private val settleReleaseThresholdFrac: Float = 0.025f,
     private val useFrameSpringLoop: Boolean = false,
     val onDragStarted: LiquidDampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: LiquidDampedDragAnimation.() -> Unit,
@@ -323,8 +327,9 @@ class LiquidDampedDragAnimation(
     private val boostedPressedScale: Float = boostedPressedScale
     private val valueAnimationSpec = spring(valueDampingRatio, valueStiffness, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
-    private val pressInAnimationSpec = spring(0.76f, 2200f, 0.001f)
-    private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
+    private val pressInAnimationSpec = spring(0.76f, pressProgressInStiffness.coerceAtLeast(2200f), 0.001f)
+    private val pressProgressInSpec = spring(1f, pressProgressInStiffness, 0.001f)
+    private val pressProgressAnimationSpec = spring(1f, pressProgressReleaseStiffness, 0.001f)
     private val pressInScaleSpec = spring(scaleDampingRatio, (scaleStiffness * 1.6f).coerceAtLeast(350f), 0.001f)
     private val scaleXAnimationSpec = spring(scaleDampingRatio, scaleStiffness, 0.001f)
     private val scaleYAnimationSpec = spring((scaleDampingRatio + 0.08f).coerceAtMost(0.95f), scaleStiffness, 0.001f)
@@ -402,7 +407,7 @@ class LiquidDampedDragAnimation(
         pressJob?.cancel()
         pressJob = animationScope.launch {
             if (animationsEnabled) {
-                launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+                launch { pressProgressAnimation.animateTo(1f, pressProgressInSpec) }
                 launch { scaleXAnimation.animateTo(pressedScale, pressInScaleSpec) }
                 launch { scaleYAnimation.animateTo(pressedScale, pressInScaleSpec) }
             } else {
@@ -623,11 +628,11 @@ class LiquidDampedDragAnimation(
                 if (pressProgressAnimation.value < 0.92f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
-                val remainingPulseMs = 155L - (SystemClock.uptimeMillis() - downTime)
+                val remainingPulseMs = minSettlePulseMs - (SystemClock.uptimeMillis() - downTime)
                 if (remainingPulseMs > 0L) {
                     delay(remainingPulseMs)
                 }
-                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.025f).coerceAtLeast(0.001f)
+                val threshold = ((valueRange.endInclusive - valueRange.start) * settleReleaseThresholdFrac).coerceAtLeast(0.001f)
                 if (!isCurrentlyDown && abs(valueAnimation.value - target) >= threshold) {
                     snapshotFlow { isCurrentlyDown to valueAnimation.value }
                         .filter { (down, current) -> down || abs(current - target) < threshold }
