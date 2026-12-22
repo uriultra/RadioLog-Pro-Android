@@ -321,7 +321,9 @@ class LiquidDampedDragAnimation(
 
     private val mutatorMutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
+    private var valueJob: Job? = null
     private var velocityJob: Job? = null
+    private var pressJob: Job? = null
     private var pressDownUptimeMs = 0L
     private var isCurrentlyDown = false
 
@@ -361,7 +363,8 @@ class LiquidDampedDragAnimation(
         isCurrentlyDown = true
         pressDownUptimeMs = SystemClock.uptimeMillis()
         velocityTracker.resetTracking()
-        animationScope.launch {
+        pressJob?.cancel()
+        pressJob = animationScope.launch {
             if (animationsEnabled) {
                 launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
                 launch { scaleXAnimation.animateTo(pressedScale, pressInScaleSpec) }
@@ -377,18 +380,12 @@ class LiquidDampedDragAnimation(
     fun release() {
         isCurrentlyDown = false
         val downTime = pressDownUptimeMs
-        animationScope.launch {
+        pressJob?.cancel()
+        pressJob = animationScope.launch {
             if (animationsEnabled) {
-                val remainingPulseMs = 135L - (SystemClock.uptimeMillis() - downTime)
+                val remainingPulseMs = 105L - (SystemClock.uptimeMillis() - downTime)
                 if (remainingPulseMs > 0L) {
                     delay(remainingPulseMs)
-                }
-                awaitFrame()
-                if (value != targetValue) {
-                    val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                    snapshotFlow { valueAnimation.value }
-                        .filter { abs(it - valueAnimation.targetValue) < threshold.coerceAtLeast(0.001f) }
-                        .first()
                 }
                 if (!isCurrentlyDown) {
                     launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
@@ -405,17 +402,20 @@ class LiquidDampedDragAnimation(
 
     fun updateValue(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
-        animationScope.launch {
+        valueJob?.cancel()
+        valueJob = animationScope.launch {
             if (animationsEnabled) {
-                launch { valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() } }
+                valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
             } else {
-                launch { valueAnimation.snapTo(target) }
+                valueAnimation.snapTo(target)
             }
         }
     }
 
     fun snapValueWithoutPress(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
+        valueJob?.cancel()
+        pressJob?.cancel()
         animationScope.launch {
             valueAnimation.snapTo(target)
             velocityJob?.cancel()
@@ -430,8 +430,10 @@ class LiquidDampedDragAnimation(
 
     fun slideToValueWithoutPress(newValue: Float) {
         val target = newValue.coerceIn(valueRange)
-        animationScope.launch {
+        valueJob?.cancel()
+        valueJob = animationScope.launch {
             if (!isCurrentlyDown && pressProgressAnimation.value > 0f) {
+                pressJob?.cancel()
                 pressProgressAnimation.snapTo(0f)
                 scaleXAnimation.snapTo(initialScale)
                 scaleYAnimation.snapTo(initialScale)
@@ -448,41 +450,36 @@ class LiquidDampedDragAnimation(
         isCurrentlyDown = false
         val downTime = pressDownUptimeMs
         val target = targetValue.coerceIn(valueRange)
-        animationScope.launch {
+        valueJob?.cancel()
+        pressJob?.cancel()
+        valueJob = animationScope.launch {
             if (animationsEnabled) {
-                val valueJob = launch {
-                    valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
-                    velocityJob?.cancel()
-                    velocityJob = animationScope.launch {
-                        velocityAnimation.animateTo(0f, velocityAnimationSpec)
-                    }
+                valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
+                velocityJob?.cancel()
+                velocityJob = animationScope.launch {
+                    velocityAnimation.animateTo(0f, velocityAnimationSpec)
                 }
-                if (pressProgressAnimation.value < 0.92f) {
+            } else {
+                velocityJob?.cancel()
+                valueAnimation.snapTo(target)
+                velocityAnimation.snapTo(0f)
+            }
+        }
+        pressJob = animationScope.launch {
+            if (animationsEnabled) {
+                if (pressProgressAnimation.value < 0.85f) {
                     pressProgressAnimation.animateTo(1f, pressInAnimationSpec)
                 }
-                val remainingPulseMs = 155L - (SystemClock.uptimeMillis() - downTime)
+                val remainingPulseMs = 105L - (SystemClock.uptimeMillis() - downTime)
                 if (remainingPulseMs > 0L) {
                     delay(remainingPulseMs)
-                }
-                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.025f).coerceAtLeast(0.001f)
-                if (!isCurrentlyDown && abs(valueAnimation.value - target) >= threshold) {
-                    snapshotFlow { isCurrentlyDown to valueAnimation.value }
-                        .filter { (down, current) -> down || abs(current - target) < threshold }
-                        .first()
                 }
                 if (!isCurrentlyDown) {
                     launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
                     launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
                     launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
                 }
-                // Ensure velocity settles back to zero once the spring reaches target.
-                if (valueJob.isActive && !isCurrentlyDown) {
-                    valueJob.join()
-                }
             } else {
-                velocityJob?.cancel()
-                launch { valueAnimation.snapTo(target) }
-                launch { velocityAnimation.snapTo(0f) }
                 launch { pressProgressAnimation.snapTo(0f) }
                 launch { scaleXAnimation.snapTo(initialScale) }
                 launch { scaleYAnimation.snapTo(initialScale) }

@@ -1454,23 +1454,22 @@ fun LiquidGlassBottomDock(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val animationsEnabled = LocalLiquidGlassAnimations.current
     val containerColor = if (isDark) {
-        Color(0xFF1C1F26).copy(alpha = 0.76f)
+        Color(0xFF1C1F26).copy(alpha = 0.36f)
     } else {
-        Color.White.copy(alpha = 0.76f)
+        Color.White.copy(alpha = 0.38f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.12f)
+        Color.White.copy(alpha = 0.14f)
     } else {
         Color.Black.copy(alpha = 0.06f)
     }
     val restingSelectionColor = if (isDark) {
-        Color.White.copy(alpha = 0.12f)
+        Color.White.copy(alpha = 0.14f)
     } else {
-        Color.Black.copy(alpha = 0.065f)
+        Color.Black.copy(alpha = 0.055f)
     }
 
     val dockCapsuleBackdrop = rememberLayerBackdrop()
-    val tabsBackdrop = rememberLayerBackdrop()
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val currentSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
     val currentPagerPosition by rememberUpdatedState(pagerPosition)
@@ -1559,19 +1558,19 @@ fun LiquidGlassBottomDock(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(10.dp.toPx())
+                        blur(2.dp.toPx())
                         lens(
-                            refractionHeight = 8.dp.toPx(),
-                            refractionAmount = 10.dp.toPx(),
+                            refractionHeight = 16.dp.toPx(),
+                            refractionAmount = 24.dp.toPx(),
                             depthEffect = true,
-                            chromaticAberration = false
+                            chromaticAberration = true
                         )
                     },
                     highlight = {
                         Highlight.Default.copy(
-                            width = 0.75.dp,
+                            width = 0.85.dp,
                             blurRadius = 0.5.dp,
-                            alpha = if (isDark) 0.45f else 0.75f
+                            alpha = if (isDark) 0.50f else 0.78f
                         )
                     },
                     shadow = {
@@ -1584,7 +1583,7 @@ fun LiquidGlassBottomDock(
                     innerShadow = {
                         InnerShadow(
                             radius = 1.dp,
-                            alpha = 0.05f
+                            alpha = 0.04f
                         )
                     },
                     exportedBackdrop = dockCapsuleBackdrop,
@@ -1622,7 +1621,7 @@ fun LiquidGlassBottomDock(
                     .padding(horizontal = 4.dp)
                     .graphicsLayer {
                         val p = dampedDragAnimation.pressProgress
-                        alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
+                        alpha = (1f - p * 2.5f).coerceIn(0f, 1f)
                         val maxIdx = (tabsCount - 1).coerceAtLeast(0).toFloat()
                         val livePos = if (
                             !isDockGestureActive &&
@@ -1645,14 +1644,104 @@ fun LiquidGlassBottomDock(
                     .height(54.dp)
             )
 
-            // 3. Real visible foreground tab row captured directly into tabsBackdrop
+            // 3. iOS 26 Crystal-Clear Magnifying Glass Droplet rendered BEHIND the crisp foreground tabs
+            // so icons/labels remain 100% razor-sharp with zero double-vision ghosting or white wash,
+            // while live scrolling page content & the pinched dock capsule refract cleanly around the rim.
+            if (canUseHardwareBackdrop) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progress = dampedDragAnimation.pressProgress
+                            translationX = panelOffset + if (isLtr) {
+                                dampedDragAnimation.value * tabWidth
+                            } else {
+                                (tabsCount - 1 - dampedDragAnimation.value) * tabWidth
+                            }
+                            alpha = if (progress > 0.005f) (progress * 1.6f).coerceIn(0f, 1f) else 0f
+                        }
+                        .drawBackdrop(
+                            backdrop = rememberCombinedBackdrop(
+                                backdrop,
+                                rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
+                                    val progress = dampedDragAnimation.pressProgress
+                                    val sx = lerp(1f, 0.94f, progress)
+                                    val sy = lerp(1f, 0.78f, progress)
+                                    scale(scaleX = sx, scaleY = sy) {
+                                        drawDock()
+                                    }
+                                }
+                            ),
+                            shape = { CircleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    vibrancy()
+                                    lens(
+                                        refractionHeight = 14.dp.toPx() * progress,
+                                        refractionAmount = 22.dp.toPx() * progress,
+                                        depthEffect = true,
+                                        chromaticAberration = true
+                                    )
+                                }
+                            },
+                            highlight = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Highlight.Default.copy(
+                                    width = 1.dp,
+                                    blurRadius = 0.6.dp,
+                                    alpha = ((if (isDark) 0.55f else 0.72f) * progress).coerceIn(0f, 1f)
+                                )
+                            },
+                            shadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Shadow(
+                                    radius = 8.dp,
+                                    offset = DpOffset(0.dp, 2.dp),
+                                    color = Color.Black.copy(alpha = (if (isDark) 0.28f else 0.10f) * progress)
+                                )
+                            },
+                            innerShadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                InnerShadow(
+                                    radius = 1.5.dp * progress,
+                                    offset = DpOffset(0.dp, 0.5.dp),
+                                    color = Color.Black.copy(alpha = 0.08f),
+                                    alpha = progress
+                                )
+                            },
+                            layerBlock = {
+                                val progress = dampedDragAnimation.pressProgress
+                                var sx = lerp(1f, 1.16f, progress)
+                                var sy = lerp(1f, 1.24f, progress)
+                                val baseScale = lerp(1f, 1.16f, progress).coerceAtLeast(1f)
+                                val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.90f, 1.14f)
+                                val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.90f, 1.14f)
+                                val v = (dampedDragAnimation.velocity / 7f).fastCoerceIn(-1f, 1f)
+                                sx *= jellyX * (1f + abs(v) * 0.12f)
+                                sy *= jellyY * (1f - abs(v) * 0.09f)
+                                scaleX = sx
+                                scaleY = sy
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (isDark) {
+                                    drawRect(Color.White.copy(alpha = 0.03f * progress))
+                                }
+                            }
+                        )
+                        .width(thumbWidthDp)
+                        .height(54.dp)
+                )
+            }
+
+            // 4. Crisp foreground tab row (handles pointer press & drag directly)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
                     .padding(horizontal = 4.dp)
                     .graphicsLayer { translationX = panelOffset }
-                    .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(tabsBackdrop) else Modifier)
                     .pointerInput(dampedDragAnimation, tabsCount, tabWidth, isLtr, animationsEnabled) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -1735,102 +1824,6 @@ fun LiquidGlassBottomDock(
                 verticalAlignment = Alignment.CenterVertically,
                 content = tabContent
             )
-
-            // 4. iOS 26 Crystal-Clear Magnifying Glass Droplet rendered ON TOP of the tabs.
-            // Mounted unconditionally (alpha == 0 and effects skipped when pressProgress <= 0.005f)
-            // so touching or dragging never triggers recomposition lag or first-frame stalls.
-            if (canUseHardwareBackdrop) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            val progress = dampedDragAnimation.pressProgress
-                            translationX = panelOffset + if (isLtr) {
-                                dampedDragAnimation.value * tabWidth
-                            } else {
-                                (tabsCount - 1 - dampedDragAnimation.value) * tabWidth
-                            }
-                            alpha = if (progress > 0.005f) (progress * 1.5f).coerceIn(0f, 1f) else 0f
-                        }
-                        .drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(
-                                backdrop,
-                                rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
-                                    val progress = dampedDragAnimation.pressProgress
-                                    val sx = lerp(1f, 0.94f, progress)
-                                    val sy = lerp(1f, 0.76f, progress)
-                                    scale(scaleX = sx, scaleY = sy) {
-                                        drawDock()
-                                    }
-                                },
-                                rememberBackdrop(tabsBackdrop) { drawTabs ->
-                                    val progress = dampedDragAnimation.pressProgress
-                                    val s = lerp(1f, 0.94f, progress)
-                                    scale(scaleX = s, scaleY = s) {
-                                        drawTabs()
-                                    }
-                                }
-                            ),
-                            shape = { CircleShape },
-                            effects = {
-                                val progress = dampedDragAnimation.pressProgress
-                                if (progress > 0.005f) {
-                                    vibrancy()
-                                    lens(
-                                        refractionHeight = 13.dp.toPx() * progress,
-                                        refractionAmount = 20.dp.toPx() * progress,
-                                        depthEffect = true,
-                                        chromaticAberration = true
-                                    )
-                                }
-                            },
-                            highlight = {
-                                val progress = dampedDragAnimation.pressProgress
-                                Highlight.Default.copy(
-                                    width = 1.dp,
-                                    blurRadius = 0.6.dp,
-                                    alpha = ((if (isDark) 0.72f else 0.95f) * progress).coerceIn(0f, 1f)
-                                )
-                            },
-                            shadow = {
-                                val progress = dampedDragAnimation.pressProgress
-                                Shadow(
-                                    radius = 8.dp,
-                                    offset = DpOffset(0.dp, 2.dp),
-                                    color = Color.Black.copy(alpha = (if (isDark) 0.26f else 0.10f) * progress)
-                                )
-                            },
-                            innerShadow = {
-                                val progress = dampedDragAnimation.pressProgress
-                                InnerShadow(
-                                    radius = 1.5.dp * progress,
-                                    offset = DpOffset(0.dp, 0.5.dp),
-                                    color = Color.Black.copy(alpha = 0.08f),
-                                    alpha = progress
-                                )
-                            },
-                            layerBlock = {
-                                val progress = dampedDragAnimation.pressProgress
-                                var sx = lerp(1f, 1.18f, progress)
-                                var sy = lerp(1f, 1.24f, progress)
-                                val baseScale = lerp(1f, 1.16f, progress).coerceAtLeast(1f)
-                                val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.88f, 1.14f)
-                                val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.88f, 1.14f)
-                                val v = (dampedDragAnimation.velocity / 7f).fastCoerceIn(-1f, 1f)
-                                sx *= jellyX * (1f + abs(v) * 0.14f)
-                                sy *= jellyY * (1f - abs(v) * 0.10f)
-                                scaleX = sx
-                                scaleY = sy
-                            },
-                            onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
-                                drawRect(Color.White.copy(alpha = (if (isDark) 0.09f else 0.14f) * progress))
-                            }
-                        )
-                        .width(thumbWidthDp)
-                        .height(54.dp)
-                )
-            }
         }
     }
 }
