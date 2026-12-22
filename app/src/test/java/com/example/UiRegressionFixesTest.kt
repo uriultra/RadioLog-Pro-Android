@@ -402,4 +402,97 @@ class UiRegressionFixesTest {
         composeTestRule.waitForIdle()
         assertFalse("Selecting Android must switch back to Android design", selectedIos)
     }
+
+    @Test
+    fun themeAndDesignPickers_applyManualDragOnlyOnRelease_andSingleTapMovesMark() {
+        var mode by mutableIntStateOf(1) // Light
+        val modeChanges = mutableListOf<Int>()
+        var iosDesign by mutableStateOf(true)
+        val designChanges = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            val isDark = mode == 2
+            MyApplicationTheme(darkTheme = isDark, liquidGlassEnabled = iosDesign, animationsEnabled = true) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().testTag("theme_picker")) {
+                        com.example.ui.screens.ThemeModeSelector(
+                            selectedMode = mode,
+                            animationsEnabled = true,
+                            onModeSelected = {
+                                mode = it
+                                modeChanges.add(it)
+                            }
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().testTag("design_picker")) {
+                        com.example.ui.screens.AppDesignSelector(
+                            isIosDesignSelected = iosDesign,
+                            animationsEnabled = true,
+                            onDesignSelected = {
+                                iosDesign = it
+                                designChanges.add(it)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Single tap on Dark must update themeMode immediately AND move the mark cleanly in one tap
+        composeTestRule.onNodeWithText("Dark").performClick()
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        assertEquals("Single tap on Dark must select Dark (2)", 2, mode)
+        assertEquals(listOf(2), modeChanges)
+
+        // 2. Manual drag on ThemeModeSelector (iOS design): must NOT fire during drag, ONLY on pointer release
+        modeChanges.clear()
+        composeTestRule.onNodeWithTag("theme_picker").performTouchInput {
+            down(Offset(width * 0.85f, height * 0.5f))
+            moveTo(Offset(width * 0.50f, height * 0.5f))
+            moveTo(Offset(width * 0.15f, height * 0.5f))
+        }
+        composeTestRule.waitForIdle()
+        assertTrue("Dragging ThemeModeSelector must not change theme before pointer release", modeChanges.isEmpty())
+        assertEquals("Theme must remain Dark while finger is still down", 2, mode)
+
+        composeTestRule.onNodeWithTag("theme_picker").performTouchInput { up() }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        assertEquals("Releasing ThemeModeSelector on System must commit System (0)", 0, mode)
+        assertEquals(listOf(0), modeChanges)
+
+        // 3. Manual drag on AppDesignSelector (iOS -> Android): must NOT fire during drag, ONLY on release
+        designChanges.clear()
+        composeTestRule.onNodeWithTag("design_picker").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            moveTo(Offset(width * 0.20f, height * 0.5f))
+        }
+        composeTestRule.waitForIdle()
+        assertTrue("Dragging AppDesignSelector must not change design before pointer release", designChanges.isEmpty())
+        assertTrue("Design must remain iOS while finger is still down", iosDesign)
+
+        composeTestRule.onNodeWithTag("design_picker").performTouchInput { up() }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        assertFalse("Releasing AppDesignSelector on Android must commit Android design", iosDesign)
+        assertEquals(listOf(false), designChanges)
+
+        // 4. Manual drag on ThemeModeSelector in Android design: also must NOT fire until release
+        modeChanges.clear()
+        composeTestRule.onNodeWithTag("theme_picker").performTouchInput {
+            down(Offset(width * 0.15f, height * 0.5f))
+            moveTo(Offset(width * 0.50f, height * 0.5f))
+            moveTo(Offset(width * 0.85f, height * 0.5f))
+        }
+        composeTestRule.waitForIdle()
+        assertTrue("Dragging Android ThemeModeSelector must not change theme before release", modeChanges.isEmpty())
+
+        composeTestRule.onNodeWithTag("theme_picker").performTouchInput { up() }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        assertEquals("Releasing Android ThemeModeSelector on Dark must commit Dark (2)", 2, mode)
+        assertEquals(listOf(2), modeChanges)
+    }
 }

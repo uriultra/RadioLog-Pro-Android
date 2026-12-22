@@ -1959,6 +1959,7 @@ fun LiquidGlassSegmentedControl(
         val segmentWidthDp = with(density) { segmentWidthPx.toDp() }
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
+        val currentSelectedIndex by rememberUpdatedState(selectedIndex.coerceIn(0, count - 1))
         var currentIndex by remember { mutableIntStateOf(selectedIndex.coerceIn(0, count - 1)) }
         var isDragging by remember { mutableStateOf(false) }
 
@@ -1975,18 +1976,13 @@ fun LiquidGlassSegmentedControl(
                 onDragStopped = {
                     val targetIdx = targetValue.fastRoundToInt().coerceIn(0, count - 1)
                     currentIndex = targetIdx
-                    animateToValue(targetIdx.toFloat())
+                    settleAndRelease(targetIdx.toFloat())
                     currentOnSelected(targetIdx)
                 },
                 onDrag = { _, dragAmount ->
                     val nextVal = (targetValue + dragAmount.x / segmentWidthPx * if (isLtr) 1f else -1f)
                         .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                     updateValue(nextVal)
-                    val liveIdx = nextVal.fastRoundToInt().coerceIn(0, count - 1)
-                    if (liveIdx != currentIndex) {
-                        currentIndex = liveIdx
-                        currentOnSelected(liveIdx)
-                    }
                 }
             )
         }
@@ -2160,11 +2156,6 @@ fun LiquidGlassSegmentedControl(
                                 .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                             if (abs(touchVal - dampedDragAnimation.value) > 0.65f) {
                                 dampedDragAnimation.updateValue(touchVal)
-                                val liveIdx = touchVal.fastRoundToInt().coerceIn(0, count - 1)
-                                if (liveIdx != currentIndex) {
-                                    currentIndex = liveIdx
-                                    currentOnSelected(liveIdx)
-                                }
                             }
                         },
                         onDragEnd = {
@@ -2173,29 +2164,20 @@ fun LiquidGlassSegmentedControl(
                                 .fastRoundToInt()
                                 .coerceIn(0, count - 1)
                             currentIndex = targetIdx
-                            dampedDragAnimation.animateToValue(targetIdx.toFloat())
+                            dampedDragAnimation.settleAndRelease(targetIdx.toFloat())
                             currentOnSelected(targetIdx)
-                            dampedDragAnimation.release()
                         },
                         onDragCancel = {
                             isDragging = false
-                            val targetIdx = dampedDragAnimation.targetValue
-                                .fastRoundToInt()
-                                .coerceIn(0, count - 1)
-                            currentIndex = targetIdx
-                            dampedDragAnimation.animateToValue(targetIdx.toFloat())
-                            dampedDragAnimation.release()
+                            val restoreIdx = currentSelectedIndex
+                            currentIndex = restoreIdx
+                            dampedDragAnimation.settleAndRelease(restoreIdx.toFloat())
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             val nextVal = (dampedDragAnimation.targetValue + dragAmount / segmentWidthPx * if (isLtr) 1f else -1f)
                                 .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                             dampedDragAnimation.updateValue(nextVal)
-                            val liveIdx = nextVal.fastRoundToInt().coerceIn(0, count - 1)
-                            if (liveIdx != currentIndex) {
-                                currentIndex = liveIdx
-                                currentOnSelected(liveIdx)
-                            }
                         }
                     )
                 },
