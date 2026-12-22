@@ -1457,14 +1457,14 @@ fun LiquidGlassBottomDock(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val animationsEnabled = LocalLiquidGlassAnimations.current
     val containerColor = if (isDark) {
-        Color(0xFF252934).copy(alpha = 0.62f)
+        Color(0xFF1E222B).copy(alpha = 0.44f)
     } else {
-        Color.White.copy(alpha = 0.76f)
+        Color.White.copy(alpha = 0.48f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.30f)
+        Color.White.copy(alpha = 0.32f)
     } else {
-        Color.Black.copy(alpha = 0.16f)
+        Color.Black.copy(alpha = 0.18f)
     }
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
@@ -1516,12 +1516,17 @@ fun LiquidGlassBottomDock(
                 valueRange = 0f..(tabsCount - 1).coerceAtLeast(0).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 1.18f,
+                pressedScale = 1.16f,
                 animationsEnabled = animationsEnabled,
-                valueDampingRatio = 0.56f,
-                valueStiffness = 480f,
-                scaleDampingRatio = 0.30f,
-                scaleStiffness = 280f,
+                valueDampingRatio = 0.72f,
+                valueStiffness = 560f,
+                scaleDampingRatio = 0.42f,
+                scaleStiffness = 300f,
+                boostedValueDampingRatio = 0.56f,
+                boostedValueStiffness = 480f,
+                boostedScaleDampingRatio = 0.30f,
+                boostedScaleStiffness = 280f,
+                boostedPressedScale = 1.18f,
                 useFrameSpringLoop = true,
                 onDragStarted = {},
                 onDragStopped = {},
@@ -1655,6 +1660,7 @@ fun LiquidGlassBottomDock(
                                 totalDragX += abs(dx)
                                 if (!dragged && totalDragX > slop * 0.35f) {
                                     dragged = true
+                                    dampedDragAnimation.setBoostedJiggle(true)
                                 }
                                 if (dragged && dx != 0f) {
                                     change.consume()
@@ -1685,7 +1691,7 @@ fun LiquidGlassBottomDock(
                             isDockGestureActive = false
                             currentIndex = targetIndex
                             pendingTargetIndex = if (!cancelled) targetIndex else null
-                            dampedDragAnimation.settleAndRelease(targetIndex.toFloat())
+                            dampedDragAnimation.settleAndRelease(targetIndex.toFloat(), useBoostedJiggle = dragged && !cancelled)
                             if (!cancelled) {
                                 currentOnTabSelected(targetIndex)
                             }
@@ -1806,7 +1812,7 @@ fun LiquidGlassBottomDock(
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
                                     val sx = lerp(1f, 0.96f, progress)
-                                    val sy = lerp(1f, 0.62f, progress)
+                                    val sy = lerp(1f, 0.66f, progress)
                                     scale(scaleX = sx, scaleY = sy) {
                                         drawDock()
                                     }
@@ -1819,8 +1825,8 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = 8.5.dp.toPx() * progress,
-                                        refractionAmount = 14.dp.toPx() * progress,
+                                        refractionHeight = 7.5.dp.toPx() * progress,
+                                        refractionAmount = 13.dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
@@ -1853,23 +1859,28 @@ fun LiquidGlassBottomDock(
                             },
                             layerBlock = {
                                 val progress = dampedDragAnimation.pressProgress
-                                var sx = lerp(1f, 1.18f, progress)
+                                val manualDrag = dampedDragAnimation.isBoostedJiggleActive
+                                val targetScaleX = if (manualDrag) 1.18f else 1.16f
+                                var sx = lerp(1f, targetScaleX, progress)
                                 var sy = lerp(1f, 1.24f, progress)
-                                val baseScale = lerp(1f, 1.18f, progress).coerceAtLeast(1f)
-                                val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.84f, 1.24f)
-                                val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.84f, 1.24f)
-                                val v = (dampedDragAnimation.velocity / 3.2f).fastCoerceIn(-1.25f, 1.25f)
-                                sx *= jellyX * (1f + abs(v) * 0.24f)
-                                sy *= jellyY * (1f - abs(v) * 0.16f)
+                                val baseScale = lerp(1f, targetScaleX, progress).coerceAtLeast(1f)
+                                if (manualDrag) {
+                                    val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.84f, 1.24f)
+                                    val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.84f, 1.24f)
+                                    val v = (dampedDragAnimation.velocity / 3.2f).fastCoerceIn(-1.25f, 1.25f)
+                                    sx *= jellyX * (1f + abs(v) * 0.24f)
+                                    sy *= jellyY * (1f - abs(v) * 0.16f)
+                                } else {
+                                    val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.90f, 1.14f)
+                                    val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.90f, 1.14f)
+                                    val v = (dampedDragAnimation.velocity / 5f).fastCoerceIn(-1f, 1f)
+                                    sx *= jellyX * (1f + abs(v) * 0.14f)
+                                    sy *= jellyY * (1f - abs(v) * 0.10f)
+                                }
                                 scaleX = sx
                                 scaleY = sy
                             },
-                            onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
-                                if (isDark) {
-                                    drawRect(Color.White.copy(alpha = 0.03f * progress))
-                                }
-                            }
+                            onDrawSurface = {}
                         )
                         .width(thumbWidthDp)
                         .height(54.dp)
