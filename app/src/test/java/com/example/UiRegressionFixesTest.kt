@@ -39,6 +39,8 @@ import com.example.ui.components.ios.IosModalSheet
 import com.example.ui.components.ios.IosOverlayHost
 import com.example.ui.components.ios.IosUtcDatePickerSheet
 import com.example.ui.components.ios.IosUtcTimePickerSheet
+import com.example.ui.components.liquid.LiquidGlassBottomDock
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Calendar
 import java.util.TimeZone
 import com.example.ui.components.liquid.LiquidGlassSwitch
@@ -230,6 +232,49 @@ class UiRegressionFixesTest {
         assertEquals(2026, resultCal.get(Calendar.YEAR))
         assertEquals(Calendar.DECEMBER, resultCal.get(Calendar.MONTH))
         assertEquals(5, resultCal.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test
+    fun liquidGlassBottomDock_supportsManualDragAndTapAcrossTabs() {
+        var selectedTab by mutableIntStateOf(1)
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = true, animationsEnabled = false) {
+                val backdrop = rememberLayerBackdrop()
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    LiquidGlassBottomDock(
+                        selectedTabIndex = selectedTab,
+                        onTabSelected = { selectedTab = it },
+                        tabsCount = 3,
+                        backdrop = backdrop,
+                        modifier = Modifier
+                            .fillMaxWidth(0.75f)
+                            .testTag("lg_dock")
+                    ) {
+                        Text("Recent", modifier = Modifier.weight(1f))
+                        Text("Add QSO", modifier = Modifier.weight(1f))
+                        Text("Cluster", modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val dock = composeTestRule.onNodeWithTag("lg_dock")
+
+        // Manual drag from middle tab (Add QSO) to right tab (Cluster)
+        dock.performTouchInput { swipeRight(startX = width * 0.50f, endX = width * 0.88f) }
+        composeTestRule.waitForIdle()
+        assertEquals("Dragging right on dock should switch to Cluster (tab 2)", 2, selectedTab)
+
+        // Manual drag from right tab (Cluster) all the way to left tab (Recent)
+        dock.performTouchInput { swipeLeft(startX = width * 0.85f, endX = width * 0.12f) }
+        composeTestRule.waitForIdle()
+        assertEquals("Dragging left on dock should switch to Recent (tab 0)", 0, selectedTab)
+
+        // Tap center tab (Add QSO)
+        dock.performTouchInput { click(Offset(width * 0.50f, height * 0.50f)) }
+        composeTestRule.waitForIdle()
+        assertEquals("Tapping center on dock should switch to Add QSO (tab 1)", 1, selectedTab)
     }
 
     @Test
