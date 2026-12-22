@@ -1023,12 +1023,16 @@ fun LiquidGlassSwitch(
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.45f,
+            pressedScale = 1.48f,
             animationsEnabled = animationsEnabled,
-            valueDampingRatio = 0.82f,
-            valueStiffness = 700f,
-            scaleDampingRatio = 0.55f,
-            scaleStiffness = 320f,
+            valueDampingRatio = 0.86f,
+            valueStiffness = 380f,
+            scaleDampingRatio = 0.74f,
+            scaleStiffness = 220f,
+            pressProgressInStiffness = 2600f,
+            pressProgressReleaseStiffness = 300f,
+            minSettlePulseMs = 125L,
+            settleReleaseThresholdFrac = 0.14f,
             onDragStarted = {},
             onDragStopped = {},
             onDrag = { _, _ -> }
@@ -1146,8 +1150,8 @@ fun LiquidGlassSwitch(
                             resolvedBackdrop,
                             rememberBackdrop(trackBackdrop) { drawBackdrop ->
                                 val progress = dampedDragAnimation.pressProgress
-                                val sx = lerp(2f / 3f, 0.78f, progress)
-                                val sy = lerp(0f, 0.78f, progress)
+                                val sx = lerp(0.82f, 0.88f, progress)
+                                val sy = lerp(0.55f, 0.72f, progress)
                                 scale(sx, sy) {
                                     drawBackdrop()
                                 }
@@ -1156,12 +1160,12 @@ fun LiquidGlassSwitch(
                         shape = { CircleShape },
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
-                            blur(6.dp.toPx() * (1f - progress))
+                            blur(1.5.dp.toPx() * (1f - progress))
                             lens(
-                                refractionHeight = 5.dp.toPx() * progress,
-                                refractionAmount = 10.dp.toPx() * progress,
+                                refractionHeight = 5.5.dp.toPx() * progress,
+                                refractionAmount = 11.dp.toPx() * progress,
                                 depthEffect = false,
-                                chromaticAberration = true
+                                chromaticAberration = false
                             )
                         },
                         highlight = {
@@ -1169,33 +1173,33 @@ fun LiquidGlassSwitch(
                             Highlight.Ambient.copy(
                                 width = Highlight.Ambient.width / 1.5f,
                                 blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-                                alpha = progress.coerceAtLeast(0.35f)
+                                alpha = progress.coerceAtLeast(0.28f)
                             )
                         },
                         shadow = {
                             Shadow(
-                                radius = 3.5.dp,
+                                radius = 3.dp,
                                 offset = DpOffset(0.dp, 1.dp),
-                                color = Color.Black.copy(alpha = 0.16f)
+                                color = Color.Black.copy(alpha = 0.14f)
                             )
                         },
                         innerShadow = {
                             val progress = dampedDragAnimation.pressProgress
                             InnerShadow(
-                                radius = 4.dp * progress,
-                                alpha = progress
+                                radius = 3.dp * progress,
+                                alpha = progress * 0.55f
                             )
                         },
                         layerBlock = {
                             scaleX = dampedDragAnimation.scaleX
                             scaleY = dampedDragAnimation.scaleY
-                            val velocity = dampedDragAnimation.velocity / 50f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            val velocity = dampedDragAnimation.velocity / 55f
+                            scaleX /= 1f - (velocity * 0.6f).fastCoerceIn(-0.14f, 0.14f)
+                            scaleY *= 1f - (velocity * 0.2f).fastCoerceIn(-0.10f, 0.10f)
                         },
                         onDrawSurface = {
                             val progress = dampedDragAnimation.pressProgress
-                            drawRect(Color.White.copy(alpha = 1f - progress * 0.88f))
+                            drawRect(Color.White.copy(alpha = (1f - progress * 0.94f).coerceIn(0f, 1f)))
                         }
                     )
                     .size(38.dp, 24.dp)
