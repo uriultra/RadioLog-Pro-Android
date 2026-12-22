@@ -118,11 +118,9 @@ class MainActivity : ComponentActivity() {
         window?.decorView?.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
         enableEdgeToEdge()
         com.example.util.NetworkMonitor.init(this)
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                com.example.billing.SubscriptionFailsafeManager.init(this@MainActivity)
-            } catch (_: Exception) {}
-        }
+        try {
+            com.example.billing.SubscriptionFailsafeManager.init(this)
+        } catch (_: Exception) {}
 
         val database = AppDatabase.getDatabase(this)
         val repository = QsoRepository(database.qsoDao(), database.logProfileDao(), database.appSettingsDao(), context = this)
@@ -197,27 +195,41 @@ class MainActivity : ComponentActivity() {
                                     viewModel.unlockAllPremiumFeatures()
                                 }
                             }
-                        } else if (onlineNow &&
-                            playStoreStatus?.hasActivePurchase == true &&
-                            !playStoreSaysExpired &&
-                            customerInfo.entitlements.all.isEmpty() &&
-                            customerInfo.allPurchasedProductIds.isEmpty()
-                        ) {
-                            // On a fresh reinstall, RevenueCat initially emits an empty CustomerInfo for the
-                            // brand-new anonymous ID before Play purchases are synced/restored. Trigger a
-                            // verified server sync/restore instead of wiping metadata prematurely.
-                            com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
-                                context = this@MainActivity,
-                                coroutineScope = lifecycleScope,
-                                isPremiumCurrent = viewModel.appSettings.value?.isPremium == true,
-                                onUnlock = { viewModel.unlockAllPremiumFeatures() },
-                                onLock = { viewModel.pauseSubscription() }
-                            )
                         } else {
-                            if (onlineNow || playStoreSaysExpired || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this@MainActivity)) {
-                                com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this@MainActivity, forceClear = playStoreSaysExpired)
+                            val previouslyPremium = viewModel.appSettings.value?.isPremium == true ||
+                                kotlinx.coroutines.withContext(Dispatchers.IO) { repository.getIsPremiumSync() == true } ||
+                                com.example.billing.SubscriptionFailsafeManager.hadPremiumBeforePause(this@MainActivity)
+                            if (com.example.billing.SubscriptionFailsafeManager.shouldDeferPassiveListenerLock(
+                                    isOnline = onlineNow,
+                                    previouslyPremium = previouslyPremium,
+                                    hasActivePlayPurchase = playStoreStatus?.hasActivePurchase == true
+                                )
+                            ) {
+                                // Leave previously saved Premium unlocked until an authoritative server
+                                // verification finishes (prevents stale/cached RevenueCat emissions on cold
+                                // start from momentarily locking Premium and wiping Display & Style settings).
+                                com.example.billing.SubscriptionFailsafeManager.onDeviceOnline(
+                                    context = this@MainActivity,
+                                    coroutineScope = lifecycleScope,
+                                    isPremiumCurrent = previouslyPremium,
+                                    onUnlock = { viewModel.unlockAllPremiumFeatures() },
+                                    onLock = { viewModel.pauseSubscription() }
+                                )
+                            } else if (!onlineNow) {
+                                // Offline: preserve previously saved Premium status unless offline failsafe
+                                // (7-day limit, exact expiration timestamp, or tamper) requires pausing.
+                                com.example.billing.SubscriptionFailsafeManager.checkOfflineStatus(
+                                    context = this@MainActivity,
+                                    isPremium = previouslyPremium,
+                                    onPause = { viewModel.pauseSubscription() },
+                                    onUnlock = { viewModel.unlockAllPremiumFeatures() }
+                                )
+                            } else {
+                                if (onlineNow || playStoreSaysExpired || com.example.billing.SubscriptionFailsafeManager.isCanceledAndExpired(this@MainActivity)) {
+                                    com.example.billing.SubscriptionFailsafeManager.markUserHasNoActiveSubscription(this@MainActivity, forceClear = playStoreSaysExpired)
+                                }
+                                viewModel.pauseSubscription()
                             }
-                            viewModel.pauseSubscription()
                         }
                     }
                 }

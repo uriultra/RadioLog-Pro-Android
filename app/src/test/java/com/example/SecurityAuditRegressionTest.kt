@@ -620,4 +620,122 @@ class SecurityAuditRegressionTest {
             db.close()
         }
     }
+
+    @Test
+    fun `cold start keeps previously saved premium and display settings until server verification finishes`() = runBlocking {
+        // 1. Passive listener deferral helper rules
+        assertTrue(
+            SubscriptionFailsafeManager.shouldDeferPassiveListenerLock(
+                isOnline = true,
+                previouslyPremium = true,
+                hasActivePlayPurchase = false
+            )
+        )
+        assertTrue(
+            SubscriptionFailsafeManager.shouldDeferPassiveListenerLock(
+                isOnline = true,
+                previouslyPremium = false,
+                hasActivePlayPurchase = true
+            )
+        )
+        assertFalse(
+            SubscriptionFailsafeManager.shouldDeferPassiveListenerLock(
+                isOnline = true,
+                previouslyPremium = false,
+                hasActivePlayPurchase = false
+            )
+        )
+        assertFalse(
+            SubscriptionFailsafeManager.shouldDeferPassiveListenerLock(
+                isOnline = false,
+                previouslyPremium = true,
+                hasActivePlayPurchase = true
+            )
+        )
+
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            NetworkMonitor.setOnlineForTesting(true)
+            SubscriptionFailsafeManager.markUserHasActiveSubscription(context)
+            SubscriptionFailsafeManager.recordEntitlementMetadata(
+                context = context,
+                expirationTimeMs = System.currentTimeMillis() + 30L * 86_400_000L,
+                willRenew = true
+            )
+            repo.insertSettings(
+                AppSettings(
+                    isPremium = true,
+                    themeMode = 2,
+                    primaryColor = 0xFFE91E63L,
+                    liquidGlassEnabled = true
+                )
+            )
+
+            // 2. Simulate HMAC mismatch on cold start while online: must NOT lock/wipe before server confirms
+            val savedRow = repo.getRawSettingsSync()!!
+            db.appSettingsDao().insertSettings(savedRow.copy(primaryColor = 0xFF9C27B0L))
+            val mismatchedRow = repo.getRawSettingsSync()!!
+            assertTrue(SubscriptionFailsafeManager.detectDatabaseTampering(context, mismatchedRow))
+
+            val statusUpdates = mutableListOf<Boolean>()
+            val onlineActive = SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+                context = context,
+                isOnline = true,
+                currentDbIsPremium = mismatchedRow.isPremium,
+                onSetPremiumStatus = {
+                    statusUpdates.add(it)
+                    repo.setPremiumStatus(it)
+                },
+                subscriptionChecker = { true },
+                currentDbSettings = mismatchedRow
+            )
+            assertEquals(true, onlineActive)
+            assertTrue("Must never temporarily lock premium while online check confirms active", statusUpdates.isEmpty())
+            val afterVerified = repo.getRawSettingsSync()!!
+            assertTrue(afterVerified.isPremium)
+            assertEquals(2, afterVerified.themeMode)
+            assertEquals(0xFF9C27B0L, afterVerified.primaryColor)
+            assertTrue(afterVerified.liquidGlassEnabled)
+            assertFalse("Authorized settings should be re-signed after server confirms active", SubscriptionFailsafeManager.detectDatabaseTampering(context, afterVerified))
+
+            // 3. Offline within 7 days and before expiration: keeps saved Premium and Display & Style intact
+            NetworkMonitor.setOnlineForTesting(false)
+            val offlineResult = SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+                context = context,
+                isOnline = false,
+                currentDbIsPremium = afterVerified.isPremium,
+                onSetPremiumStatus = { repo.setPremiumStatus(it) },
+                subscriptionChecker = { null },
+                currentDbSettings = afterVerified
+            )
+            assertNull(offlineResult)
+            val afterOffline = repo.getRawSettingsSync()!!
+            assertTrue(afterOffline.isPremium)
+            assertEquals(2, afterOffline.themeMode)
+            assertEquals(0xFF9C27B0L, afterOffline.primaryColor)
+            assertTrue(afterOffline.liquidGlassEnabled)
+
+            // 4. Online server genuinely returns inactive -> locks and resets Display & Style
+            NetworkMonitor.setOnlineForTesting(true)
+            val onlineExpired = SubscriptionFailsafeManager.verifyAndSyncDatabasePremiumState(
+                context = context,
+                isOnline = true,
+                currentDbIsPremium = afterOffline.isPremium,
+                onSetPremiumStatus = { repo.setPremiumStatus(it) },
+                subscriptionChecker = { false },
+                currentDbSettings = afterOffline
+            )
+            assertEquals(false, onlineExpired)
+            val afterExpired = repo.getRawSettingsSync()!!
+            assertFalse(afterExpired.isPremium)
+            assertEquals(1, afterExpired.themeMode)
+            assertEquals(DEFAULT_PRIMARY_COLOR, afterExpired.primaryColor)
+            assertFalse(afterExpired.liquidGlassEnabled)
+        } finally {
+            db.close()
+        }
+    }
 }

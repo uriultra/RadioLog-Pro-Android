@@ -112,6 +112,14 @@ object SubscriptionFailsafeManager {
     private val checkMutex = Mutex()
     private val prefsStateLock = Any()
 
+    fun shouldDeferPassiveListenerLock(
+        isOnline: Boolean,
+        previouslyPremium: Boolean,
+        hasActivePlayPurchase: Boolean
+    ): Boolean {
+        return isOnline && (previouslyPremium || hasActivePlayPurchase)
+    }
+
     fun setAutomaticDateTimeForTesting(enabled: Boolean?) {
         if (!BuildConfig.DEBUG) return
         autoTimeOverrideForTesting = enabled
@@ -1252,37 +1260,39 @@ object SubscriptionFailsafeManager {
         dbSettings: com.example.data.AppSettings?
     ): Boolean {
         val prefs = getPrefs(context)
-        if (FailsafeStateSigner.isStateSignatureTampered(context, prefs)) {
-            Log.e("SubscriptionFailsafe", "Tampered failsafe preferences signature detected!")
-            return true
-        }
-        val settings = dbSettings ?: return false
-        val savedDbSig = prefs.getString(FailsafeStateSigner.KEY_DB_SETTINGS_SIGNATURE, null)
-        if (savedDbSig.isNullOrBlank()) {
-            // No baseline signature recorded yet (e.g. first launch after upgrade).
-            // Only flag tamper if DB claims premium without a valid KeyStore-signed failsafe state.
-            if (settings.isPremium && !hadPremiumBeforePause(context)) {
-                Log.e("SubscriptionFailsafe", "DB claims isPremium=true without signed entitlement!")
-                return true
+        return synchronized(prefsStateLock) {
+            if (FailsafeStateSigner.isStateSignatureTampered(context, prefs)) {
+                Log.e("SubscriptionFailsafe", "Tampered failsafe preferences signature detected!")
+                return@synchronized true
             }
-            recordAuthorizedDatabaseSettings(context, settings)
-            return false
+            val settings = dbSettings ?: return@synchronized false
+            val savedDbSig = prefs.getString(FailsafeStateSigner.KEY_DB_SETTINGS_SIGNATURE, null)
+            if (savedDbSig.isNullOrBlank()) {
+                // No baseline signature recorded yet (e.g. first launch after upgrade).
+                // Only flag tamper if DB claims premium without a valid KeyStore-signed failsafe state.
+                if (settings.isPremium && !hadPremiumBeforePause(context)) {
+                    Log.e("SubscriptionFailsafe", "DB claims isPremium=true without signed entitlement!")
+                    return@synchronized true
+                }
+                recordAuthorizedDatabaseSettings(context, settings)
+                return@synchronized false
+            }
+            val valid = FailsafeStateSigner.isDbSettingsSignatureValid(
+                context = context,
+                prefs = prefs,
+                isPremium = settings.isPremium,
+                currentLogProfileId = settings.currentLogProfileId,
+                themeMode = settings.themeMode,
+                primaryColor = settings.primaryColor,
+                liquidGlassEnabled = settings.liquidGlassEnabled,
+                qrzLogSyncEnabled = settings.qrzLogSyncEnabled
+            )
+            if (!valid) {
+                Log.e("SubscriptionFailsafe", "Room app_settings HMAC mismatch! External rooted DB modification detected.")
+                return@synchronized true
+            }
+            false
         }
-        val valid = FailsafeStateSigner.isDbSettingsSignatureValid(
-            context = context,
-            prefs = prefs,
-            isPremium = settings.isPremium,
-            currentLogProfileId = settings.currentLogProfileId,
-            themeMode = settings.themeMode,
-            primaryColor = settings.primaryColor,
-            liquidGlassEnabled = settings.liquidGlassEnabled,
-            qrzLogSyncEnabled = settings.qrzLogSyncEnabled
-        )
-        if (!valid) {
-            Log.e("SubscriptionFailsafe", "Room app_settings HMAC mismatch! External rooted DB modification detected.")
-            return true
-        }
-        return false
     }
 
     suspend fun verifyAndSyncDatabasePremiumState(
@@ -1303,9 +1313,9 @@ object SubscriptionFailsafeManager {
                 }
 
                 val prefs = getPrefs(context)
-                val dbTampered = detectDatabaseTampering(context, currentDbSettings)
-                if (dbTampered) {
-                    Log.e("SubscriptionFailsafe", "Database tampering detected! Locking premium until online verification.")
+                val dbTampered = currentDbSettings != null && detectDatabaseTampering(context, currentDbSettings)
+                if (dbTampered && !isOnline) {
+                    Log.e("SubscriptionFailsafe", "Database tampering detected while offline! Locking premium until online verification.")
                     applySignedEdit(
                         context = context,
                         prefs = prefs,
@@ -1317,16 +1327,14 @@ object SubscriptionFailsafeManager {
                     }
                     _isPaused.value = true
                     onSetPremiumStatus(false)
-                    if (!isOnline) {
-                        _popupState.value = FailsafePopup(
-                            title = "Subscription Paused",
-                            message = "Unauthorized changes to the local database were detected. Premium features have been locked until you reconnect to the internet so we can verify your subscription.",
-                            isPausedAlert = true,
-                            isReactivatedAlert = false,
-                            popupType = PopupType.DB_TAMPER_PAUSED
-                        )
-                        return@withLock false
-                    }
+                    _popupState.value = FailsafePopup(
+                        title = "Subscription Paused",
+                        message = "Unauthorized changes to the local database were detected. Premium features have been locked until you reconnect to the internet so we can verify your subscription.",
+                        isPausedAlert = true,
+                        isReactivatedAlert = false,
+                        popupType = PopupType.DB_TAMPER_PAUSED
+                    )
+                    return@withLock false
                 }
 
                 val hadPremiumBefore = hadPremiumBeforePause(context)
@@ -1406,6 +1414,8 @@ object SubscriptionFailsafeManager {
                         if (!currentDbIsPremium) {
                             Log.w("SubscriptionFailsafe", "isPremium in DB was 0 despite active subscription; restoring to 1")
                             onSetPremiumStatus(true)
+                        } else if (dbTampered) {
+                            currentDbSettings?.let { recordAuthorizedDatabaseSettings(context, it) }
                         }
                     } else {
                         markUserHasNoActiveSubscription(context, forceClear = isOnline)
@@ -1423,6 +1433,20 @@ object SubscriptionFailsafeManager {
                             }
                         }
                     }
+                } else if (dbTampered) {
+                    Log.e("SubscriptionFailsafe", "Database tampering detected and online verification failed; locking premium.")
+                    applySignedEdit(
+                        context = context,
+                        prefs = prefs,
+                        hadPremium = false,
+                        isPaused = true,
+                        commitSync = true
+                    ) {
+                        putBoolean(KEY_PAUSED_DUE_TO_DB_TAMPER, true)
+                    }
+                    _isPaused.value = true
+                    onSetPremiumStatus(false)
+                    return@withLock false
                 } else if (!isOnline && currentDbIsPremium && (!hadPremiumBefore || isPausedByOfflineFailsafe(context))) {
                     onSetPremiumStatus(false)
                     return@withLock false
@@ -1563,10 +1587,13 @@ object SubscriptionFailsafeManager {
                     evaluateOfflineOrOnlineTimeState()
 
                     val isOnline = NetworkMonitor.isCurrentlyOnline(appContext)
-                    val currentDbSettings = repository.getRawSettingsSync() ?: return
+                    val (currentDbSettings, dbTamperedNow) = repository.withSettingsLock {
+                        val raw = repository.getRawSettingsSync()
+                        raw to (if (raw != null) detectDatabaseTampering(appContext, raw) else false)
+                    }
+                    if (currentDbSettings == null) return
                     val currentDbIsPremium = currentDbSettings.isPremium
                     val dbEvent = externalDbEventFlag.getAndSet(false)
-                    val dbTamperedNow = detectDatabaseTampering(appContext, currentDbSettings)
                     val pausedNow = !isOnline && isPausedByOfflineFailsafe(appContext)
                     val now = System.currentTimeMillis()
                     val expiredNow = currentDbIsPremium && isPastKnownExpiration(appContext, now) && (now - lastExpirationCheckAttemptMs >= 5_000L)

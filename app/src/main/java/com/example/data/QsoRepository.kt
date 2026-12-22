@@ -6,6 +6,8 @@ import com.example.network.QrzService
 import com.example.security.SecureCredentialsStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class QsoRepository(
     private val qsoDao: QsoDao,
@@ -14,6 +16,10 @@ class QsoRepository(
     private val qrzService: QrzService = QrzService(),
     private val context: Context? = null
 ) {
+    private val settingsWriteMutex = Mutex()
+
+    suspend fun <T> withSettingsLock(block: suspend () -> T): T = settingsWriteMutex.withLock { block() }
+
     init {
         context?.let { SecureCredentialsStore.init(it) }
     }
@@ -36,12 +42,15 @@ class QsoRepository(
      * API keys out of Room SQLite into Android KeyStore AES-256-GCM encrypted storage.
      */
     suspend fun migrateLegacyPlaintextCredentialsIfNeeded() {
-        val rawSettings = appSettingsDao.getSettingsSync()
-        if (rawSettings != null && (rawSettings.qrzPassword.isNotBlank() || rawSettings.qrzApiKey.isNotBlank())) {
-            if (rawSettings.qrzPassword.isNotBlank()) {
-                SecureCredentialsStore.setQrzPassword(rawSettings.qrzPassword, context)
+        withSettingsLock {
+            val rawSettings = appSettingsDao.getSettingsSync()
+            if (rawSettings != null && (rawSettings.qrzPassword.isNotBlank() || rawSettings.qrzApiKey.isNotBlank())) {
+                if (rawSettings.qrzPassword.isNotBlank()) {
+                    SecureCredentialsStore.setQrzPassword(rawSettings.qrzPassword, context)
+                }
+                appSettingsDao.insertSettings(rawSettings.copy(qrzPassword = "", qrzApiKey = ""))
+                recordAuthorizedSettingsSignature()
             }
-            appSettingsDao.insertSettings(rawSettings.copy(qrzPassword = "", qrzApiKey = ""))
         }
 
         val rawProfiles = logProfileDao.getAllLogProfilesSync()
@@ -135,79 +144,117 @@ class QsoRepository(
     }
 
     suspend fun insertSettings(settings: AppSettings) {
-        SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
-        appSettingsDao.insertSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
-        recordAuthorizedSettingsSignature()
+        withSettingsLock {
+            SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+            appSettingsDao.insertSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+            recordAuthorizedSettingsSignature()
+        }
     }
 
     suspend fun insertSettingsIgnore(settings: AppSettings): Long {
-        val rowId = appSettingsDao.insertSettingsIgnore(settings.copy(qrzPassword = "", qrzApiKey = ""))
-        if (rowId != -1L && settings.qrzPassword.isNotBlank()) {
-            SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+        return withSettingsLock {
+            val rowId = appSettingsDao.insertSettingsIgnore(settings.copy(qrzPassword = "", qrzApiKey = ""))
+            if (rowId != -1L && settings.qrzPassword.isNotBlank()) {
+                SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+            }
+            if (rowId != -1L) {
+                recordAuthorizedSettingsSignature()
+            }
+            rowId
         }
-        if (rowId != -1L) {
-            recordAuthorizedSettingsSignature()
-        }
-        return rowId
     }
 
     suspend fun updateSettings(settings: AppSettings) {
-        SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
-        appSettingsDao.updateSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
-        recordAuthorizedSettingsSignature()
+        withSettingsLock {
+            SecureCredentialsStore.setQrzPassword(settings.qrzPassword, context)
+            appSettingsDao.updateSettings(settings.copy(qrzPassword = "", qrzApiKey = ""))
+            recordAuthorizedSettingsSignature()
+        }
     }
 
     suspend fun getOrCreateSettingsSync(): AppSettings {
         getSettingsSync()?.let { return it }
-        appSettingsDao.insertSettingsIgnore(AppSettings())
-        recordAuthorizedSettingsSignature()
+        withSettingsLock {
+            if (appSettingsDao.getSettingsSync() == null) {
+                appSettingsDao.insertSettingsIgnore(AppSettings())
+                recordAuthorizedSettingsSignature()
+            }
+        }
         return getSettingsSync() ?: AppSettings()
     }
 
     suspend fun setPremiumStatus(isPremium: Boolean) {
-        val wasPremium = appSettingsDao.getIsPremiumSync() == true
-        val updated = appSettingsDao.updateIsPremium(isPremium)
-        if (updated == 0) {
-            appSettingsDao.insertSettingsIgnore(AppSettings(isPremium = isPremium, themeMode = 1))
-            appSettingsDao.updateIsPremium(isPremium)
-        }
-        if (isPremium && !wasPremium) {
-            // Keep lighting in Light mode (1) when unlocking Premium until the user explicitly changes it.
-            appSettingsDao.updateThemeMode(1)
-        } else if (!isPremium) {
-            appSettingsDao.resetPremiumThemeAndDesign(DEFAULT_PRIMARY_COLOR)
-            val profiles = logProfileDao.getAllLogProfilesSync()
-            val currentId = appSettingsDao.getSettingsSync()?.currentLogProfileId ?: -1
-            val currentIdx = profiles.indexOfFirst { it.id == currentId }
-            if (profiles.size > 2 && currentIdx >= 2) {
-                appSettingsDao.updateCurrentLogProfileId(profiles.first().id)
+        withSettingsLock {
+            val existing = appSettingsDao.getSettingsSync()
+            val wasPremium = existing?.isPremium == true
+            if (isPremium && wasPremium) {
+                recordAuthorizedSettingsSignature()
+                return@withSettingsLock
             }
+            if (!isPremium && existing != null && !wasPremium) {
+                val needsReset = existing.liquidGlassEnabled ||
+                    existing.primaryColor != DEFAULT_PRIMARY_COLOR ||
+                    existing.themeMode != 1
+                if (needsReset) {
+                    appSettingsDao.resetPremiumThemeAndDesign(DEFAULT_PRIMARY_COLOR)
+                }
+                val profiles = logProfileDao.getAllLogProfilesSync()
+                val currentIdx = profiles.indexOfFirst { it.id == existing.currentLogProfileId }
+                if (profiles.size > 2 && currentIdx >= 2) {
+                    appSettingsDao.updateCurrentLogProfileId(profiles.first().id)
+                }
+                recordAuthorizedSettingsSignature()
+                return@withSettingsLock
+            }
+            val updated = appSettingsDao.updateIsPremium(isPremium)
+            if (updated == 0) {
+                appSettingsDao.insertSettingsIgnore(AppSettings(isPremium = isPremium, themeMode = 1))
+                appSettingsDao.updateIsPremium(isPremium)
+            }
+            if (isPremium && !wasPremium) {
+                // Keep lighting in Light mode (1) when unlocking Premium until the user explicitly changes it.
+                appSettingsDao.updateThemeMode(1)
+            } else if (!isPremium) {
+                appSettingsDao.resetPremiumThemeAndDesign(DEFAULT_PRIMARY_COLOR)
+                val profiles = logProfileDao.getAllLogProfilesSync()
+                val currentId = appSettingsDao.getSettingsSync()?.currentLogProfileId ?: -1
+                val currentIdx = profiles.indexOfFirst { it.id == currentId }
+                if (profiles.size > 2 && currentIdx >= 2) {
+                    appSettingsDao.updateCurrentLogProfileId(profiles.first().id)
+                }
+            }
+            recordAuthorizedSettingsSignature()
         }
-        recordAuthorizedSettingsSignature()
     }
 
     suspend fun setHasAcceptedPrivacyPolicy(accepted: Boolean) {
-        val updated = appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
-        if (updated == 0) {
-            appSettingsDao.insertSettingsIgnore(AppSettings(hasAcceptedPrivacyPolicy = accepted))
-            appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
+        withSettingsLock {
+            val updated = appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
+            if (updated == 0) {
+                appSettingsDao.insertSettingsIgnore(AppSettings(hasAcceptedPrivacyPolicy = accepted))
+                appSettingsDao.updateHasAcceptedPrivacyPolicy(accepted)
+            }
+            recordAuthorizedSettingsSignature()
         }
-        recordAuthorizedSettingsSignature()
     }
 
     suspend fun setCurrentLogProfileId(profileId: Int) {
-        val updated = appSettingsDao.updateCurrentLogProfileId(profileId)
-        if (updated == 0) {
-            appSettingsDao.insertSettingsIgnore(AppSettings(currentLogProfileId = profileId))
-            appSettingsDao.updateCurrentLogProfileId(profileId)
+        withSettingsLock {
+            val updated = appSettingsDao.updateCurrentLogProfileId(profileId)
+            if (updated == 0) {
+                appSettingsDao.insertSettingsIgnore(AppSettings(currentLogProfileId = profileId))
+                appSettingsDao.updateCurrentLogProfileId(profileId)
+            }
+            recordAuthorizedSettingsSignature()
         }
-        recordAuthorizedSettingsSignature()
     }
 
     suspend fun recoverSetupState(profileId: Int): Int {
-        val count = appSettingsDao.recoverSetupState(profileId)
-        recordAuthorizedSettingsSignature()
-        return count
+        return withSettingsLock {
+            val count = appSettingsDao.recoverSetupState(profileId)
+            recordAuthorizedSettingsSignature()
+            count
+        }
     }
 
     suspend fun checkQrzConnection(username: String, password: String) = qrzService.checkQrzConnection(username, password)
