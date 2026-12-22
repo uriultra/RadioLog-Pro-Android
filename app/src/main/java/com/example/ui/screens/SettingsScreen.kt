@@ -501,7 +501,7 @@ fun SettingsScreen(
                 )
                 IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
                 IosSettingsRow(
-                    title = "Display and Style",
+                    title = "Display & Style",
                     subtitle = if (settings?.isPremium == true) "App theme, colors and design style" else "App theme, colors and design style (Premium Feature)",
                     icon = Icons.Default.Palette,
                     badgeColor = IosBadgePurple,
