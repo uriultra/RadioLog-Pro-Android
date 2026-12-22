@@ -1023,16 +1023,16 @@ fun LiquidGlassSwitch(
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.48f,
+            pressedScale = 1.50f,
             animationsEnabled = animationsEnabled,
-            valueDampingRatio = 0.86f,
-            valueStiffness = 380f,
-            scaleDampingRatio = 0.74f,
-            scaleStiffness = 220f,
-            pressProgressInStiffness = 2600f,
-            pressProgressReleaseStiffness = 300f,
-            minSettlePulseMs = 125L,
-            settleReleaseThresholdFrac = 0.14f,
+            valueDampingRatio = 0.84f,
+            valueStiffness = 430f,
+            scaleDampingRatio = 0.76f,
+            scaleStiffness = 240f,
+            pressProgressInStiffness = 2800f,
+            pressProgressReleaseStiffness = 380f,
+            minSettlePulseMs = 115L,
+            settleReleaseThresholdFrac = 0.16f,
             onDragStarted = {},
             onDragStopped = {},
             onDrag = { _, _ -> }
@@ -1066,9 +1066,12 @@ fun LiquidGlassSwitch(
                             isPointerDown = true
                             val startFraction = if (currentChecked) 1f else 0f
                             var totalDragX = 0f
+                            var totalDragY = 0f
+                            var dragStartOffsetX = 0f
                             var didDrag = false
                             var cancelled = false
-                            val dragSlop = maxOf(viewConfiguration.touchSlop * 0.65f, with(density) { 8.dp.toPx() })
+                            val dragSlop = with(density) { 4.dp.toPx() }
+                            val verticalCancelSlop = with(density) { 14.dp.toPx() }
                             dampedDragAnimation.press()
                             val pointerId = down.id
                             try {
@@ -1083,14 +1086,25 @@ fun LiquidGlassSwitch(
                                         change.consume()
                                         break
                                     }
-                                    val dx = change.positionChange().x
-                                    totalDragX += dx
+                                    if (!change.pressed) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    val delta = change.positionChange()
+                                    totalDragX += delta.x
+                                    totalDragY += delta.y
+                                    if (!didDrag && abs(totalDragY) >= verticalCancelSlop && abs(totalDragY) > abs(totalDragX) * 1.5f) {
+                                        cancelled = true
+                                        break
+                                    }
                                     if (!didDrag && abs(totalDragX) >= dragSlop) {
                                         didDrag = true
+                                        dragStartOffsetX = totalDragX
                                     }
                                     if (didDrag) {
                                         change.consume()
-                                        val deltaFrac = (if (isLtr) totalDragX else -totalDragX) / dragWidth.coerceAtLeast(1f)
+                                        val effectiveDragX = totalDragX - dragStartOffsetX * 0.5f
+                                        val deltaFrac = (if (isLtr) effectiveDragX else -effectiveDragX) / dragWidth.coerceAtLeast(1f)
                                         val nextFrac = (startFraction + deltaFrac).fastCoerceIn(0f, 1f)
                                         fraction = nextFrac
                                         dampedDragAnimation.updateValue(nextFrac)
@@ -1107,7 +1121,7 @@ fun LiquidGlassSwitch(
                                 }
                                 val targetFrac = if (nextChecked) 1f else 0f
                                 fraction = targetFrac
-                                dampedDragAnimation.settleAndRelease(targetFrac)
+                                dampedDragAnimation.settleAndRelease(targetFrac, skipMinPulse = didDrag)
                                 if (!cancelled && nextChecked != currentChecked) {
                                     currentOnChange?.invoke(nextChecked)
                                 }
@@ -1150,7 +1164,7 @@ fun LiquidGlassSwitch(
                             resolvedBackdrop,
                             rememberBackdrop(trackBackdrop) { drawBackdrop ->
                                 val progress = dampedDragAnimation.pressProgress
-                                val sx = lerp(0.82f, 0.88f, progress)
+                                val sx = lerp(0.70f, 0.76f, progress)
                                 val sy = lerp(0.55f, 0.72f, progress)
                                 scale(sx, sy) {
                                     drawBackdrop()
@@ -1160,10 +1174,10 @@ fun LiquidGlassSwitch(
                         shape = { CircleShape },
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
-                            blur(1.5.dp.toPx() * (1f - progress))
+                            blur(1.dp.toPx() * (1f - progress))
                             lens(
-                                refractionHeight = 5.5.dp.toPx() * progress,
-                                refractionAmount = 11.dp.toPx() * progress,
+                                refractionHeight = 4.5.dp.toPx() * progress,
+                                refractionAmount = 7.dp.toPx() * progress,
                                 depthEffect = false,
                                 chromaticAberration = false
                             )
@@ -1171,9 +1185,9 @@ fun LiquidGlassSwitch(
                         highlight = {
                             val progress = dampedDragAnimation.pressProgress
                             Highlight.Ambient.copy(
-                                width = Highlight.Ambient.width / 1.5f,
+                                width = Highlight.Ambient.width / 1.4f,
                                 blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-                                alpha = progress.coerceAtLeast(0.28f)
+                                alpha = progress.coerceAtLeast(0.32f)
                             )
                         },
                         shadow = {
@@ -1186,20 +1200,22 @@ fun LiquidGlassSwitch(
                         innerShadow = {
                             val progress = dampedDragAnimation.pressProgress
                             InnerShadow(
-                                radius = 3.dp * progress,
-                                alpha = progress * 0.55f
+                                radius = 2.5.dp * progress,
+                                alpha = progress * 0.35f
                             )
                         },
                         layerBlock = {
                             scaleX = dampedDragAnimation.scaleX
                             scaleY = dampedDragAnimation.scaleY
                             val velocity = dampedDragAnimation.velocity / 55f
-                            scaleX /= 1f - (velocity * 0.6f).fastCoerceIn(-0.14f, 0.14f)
-                            scaleY *= 1f - (velocity * 0.2f).fastCoerceIn(-0.10f, 0.10f)
+                            scaleX /= 1f - (velocity * 0.55f).fastCoerceIn(-0.14f, 0.14f)
+                            scaleY *= 1f - (velocity * 0.18f).fastCoerceIn(-0.10f, 0.10f)
                         },
                         onDrawSurface = {
-                            val progress = dampedDragAnimation.pressProgress
-                            drawRect(Color.White.copy(alpha = (1f - progress * 0.94f).coerceIn(0f, 1f)))
+                            val progress = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
+                            val glassAmount = progress * kotlin.math.sqrt(progress)
+                            val clearDepth = if (isDark) 0.88f else 0.84f
+                            drawRect(Color.White.copy(alpha = (1f - glassAmount * clearDepth).coerceIn(0f, 1f)))
                         }
                     )
                     .size(38.dp, 24.dp)
