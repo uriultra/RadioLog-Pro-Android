@@ -1528,7 +1528,7 @@ fun SettingsScreen(
                                 modifier = if (isIosDesign) Modifier.padding(start = 6.dp) else Modifier
                             )
 
-                            val themeMode = settings?.themeMode ?: 0
+                            val themeMode = settings?.themeMode ?: 1
                             ThemeModeSelector(
                                 selectedMode = themeMode,
                                 animationsEnabled = settings?.animationsEnabled != false,
