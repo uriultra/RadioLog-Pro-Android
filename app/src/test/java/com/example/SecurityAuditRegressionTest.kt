@@ -6,9 +6,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.billing.SubscriptionFailsafeManager
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
+import com.example.data.DEFAULT_PRIMARY_COLOR
 import com.example.data.LogProfile
 import com.example.data.Qso
 import com.example.data.QsoRepository
+import com.example.data.effectiveLiquidGlassEnabled
+import com.example.data.effectivePrimaryColor
 import com.example.network.DxClusterService
 import com.example.security.AppIntegrityChecker
 import com.example.security.FailsafeStateSigner
@@ -122,20 +125,36 @@ class SecurityAuditRegressionTest {
             ShadowLooper.idleMainLooper()
             assertEquals(2, repo.getAllLogProfilesSync().size)
 
-            // Simulate user upgrading, creating & selecting 3rd profile, then subscription ending
+            // Simulate user upgrading, enabling iOS design + custom primary color, creating & selecting 3rd profile, then subscription ending
             repo.setPremiumStatus(true)
+            repo.insertSettings(
+                repo.getSettingsSync()!!.copy(
+                    isPremium = true,
+                    liquidGlassEnabled = true,
+                    primaryColor = 0xFFE91E63L
+                )
+            )
+            val premiumSettings = repo.getSettingsSync()!!
+            assertTrue("Active Premium user can use iOS design", premiumSettings.effectiveLiquidGlassEnabled)
+            assertEquals(0xFFE91E63L, premiumSettings.effectivePrimaryColor)
+
             val p3 = repo.insertLogProfile(LogProfile(logName = "Log 3", callsign = "4X1CC", gridSquare = "KM72jb")).toInt()
             repo.setCurrentLogProfileId(p3)
             ShadowLooper.idleMainLooper()
             delay(100)
             assertEquals(p3, repo.getSettingsSync()!!.currentLogProfileId)
 
-            // Premium expires -> ViewModel must automatically revert active profile back to unlocked profile #1
+            // Premium expires -> must automatically revert to unlocked profile #1, Android design, and default blue theme color
             repo.setPremiumStatus(false)
             ShadowLooper.idleMainLooper()
             delay(150)
             ShadowLooper.idleMainLooper()
-            assertEquals(p1, repo.getSettingsSync()!!.currentLogProfileId)
+            val expiredSettings = repo.getSettingsSync()!!
+            assertEquals(p1, expiredSettings.currentLogProfileId)
+            assertFalse("Subscription end must switch back to Android design", expiredSettings.liquidGlassEnabled)
+            assertFalse("Effective design after subscription end must be Android", expiredSettings.effectiveLiquidGlassEnabled)
+            assertEquals("Subscription end must reset primary color to default blue", com.example.data.DEFAULT_PRIMARY_COLOR, expiredSettings.primaryColor)
+            assertEquals("Effective primary color after subscription end must be default blue", com.example.data.DEFAULT_PRIMARY_COLOR, expiredSettings.effectivePrimaryColor)
 
             // Attempting to switch back to profile #3 while non-premium must be blocked
             vm.switchProfile(p3)

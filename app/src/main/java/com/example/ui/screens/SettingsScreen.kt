@@ -84,6 +84,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -1845,14 +1846,9 @@ fun SettingsScreen(
                             else -> androidx.compose.foundation.isSystemInDarkTheme()
                         }
 
-                        val currentPrimary = settings?.primaryColor ?: 0xFF0050D1L
-                        val displayColor = if (currentPrimary == 0xFF0050D1L && isDarkTheme) 0xFF3584E4L else currentPrimary
-                        val iosDesignOn = settings?.liquidGlassEnabled ?: true
-                        val iosDesignSubtitle = if (iosDesignOn) {
-                            "Using iOS design (turn off for Android design)"
-                        } else {
-                            "Using Android design (turn on for iOS design)"
-                        }
+                        val currentPrimary = settings?.primaryColor ?: com.example.data.DEFAULT_PRIMARY_COLOR
+                        val displayColor = if (currentPrimary == com.example.data.DEFAULT_PRIMARY_COLOR && isDarkTheme) 0xFF3584E4L else currentPrimary
+                        val iosDesignOn = settings?.liquidGlassEnabled ?: false
 
                         Column(verticalArrangement = Arrangement.spacedBy(if (isIosDesign) 14.dp else 8.dp)) {
                             Text(
@@ -1869,6 +1865,21 @@ fun SettingsScreen(
                                 onModeSelected = { viewModel.updateThemeMode(it) }
                             )
 
+                            Text(
+                                text = "App Design",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary,
+                                modifier = if (isIosDesign) Modifier.padding(start = 6.dp) else Modifier.padding(top = 4.dp)
+                            )
+
+                            AppDesignSelector(
+                                isIosDesignSelected = iosDesignOn,
+                                animationsEnabled = settings?.animationsEnabled != false,
+                                onDesignSelected = { useIos ->
+                                    settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = useIos)) }
+                                }
+                            )
+
                             if (isIosDesign) {
                                 IosFormCard {
                                     Row(
@@ -1883,21 +1894,6 @@ fun SettingsScreen(
                                         Switch(
                                             checked = settings?.animationsEnabled ?: true,
                                             onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
-                                        )
-                                    }
-                                    IosCardHorizontalDivider()
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                            Text("iOS Design", style = MaterialTheme.typography.bodyLarge)
-                                            Text(iosDesignSubtitle, style = MaterialTheme.typography.bodySmall, color = IosTokens.placeholder)
-                                        }
-                                        Switch(
-                                            checked = iosDesignOn,
-                                            onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
                                         )
                                     }
                                 }
@@ -1969,21 +1965,6 @@ fun SettingsScreen(
                                     Switch(
                                         checked = settings?.animationsEnabled ?: true,
                                         onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(animationsEnabled = enabled)) } }
-                                    )
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                        Text("iOS Design", style = MaterialTheme.typography.bodyLarge)
-                                        Text(iosDesignSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Switch(
-                                        checked = iosDesignOn,
-                                        onCheckedChange = { enabled -> settings?.let { s -> viewModel.updateSettings(s.copy(liquidGlassEnabled = enabled)) } }
                                     )
                                 }
 
@@ -3850,6 +3831,113 @@ fun ThemeModeSelector(selectedMode: Int, animationsEnabled: Boolean = true, onMo
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { currentOnModeSelected(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        color = if (visualIdx == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppDesignSelector(
+    isIosDesignSelected: Boolean,
+    animationsEnabled: Boolean = true,
+    onDesignSelected: (Boolean) -> Unit
+) {
+    val designs = listOf("Android", "iOS")
+    val selectedIndex = if (isIosDesignSelected) 1 else 0
+    if (LocalLiquidGlassEnabled.current) {
+        LiquidGlassSegmentedControl(
+            options = designs,
+            selectedIndex = selectedIndex,
+            onSelected = { onDesignSelected(it == 1) },
+            animationsEnabled = animationsEnabled
+        )
+        return
+    }
+    var containerWidth by remember { mutableStateOf(0) }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val currentOnDesignSelected by rememberUpdatedState(onDesignSelected)
+    val density = LocalDensity.current
+    val isLightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
+
+    val activeFraction = dragFraction ?: selectedIndex.toFloat()
+    val targetOffset = with(density) { if (containerWidth == 0) 0.dp else ((containerWidth / 2f) * activeFraction).toDp() }
+    val indicatorOffset by if (animationsEnabled && dragFraction == null) {
+        animateDpAsState(
+            targetValue = targetOffset,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "designIndicatorOffset"
+        )
+    } else {
+        androidx.compose.runtime.rememberUpdatedState(targetOffset)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(if (isLightBackground) Color.LightGray else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
+            .onSizeChanged { containerWidth = it.width }
+            .pointerInput(containerWidth) {
+                if (containerWidth <= 0) return@pointerInput
+                val segW = (containerWidth / 2f).coerceAtLeast(1f)
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        dragFraction = ((startOffset.x / segW) - 0.5f).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        val finalIdx = kotlin.math.round(dragFraction ?: selectedIndex.toFloat()).toInt().coerceIn(0, 1)
+                        dragFraction = null
+                        currentOnDesignSelected(finalIdx == 1)
+                    },
+                    onDragCancel = {
+                        dragFraction = null
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = ((dragFraction ?: selectedIndex.toFloat()) + dragAmount / segW).coerceIn(0f, 1f)
+                        dragFraction = next
+                        val liveIdx = kotlin.math.round(next).toInt().coerceIn(0, 1)
+                        if (liveIdx != selectedIndex) {
+                            currentOnDesignSelected(liveIdx == 1)
+                        }
+                    }
+                )
+            }
+    ) {
+        if (containerWidth > 0) {
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(with(density) { (containerWidth / 2).toDp() })
+                    .fillMaxHeight()
+                    .padding(4.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val visualIdx = kotlin.math.round(activeFraction).toInt().coerceIn(0, 1)
+            designs.forEachIndexed { index, title ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { currentOnDesignSelected(index == 1) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

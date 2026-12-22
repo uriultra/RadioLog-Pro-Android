@@ -157,6 +157,7 @@ class QsoRepository(
             appSettingsDao.updateIsPremium(isPremium)
         }
         if (!isPremium) {
+            appSettingsDao.resetPremiumThemeAndDesign(DEFAULT_PRIMARY_COLOR)
             val profiles = logProfileDao.getAllLogProfilesSync()
             val currentId = appSettingsDao.getSettingsSync()?.currentLogProfileId ?: -1
             val currentIdx = profiles.indexOfFirst { it.id == currentId }

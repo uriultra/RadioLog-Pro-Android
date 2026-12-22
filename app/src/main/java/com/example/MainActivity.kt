@@ -32,6 +32,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.AppDatabase
 import com.example.data.QsoRepository
+import com.example.data.effectivePrimaryColor
 import com.example.ui.QsoViewModel
 import com.example.ui.QsoViewModelFactory
 import com.example.ui.screens.QsoEditScreen
@@ -233,10 +234,10 @@ class MainActivity : ComponentActivity() {
                 2 -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            val primaryColor = if (isPremiumActive) (settings?.primaryColor ?: 0xFF0050D1L) else 0xFF0050D1L
+            val primaryColor = settings.effectivePrimaryColor
             val effectiveAnimationsEnabled = if (isPremiumActive) (settings?.animationsEnabled != false) else true
             val effectiveLiquidGlassEnabled = settings.effectiveLiquidGlassEnabled
-            val actualPrimaryColor = if (primaryColor == 0xFF0050D1L && isDarkTheme) {
+            val actualPrimaryColor = if (primaryColor == com.example.data.DEFAULT_PRIMARY_COLOR && isDarkTheme) {
                 0xFF3584E4L
             } else {
                 primaryColor
