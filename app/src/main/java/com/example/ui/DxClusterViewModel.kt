@@ -66,6 +66,10 @@ class DxClusterViewModel @JvmOverloads constructor(
     val connectionStatus: StateFlow<String> = _connectionStatus.asStateFlow()
 
     private var streamJob: Job? = null
+    private val sessionLock = Any()
+    private val sessionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var targetSessionCallsign: String = ""
     @Volatile
     private var activeSocket: Socket? = null
     @Volatile
@@ -104,26 +108,38 @@ class DxClusterViewModel @JvmOverloads constructor(
         val normalized = DxClusterService.normalizeLoginCallsign(callsign)
         if (normalized.isNotBlank() && normalized != operatorCallsign && com.example.util.CallsignHelper.isValidCallsign(normalized)) {
             operatorCallsign = normalized
-            if (connectedCallsign != normalized) {
+            val shouldRestart = synchronized(sessionLock) {
+                streamJob?.isActive == true &&
+                    connectedCallsign != normalized &&
+                    targetSessionCallsign != normalized
+            }
+            if (shouldRestart) {
                 startTelnetSession()
             }
         }
     }
 
     fun stopTelnetSession() {
-        streamJob?.cancel()
-        streamJob = null
-        activeWriter = null
-        activeNode = null
-        connectedCallsign = ""
-        pendingSpotMonitor?.deferred?.complete(SpotPostResult.Failure("Connection closed while posting spot."))
-        pendingSpotMonitor = null
+        val oldSocket: Socket?
+        val pending: PendingSpotMonitor?
+        synchronized(sessionLock) {
+            sessionGeneration.incrementAndGet()
+            streamJob?.cancel()
+            streamJob = null
+            activeWriter = null
+            activeNode = null
+            connectedCallsign = ""
+            targetSessionCallsign = ""
+            pending = pendingSpotMonitor
+            pendingSpotMonitor = null
+            oldSocket = activeSocket
+            activeSocket = null
+        }
+        pending?.deferred?.complete(SpotPostResult.Failure("Connection closed while posting spot."))
         synchronized(stagedSpotsLock) {
             stagedSpots.clear()
             stagedHistorySpots.clear()
         }
-        val oldSocket = activeSocket
-        activeSocket = null
         if (oldSocket != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 try {
@@ -140,9 +156,8 @@ class DxClusterViewModel @JvmOverloads constructor(
 
     fun onAppResumed(context: android.content.Context) {
         val shouldReconnect = wasBackgrounded ||
-            !_isConnected.value ||
-            _error.value != null ||
-            streamJob?.isActive != true
+            streamJob?.isActive != true ||
+            (_error.value != null && !_isConnected.value)
         wasBackgrounded = false
         if (!shouldReconnect) return
 
@@ -155,7 +170,12 @@ class DxClusterViewModel @JvmOverloads constructor(
             try {
                 com.example.util.NetworkMonitor.isCurrentlyOnline(appContext)
             } catch (_: Exception) {}
-            startTelnetSession()
+            val needsStart = synchronized(sessionLock) {
+                streamJob?.isActive != true
+            }
+            if (needsStart) {
+                startTelnetSession()
+            }
         }
     }
 
@@ -166,13 +186,23 @@ class DxClusterViewModel @JvmOverloads constructor(
     }
 
     fun startTelnetSession() {
-        streamJob?.cancel()
-        activeWriter = null
-        activeNode = null
-        pendingSpotMonitor?.deferred?.complete(SpotPostResult.Failure("Connection restarted while posting spot."))
-        pendingSpotMonitor = null
-        val oldSocket = activeSocket
-        activeSocket = null
+        val myGen: Long
+        val oldSocket: Socket?
+        val pending: PendingSpotMonitor?
+        synchronized(sessionLock) {
+            myGen = sessionGeneration.incrementAndGet()
+            streamJob?.cancel()
+            activeWriter = null
+            activeNode = null
+            connectedCallsign = ""
+            targetSessionCallsign = getEffectiveCallsign()
+            pending = pendingSpotMonitor
+            pendingSpotMonitor = null
+            oldSocket = activeSocket
+            activeSocket = null
+            streamJob = launchTelnetLoop(myGen)
+        }
+        pending?.deferred?.complete(SpotPostResult.Failure("Connection restarted while posting spot."))
         if (oldSocket != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 try {
@@ -180,9 +210,10 @@ class DxClusterViewModel @JvmOverloads constructor(
                 } catch (_: Exception) {}
             }
         }
+    }
 
-        streamJob = viewModelScope.launch(Dispatchers.IO) {
-            while (isActive) {
+    private fun launchTelnetLoop(myGen: Long): Job = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive && myGen == sessionGeneration.get()) {
                 val isLaunch = isAppLaunchConnection
                 val connectTimeout = if (isLaunch) 5000 else 3500
                 val handshakeTimeout = if (isLaunch) 5000 else 3500
@@ -193,6 +224,7 @@ class DxClusterViewModel @JvmOverloads constructor(
                         delay(200)
                     }
                 }
+                if (!isActive || myGen != sessionGeneration.get()) break
 
                 if (!com.example.util.NetworkMonitor.isOnline.value) {
                     _isLoading.value = false
@@ -213,37 +245,68 @@ class DxClusterViewModel @JvmOverloads constructor(
                 _connectionStatus.value = "Connecting to Telnet cluster..."
 
                 for (node in DxClusterService.DEFAULT_NODES) {
-                    if (!isActive) break
+                    if (!isActive || myGen != sessionGeneration.get()) break
                     var socket: Socket? = null
                     var autoRefreshJob: Job? = null
                     var loginAccepted = false
                     var receivedAnyLineAfterLogin = false
                     val sessionStartMs = System.currentTimeMillis()
                     try {
-                        socket = Socket()
-                        socket.soTimeout = connectTimeout + 1000
-                        socket.connect(InetSocketAddress(node.host, node.port), connectTimeout)
-                        activeSocket = socket
+                        val s = Socket()
+                        val registered = synchronized(sessionLock) {
+                            if (isActive && myGen == sessionGeneration.get()) {
+                                activeSocket = s
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        if (!registered) {
+                            try { s.close() } catch (_: Exception) {}
+                            break
+                        }
+                        socket = s
+                        s.soTimeout = connectTimeout + 1000
+                        s.connect(InetSocketAddress(node.host, node.port), connectTimeout)
+                        if (!isActive || myGen != sessionGeneration.get()) break
 
-                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
-                        val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.ISO_8859_1), true)
+                        val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.ISO_8859_1))
+                        val writer = PrintWriter(OutputStreamWriter(s.getOutputStream(), Charsets.ISO_8859_1), true)
 
                         DxClusterService.readUntilLoginPrompt(reader, handshakeTimeout)
+                        if (!isActive || myGen != sessionGeneration.get()) break
 
-                        val loginCall = getEffectiveCallsign()
+                        val loginCall = synchronized(sessionLock) {
+                            if (myGen == sessionGeneration.get()) {
+                                getEffectiveCallsign().also { targetSessionCallsign = it }
+                            } else {
+                                ""
+                            }
+                        }
+                        if (loginCall.isBlank() || !isActive || myGen != sessionGeneration.get()) break
+
                         writer.print("$loginCall\r\n")
                         writer.flush()
                         if (writer.checkError() || !DxClusterService.awaitLoginAcceptance(reader, 2500)) {
+                            if (!isActive || myGen != sessionGeneration.get()) break
                             Log.w("DxClusterViewModel", "Node ${node.host}:${node.port} rejected login for $loginCall")
                             continue
                         }
+                        if (!isActive || myGen != sessionGeneration.get()) break
 
                         loginAccepted = true
                         connected = true
-                        activeWriter = writer
-                        activeNode = node
-                        connectedCallsign = loginCall
-                        lastIncomingDataMs = System.currentTimeMillis()
+                        synchronized(sessionLock) {
+                            if (myGen != sessionGeneration.get()) {
+                                loginAccepted = false
+                            } else {
+                                activeWriter = writer
+                                activeNode = node
+                                connectedCallsign = loginCall
+                                lastIncomingDataMs = System.currentTimeMillis()
+                            }
+                        }
+                        if (!loginAccepted) break
 
                         // Request initial history once (newest-first on DXSpider, matching DXWatch & Holy Cluster)
                         synchronized(writer) {
@@ -257,12 +320,12 @@ class DxClusterViewModel @JvmOverloads constructor(
                         _error.value = null
                         isAppLaunchConnection = false
 
-                        socket.soTimeout = 15000
+                        s.soTimeout = 15000
 
                         // Initial quick flush + smooth live-spot flush & health keepalive (no SH/DX spam)
                         autoRefreshJob = launch {
                             val initialWaitStart = System.currentTimeMillis()
-                            while (isActive && _spots.value.isEmpty() && System.currentTimeMillis() - initialWaitStart < 2500L) {
+                            while (isActive && myGen == sessionGeneration.get() && _spots.value.isEmpty() && System.currentTimeMillis() - initialWaitStart < 2500L) {
                                 delay(120L)
                                 val hasBuffered = synchronized(stagedSpotsLock) {
                                     stagedSpots.isNotEmpty() || stagedHistorySpots.isNotEmpty()
@@ -273,8 +336,9 @@ class DxClusterViewModel @JvmOverloads constructor(
                                     break
                                 }
                             }
-                            while (isActive) {
+                            while (isActive && myGen == sessionGeneration.get()) {
                                 delay(2000L)
+                                if (myGen != sessionGeneration.get()) break
                                 flushStagedSpots()
                                 val currentWriter = activeWriter
                                 val currentSocket = activeSocket
@@ -302,9 +366,10 @@ class DxClusterViewModel @JvmOverloads constructor(
                             }
                         }
 
-                        while (isActive) {
+                        while (isActive && myGen == sessionGeneration.get()) {
                             try {
                                 val line = reader.readLine() ?: break
+                                if (myGen != sessionGeneration.get()) break
                                 receivedAnyLineAfterLogin = true
                                 lastIncomingDataMs = System.currentTimeMillis()
                                 val parsed = DxClusterService.parseSpotLineDetailed(line)
@@ -334,7 +399,9 @@ class DxClusterViewModel @JvmOverloads constructor(
                                 }
                             } catch (_: java.net.SocketTimeoutException) {
                                 val currentWriter = activeWriter
-                                if (currentWriter == null || currentWriter.checkError() ||
+                                if (myGen != sessionGeneration.get() ||
+                                    currentWriter == null ||
+                                    currentWriter.checkError() ||
                                     (System.currentTimeMillis() - lastIncomingDataMs) > 65_000L
                                 ) {
                                     break
@@ -343,21 +410,34 @@ class DxClusterViewModel @JvmOverloads constructor(
                             }
                         }
                     } catch (e: Exception) {
-                        Log.d("DxClusterViewModel", "Node ${node.host} disconnected: ${e.message}")
+                        if (myGen == sessionGeneration.get()) {
+                            Log.d("DxClusterViewModel", "Node ${node.host} disconnected: ${e.message}")
+                        }
                     } finally {
                         autoRefreshJob?.cancel()
-                        pendingSpotMonitor?.deferred?.complete(
-                            SpotPostResult.Failure("Connection interrupted while posting spot.")
-                        )
-                        activeWriter = null
-                        activeNode = null
-                        connectedCallsign = ""
-                        _isConnected.value = false
                         try {
                             socket?.close()
                         } catch (_: Exception) {}
+                        val isOwner = synchronized(sessionLock) {
+                            if (myGen == sessionGeneration.get()) {
+                                if (activeSocket === socket) activeSocket = null
+                                activeWriter = null
+                                activeNode = null
+                                connectedCallsign = ""
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        if (isOwner) {
+                            pendingSpotMonitor?.deferred?.complete(
+                                SpotPostResult.Failure("Connection interrupted while posting spot.")
+                            )
+                            _isConnected.value = false
+                        }
                     }
 
+                    if (!isActive || myGen != sessionGeneration.get()) break
                     val sessionDurationMs = System.currentTimeMillis() - sessionStartMs
                     if (loginAccepted && (receivedAnyLineAfterLogin || sessionDurationMs >= 5000L)) {
                         break
@@ -365,6 +445,7 @@ class DxClusterViewModel @JvmOverloads constructor(
                     connected = false
                 }
 
+                if (!isActive || myGen != sessionGeneration.get()) break
                 _isLoading.value = false
                 _isConnected.value = false
                 isAppLaunchConnection = false
@@ -386,7 +467,6 @@ class DxClusterViewModel @JvmOverloads constructor(
                 }
             }
         }
-    }
 
     private fun isDuplicateSpot(newSpot: DxSpot, existingSpots: List<DxSpot>): Boolean {
         val cleanDx = newSpot.dxCall?.uppercase(Locale.US)?.trim() ?: ""
@@ -485,7 +565,6 @@ class DxClusterViewModel @JvmOverloads constructor(
 
     fun refreshSpots() {
         val isLaunch = isAppLaunchConnection
-        val timeoutMs = if (isLaunch) 5000 else 3500
 
         if (!com.example.util.NetworkMonitor.isOnline.value) {
             if (!isLaunch) {
@@ -494,45 +573,38 @@ class DxClusterViewModel @JvmOverloads constructor(
                 return
             }
         }
-        if (!_isConnected.value || streamJob?.isActive != true) {
-            startTelnetSession()
-        }
-        viewModelScope.launch {
-            _isLoading.value = _spots.value.isEmpty()
+        val writer = activeWriter
+        val isLoopActive = synchronized(sessionLock) { streamJob?.isActive == true }
+        if (!isLoopActive) {
             _error.value = null
-            try {
-                if (isLaunch && !com.example.util.NetworkMonitor.isOnline.value) {
-                    val waitStart = System.currentTimeMillis()
-                    while (!com.example.util.NetworkMonitor.isOnline.value && System.currentTimeMillis() - waitStart < 5000) {
-                        delay(200)
+            _isLoading.value = _spots.value.isEmpty()
+            startTelnetSession()
+            return
+        }
+        if (_isConnected.value && writer != null) {
+            _error.value = null
+            viewModelScope.launch(Dispatchers.IO) {
+                val writeFailed = try {
+                    synchronized(writer) {
+                        writer.print("SH/DX 60\r\n")
+                        writer.flush()
                     }
+                    writer.checkError()
+                } catch (_: Exception) {
+                    true
                 }
-                if (!com.example.util.NetworkMonitor.isOnline.value) {
-                    if (_spots.value.isEmpty()) {
-                        _error.value = "There is a problem with the connection. Please try again later."
-                    }
-                    _isLoading.value = false
-                    isAppLaunchConnection = false
-                    return@launch
-                }
-                val fetched = DxClusterService.fetchSpots(limit = 60, callsign = operatorCallsign, timeoutMs = timeoutMs)
-                if (fetched.isNotEmpty()) {
-                    _spots.update { current ->
-                        mergeSpotBatch(current, fetched, bumpExisting = true)
-                    }
+                if (writeFailed) {
+                    startTelnetSession()
+                } else {
                     flushStagedSpots()
-                    _error.value = null
-                } else if (_spots.value.isEmpty() && !_isConnected.value) {
-                    _error.value = "There is a problem with the connection. Please try again later."
                 }
-            } catch (_: Exception) {
-                if (_spots.value.isEmpty() && !_isConnected.value) {
-                    _error.value = "There is a problem with the connection. Please try again later."
-                }
-            } finally {
                 _isLoading.value = false
                 isAppLaunchConnection = false
             }
+        } else {
+            // Single in-flight session is already connecting; let it complete without opening a competing socket.
+            _error.value = null
+            _isLoading.value = _spots.value.isEmpty()
         }
     }
 

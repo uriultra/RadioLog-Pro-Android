@@ -36,10 +36,10 @@ object DxClusterService {
     // Verified global open-spotting DXSpider Telnet nodes (high ports first to avoid carrier port-23 blocks)
     // whose global spot feed matches DXWatch & Holy Cluster.
     val DEFAULT_NODES = listOf(
-        TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
-        TelnetClusterNode("sk3w.se", 8000, "SK3W DXSpider"),
         TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider"),
         TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
+        TelnetClusterNode("sk3w.se", 8000, "SK3W DXSpider"),
         TelnetClusterNode("w3lpl.net", 23, "W3LPL DXSpider")
     )
 
@@ -60,7 +60,7 @@ object DxClusterService {
     )
 
     fun parseSpotLineDetailed(line: String): ParsedSpotLine? {
-        val trimmed = line.trimEnd()
+        val trimmed = line.replace("\u0007", "").trimEnd()
         if (trimmed.isBlank()) return null
 
         val liveMatch = liveSpotRegex.find(trimmed)
