@@ -1513,12 +1513,12 @@ fun LiquidGlassBottomDock(
                 valueRange = 0f..(tabsCount - 1).coerceAtLeast(0).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 1.16f,
+                pressedScale = 1.18f,
                 animationsEnabled = animationsEnabled,
-                valueDampingRatio = 0.72f,
-                valueStiffness = 560f,
-                scaleDampingRatio = 0.42f,
-                scaleStiffness = 300f,
+                valueDampingRatio = 0.56f,
+                valueStiffness = 480f,
+                scaleDampingRatio = 0.30f,
+                scaleStiffness = 280f,
                 useFrameSpringLoop = true,
                 onDragStarted = {},
                 onDragStopped = {},
@@ -1809,14 +1809,14 @@ fun LiquidGlassBottomDock(
                             },
                             layerBlock = {
                                 val progress = dampedDragAnimation.pressProgress
-                                var sx = lerp(1f, 1.16f, progress)
-                                var sy = lerp(1f, 1.24f, progress)
-                                val baseScale = lerp(1f, 1.16f, progress).coerceAtLeast(1f)
-                                val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.90f, 1.14f)
-                                val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.90f, 1.14f)
-                                val v = (dampedDragAnimation.velocity / 5f).fastCoerceIn(-1f, 1f)
-                                sx *= jellyX * (1f + abs(v) * 0.14f)
-                                sy *= jellyY * (1f - abs(v) * 0.10f)
+                                var sx = lerp(1f, 1.18f, progress)
+                                var sy = lerp(1f, 1.26f, progress)
+                                val baseScale = lerp(1f, 1.18f, progress).coerceAtLeast(1f)
+                                val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.84f, 1.24f)
+                                val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.84f, 1.24f)
+                                val v = (dampedDragAnimation.velocity / 3.2f).fastCoerceIn(-1.25f, 1.25f)
+                                sx *= jellyX * (1f + abs(v) * 0.24f)
+                                sy *= jellyY * (1f - abs(v) * 0.16f)
                                 scaleX = sx
                                 scaleY = sy
                             },

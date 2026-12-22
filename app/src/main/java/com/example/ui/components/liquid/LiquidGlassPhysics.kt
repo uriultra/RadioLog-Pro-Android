@@ -447,7 +447,7 @@ class LiquidDampedDragAnimation(
         }
         if (valueJob?.isActive == true) return
         val k = valueStiffness.coerceAtLeast(60f)
-        val c = 2f * valueDampingRatio.coerceIn(0.35f, 1.5f) * sqrt(k)
+        val c = 2f * valueDampingRatio.coerceIn(0.30f, 1.5f) * sqrt(k)
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
         valueJob = animationScope.launch {
             var lastNanos = withFrameNanos { it }
@@ -464,9 +464,11 @@ class LiquidDampedDragAnimation(
                     springVel += force * subDt
                     pos += springVel * subDt
                 }
-                val clampedPos = pos.coerceIn(valueRange.start - span * 0.06f, valueRange.endInclusive + span * 0.06f)
+                val clampedPos = pos.coerceIn(valueRange.start - span * 0.10f, valueRange.endInclusive + span * 0.10f)
                 valueAnimation.snapTo(clampedPos)
-                velocityAnimation.snapTo(springVel / span)
+                val rawNormVel = springVel / span
+                val smoothedVel = velocityAnimation.value + (rawNormVel - velocityAnimation.value) * (dt * 28f).coerceIn(0.25f, 1f)
+                velocityAnimation.snapTo(smoothedVel)
                 if (!isCurrentlyDown && abs(target - clampedPos) < visibilityThreshold && abs(springVel) < visibilityThreshold * 4f) {
                     springVel = 0f
                     valueAnimation.snapTo(target)
@@ -629,8 +631,8 @@ class LiquidDampedDragAnimation(
                 }
                 // Wait briefly while traveling across tabs so the clear liquid glass droplet stays visible during motion
                 val travelStart = SystemClock.uptimeMillis()
-                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.08f).coerceAtLeast(0.01f)
-                while (!isCurrentlyDown && abs(valueAnimation.value - latestTarget) > threshold && (SystemClock.uptimeMillis() - travelStart) < 220L) {
+                val threshold = ((valueRange.endInclusive - valueRange.start) * 0.06f).coerceAtLeast(0.01f)
+                while (!isCurrentlyDown && abs(valueAnimation.value - latestTarget) > threshold && (SystemClock.uptimeMillis() - travelStart) < 260L) {
                     withFrameNanos { }
                 }
                 if (!isCurrentlyDown) {
