@@ -5,6 +5,8 @@ import com.example.util.ModeType
 import com.example.util.ModeUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -393,6 +395,34 @@ class AdifAndModeTest {
         assertEquals("W7W/KG-001", reimported[0].mySigInfo)
         assertEquals("POTA", reimported[0].sig)
         assertEquals("US-1234", reimported[0].sigInfo)
+
+        // Validation rules (non-blocking hints)
+        assertNull(AdifHelper.validatePortableRefFormat("POTA", ""))
+        assertNull(AdifHelper.validatePortableRefFormat("POTA", "US-1234"))
+        assertNull(AdifHelper.validatePortableRefFormat("POTA", "K-10001, US-0042"))
+        assertNotNull(AdifHelper.validatePortableRefFormat("POTA", "US1234"))
+        assertNotNull(AdifHelper.validatePortableRefFormat("POTA", "W4C/CM-001"))
+        assertNull(AdifHelper.validatePortableRefFormat("SOTA", "W4C/CM-001"))
+        assertNull(AdifHelper.validatePortableRefFormat("SOTA", "4X/JU-001"))
+        assertNotNull(AdifHelper.validatePortableRefFormat("SOTA", "W4C-001"))
+        assertNotNull(AdifHelper.validatePortableRefFormat("SOTA", "US-1234"))
+
+        // Export normalization: trims spaces around commas for ADIF 3.1.4 POTARefList & CSV consistency
+        val multiParkQso = qso.copy(
+            mySig = "",
+            mySigInfo = " w7w/kg-001 ",
+            sig = "",
+            sigInfo = " us-1234, k-5678 "
+        )
+        val multiAdif = AdifHelper.exportToAdif(listOf(multiParkQso), stationCallsign = "4X1AA")
+        assertTrue(multiAdif.contains("<MY_SIG:4>SOTA"))
+        assertTrue(multiAdif.contains("<MY_SOTA_REF:10>W7W/KG-001"))
+        assertTrue(multiAdif.contains("<SIG:4>POTA"))
+        assertTrue(multiAdif.contains("<POTA_REF:14>US-1234,K-5678"))
+        assertTrue(multiAdif.contains("<SIG_INFO:14>US-1234,K-5678"))
+
+        val multiCsv = AdifHelper.exportToCsv(listOf(multiParkQso), stationCallsign = "4X1AA")
+        assertTrue(multiCsv.contains(",SOTA,W7W/KG-001,POTA,\"US-1234,K-5678\""))
     }
 
     @Test

@@ -6,6 +6,58 @@ import java.util.*
 import java.util.regex.Pattern
 
 object AdifHelper {
+    private val POTA_REF_REGEX = Regex("^[A-Z0-9]{1,4}-\\d{4,5}$")
+    private val SOTA_REF_REGEX = Regex("^[A-Z0-9]{1,4}/[A-Z0-9]{2,3}-\\d{3}$")
+
+    fun resolvePortableProgram(sig: String, sigInfo: String): String {
+        val cleanSig = sig.trim().uppercase(Locale.US)
+        if (cleanSig == "POTA" || cleanSig == "SOTA") return cleanSig
+        return if (sigInfo.contains("/")) "SOTA" else "POTA"
+    }
+
+    /**
+     * Normalizes portable references for ADIF 3.1.4 / CSV interoperability:
+     * uppercases, trims, and strips spaces around commas for POTA ref lists
+     * (e.g. "us-1234, us-5678" -> "US-1234,US-5678").
+     */
+    fun normalizePortableRefForExport(sig: String, sigInfo: String): String {
+        val trimmed = sigInfo.trim().uppercase(Locale.US)
+        if (trimmed.isEmpty()) return ""
+        val program = resolvePortableProgram(sig, trimmed)
+        return if (program == "POTA") {
+            trimmed.split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(",")
+        } else {
+            trimmed
+        }
+    }
+
+    /**
+     * Light, non-blocking format validation for POTA and SOTA references.
+     * Returns null when blank or valid, or a short inline hint message otherwise.
+     */
+    fun validatePortableRefFormat(sig: String, sigInfo: String): String? {
+        val trimmed = sigInfo.trim().uppercase(Locale.US)
+        if (trimmed.isEmpty()) return null
+        val program = resolvePortableProgram(sig, trimmed)
+        return if (program == "POTA") {
+            val tokens = trimmed.split(",").map { it.trim() }
+            if (tokens.all { it.isNotEmpty() && POTA_REF_REGEX.matches(it) }) {
+                null
+            } else {
+                "Expected POTA format (e.g. US-1234 or US-1234, US-5678)"
+            }
+        } else {
+            if (SOTA_REF_REGEX.matches(trimmed)) {
+                null
+            } else {
+                "Expected SOTA format (e.g. W4C/CM-001)"
+            }
+        }
+    }
+
     fun exportToAdif(qsos: List<Qso>, stationCallsign: String = ""): String {
         val sb = StringBuilder()
         
@@ -43,23 +95,29 @@ object AdifHelper {
             sb.append(formatTag("RST_SENT", qso.rstSent))
             sb.append(formatTag("FREQ", formatFrequencyForAdif(qso.frequency, qso.band)))
             if (qso.mySigInfo.isNotBlank()) {
-                val resolvedMySig = qso.mySig.ifBlank { if (qso.mySigInfo.contains("/")) "SOTA" else "POTA" }
-                sb.append(formatTag("MY_SIG", resolvedMySig))
-                sb.append(formatTag("MY_SIG_INFO", qso.mySigInfo))
-                if (resolvedMySig.equals("POTA", ignoreCase = true)) {
-                    sb.append(formatTag("MY_POTA_REF", qso.mySigInfo))
-                } else if (resolvedMySig.equals("SOTA", ignoreCase = true)) {
-                    sb.append(formatTag("MY_SOTA_REF", qso.mySigInfo))
+                val resolvedMySig = resolvePortableProgram(qso.mySig, qso.mySigInfo)
+                val normalizedMySigInfo = normalizePortableRefForExport(resolvedMySig, qso.mySigInfo)
+                if (normalizedMySigInfo.isNotBlank()) {
+                    sb.append(formatTag("MY_SIG", resolvedMySig))
+                    sb.append(formatTag("MY_SIG_INFO", normalizedMySigInfo))
+                    if (resolvedMySig == "POTA") {
+                        sb.append(formatTag("MY_POTA_REF", normalizedMySigInfo))
+                    } else if (resolvedMySig == "SOTA") {
+                        sb.append(formatTag("MY_SOTA_REF", normalizedMySigInfo))
+                    }
                 }
             }
             if (qso.sigInfo.isNotBlank()) {
-                val resolvedSig = qso.sig.ifBlank { if (qso.sigInfo.contains("/")) "SOTA" else "POTA" }
-                sb.append(formatTag("SIG", resolvedSig))
-                sb.append(formatTag("SIG_INFO", qso.sigInfo))
-                if (resolvedSig.equals("POTA", ignoreCase = true)) {
-                    sb.append(formatTag("POTA_REF", qso.sigInfo))
-                } else if (resolvedSig.equals("SOTA", ignoreCase = true)) {
-                    sb.append(formatTag("SOTA_REF", qso.sigInfo))
+                val resolvedSig = resolvePortableProgram(qso.sig, qso.sigInfo)
+                val normalizedSigInfo = normalizePortableRefForExport(resolvedSig, qso.sigInfo)
+                if (normalizedSigInfo.isNotBlank()) {
+                    sb.append(formatTag("SIG", resolvedSig))
+                    sb.append(formatTag("SIG_INFO", normalizedSigInfo))
+                    if (resolvedSig == "POTA") {
+                        sb.append(formatTag("POTA_REF", normalizedSigInfo))
+                    } else if (resolvedSig == "SOTA") {
+                        sb.append(formatTag("SOTA_REF", normalizedSigInfo))
+                    }
                 }
             }
             sb.append("<EOR>\n")
@@ -130,6 +188,11 @@ object AdifHelper {
             val dateOff = dateFormat.format(Date(qso.endDate))
             val timeOff = timeFormat.format(Date(qso.endDate))
 
+            val mySigExport = if (qso.mySigInfo.isNotBlank()) resolvePortableProgram(qso.mySig, qso.mySigInfo) else ""
+            val mySigInfoExport = if (qso.mySigInfo.isNotBlank()) normalizePortableRefForExport(mySigExport, qso.mySigInfo) else ""
+            val sigExport = if (qso.sigInfo.isNotBlank()) resolvePortableProgram(qso.sig, qso.sigInfo) else ""
+            val sigInfoExport = if (qso.sigInfo.isNotBlank()) normalizePortableRefForExport(sigExport, qso.sigInfo) else ""
+
             val fields = listOf(
                 sanitizeCsvCell(qso.callsign),
                 sanitizeCsvCell(qso.band),
@@ -150,10 +213,10 @@ object AdifHelper {
                 sanitizeCsvCell(qso.rstReceived, allowSignedNumber = true),
                 sanitizeCsvCell(qso.rstSent, allowSignedNumber = true),
                 sanitizeCsvCell(qso.frequency, allowSignedNumber = true),
-                sanitizeCsvCell(qso.mySig),
-                sanitizeCsvCell(qso.mySigInfo),
-                sanitizeCsvCell(qso.sig),
-                sanitizeCsvCell(qso.sigInfo)
+                sanitizeCsvCell(if (mySigInfoExport.isNotBlank()) mySigExport else ""),
+                sanitizeCsvCell(mySigInfoExport),
+                sanitizeCsvCell(if (sigInfoExport.isNotBlank()) sigExport else ""),
+                sanitizeCsvCell(sigInfoExport)
             )
 
             sb.append(fields.joinToString(","))
