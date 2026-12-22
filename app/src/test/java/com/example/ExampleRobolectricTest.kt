@@ -149,7 +149,7 @@ class ExampleRobolectricTest {
         val migratedSettings = roomDb.appSettingsDao().getSettingsSync()!!
         assertEquals(1, migratedSettings.currentLogProfileId)
         assertEquals(true, migratedSettings.hasAcceptedPrivacyPolicy)
-        assertEquals(true, migratedSettings.liquidGlassEnabled)
+        assertEquals(false, migratedSettings.liquidGlassEnabled)
         assertEquals("CW", migratedSettings.defaultMode)
         val profiles = roomDb.logProfileDao().getAllLogProfilesSync()
         assertEquals(1, profiles.size)

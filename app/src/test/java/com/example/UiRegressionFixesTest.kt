@@ -30,6 +30,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.data.effectiveLiquidGlassEnabled
 import com.example.ui.DxClusterViewModel
 import com.example.ui.components.CountryPickerDialog
 import com.example.ui.components.ios.IosBackButton
@@ -47,6 +48,7 @@ import com.example.ui.components.liquid.LiquidGlassSwitch
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.NetworkMonitor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -368,5 +370,36 @@ class UiRegressionFixesTest {
             NetworkMonitor.setOnlineForTesting(null)
             DxClusterViewModel.isAppLaunchConnection = prevLaunchFlag
         }
+    }
+
+    @Test
+    fun appDesignSelector_defaultsToAndroid_andSwitchesBetweenAndroidAndIos() {
+        val defaultSettings = com.example.data.AppSettings()
+        assertFalse("Default app design must be Android (liquidGlassEnabled = false)", defaultSettings.liquidGlassEnabled)
+        assertFalse("Effective default design must be Android", defaultSettings.effectiveLiquidGlassEnabled)
+
+        var selectedIos by mutableStateOf(false)
+        composeTestRule.setContent {
+            MyApplicationTheme(liquidGlassEnabled = selectedIos, animationsEnabled = false) {
+                com.example.ui.screens.AppDesignSelector(
+                    isIosDesignSelected = selectedIos,
+                    animationsEnabled = false,
+                    onDesignSelected = { selectedIos = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Android").assertExists()
+        composeTestRule.onNodeWithText("iOS").assertExists()
+
+        // Tap iOS to switch from Android design -> iOS design
+        composeTestRule.onNodeWithText("iOS").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Selecting iOS must enable iOS design", selectedIos)
+
+        // Tap Android to switch back from iOS design -> Android design
+        composeTestRule.onNodeWithText("Android").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse("Selecting Android must switch back to Android design", selectedIos)
     }
 }

@@ -76,7 +76,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_17_18 = object : androidx.room.migration.Migration(17, 18) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassEnabled INTEGER NOT NULL DEFAULT 0")
             }
         }
 
