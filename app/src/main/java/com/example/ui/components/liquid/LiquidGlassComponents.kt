@@ -1033,6 +1033,9 @@ fun LiquidGlassSwitch(
             pressProgressReleaseStiffness = 380f,
             minSettlePulseMs = 115L,
             settleReleaseThresholdFrac = 0.16f,
+            dragTrackStiffness = 2000f,
+            maxOvershootFraction = 0f,
+            useFrameSpringLoop = true,
             onDragStarted = {},
             onDragStopped = {},
             onDrag = { _, _ -> }
@@ -1067,7 +1070,6 @@ fun LiquidGlassSwitch(
                             val startFraction = if (currentChecked) 1f else 0f
                             var totalDragX = 0f
                             var totalDragY = 0f
-                            var dragStartOffsetX = 0f
                             var didDrag = false
                             var cancelled = false
                             val dragSlop = with(density) { 4.dp.toPx() }
@@ -1099,12 +1101,10 @@ fun LiquidGlassSwitch(
                                     }
                                     if (!didDrag && abs(totalDragX) >= dragSlop) {
                                         didDrag = true
-                                        dragStartOffsetX = totalDragX
                                     }
                                     if (didDrag) {
                                         change.consume()
-                                        val effectiveDragX = totalDragX - dragStartOffsetX * 0.5f
-                                        val deltaFrac = (if (isLtr) effectiveDragX else -effectiveDragX) / dragWidth.coerceAtLeast(1f)
+                                        val deltaFrac = (if (isLtr) totalDragX else -totalDragX) / dragWidth.coerceAtLeast(1f)
                                         val nextFrac = (startFraction + deltaFrac).fastCoerceIn(0f, 1f)
                                         fraction = nextFrac
                                         dampedDragAnimation.updateValue(nextFrac)
@@ -1139,7 +1139,7 @@ fun LiquidGlassSwitch(
                 .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
                 .clip(CircleShape)
                 .drawBehind {
-                    val v = dampedDragAnimation.value
+                    val v = dampedDragAnimation.value.fastCoerceIn(0f, 1f)
                     drawRect(lerp(trackColor, accentColor, v))
                 }
                 .size(64.dp, 28.dp)
@@ -1147,7 +1147,7 @@ fun LiquidGlassSwitch(
 
         val thumbModifier = Modifier
             .graphicsLayer {
-                val v = dampedDragAnimation.value
+                val v = dampedDragAnimation.value.fastCoerceIn(0f, 1f)
                 val pad = 2.dp.toPx()
                 translationX = if (isLtr) {
                     lerp(pad, pad + dragWidth, v)
@@ -1293,7 +1293,14 @@ fun LiquidGlassSlider(
                 initialScale = 1f,
                 pressedScale = 1.45f,
                 animationsEnabled = animationsEnabled,
-                onDragStarted = {},
+                minSettlePulseMs = 110L,
+                settleReleaseThresholdFrac = 0.08f,
+                dragTrackStiffness = 2000f,
+                maxOvershootFraction = 0f,
+                useFrameSpringLoop = true,
+                onDragStarted = {
+                    didDrag = true
+                },
                 onDragStopped = {
                     if (didDrag) {
                         val snapped = snapToStep(targetValue)
@@ -1325,6 +1332,15 @@ fun LiquidGlassSlider(
             }
         }
 
+        fun rawValueForX(x: Float): Float {
+            val ratio = (x / trackWidth.toFloat()).fastCoerceIn(0f, 1f)
+            return if (isLtr) {
+                valueRange.start + (valueRange.endInclusive - valueRange.start) * ratio
+            } else {
+                valueRange.endInclusive - (valueRange.endInclusive - valueRange.start) * ratio
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1335,19 +1351,6 @@ fun LiquidGlassSlider(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(trackColor)
-                    .pointerInput(animationScope, trackWidth, valueRange, steps) {
-                        detectTapGestures { pos ->
-                            val ratio = (pos.x / trackWidth).fastCoerceIn(0f, 1f)
-                            val raw = if (isLtr) {
-                                valueRange.start + (valueRange.endInclusive - valueRange.start) * ratio
-                            } else {
-                                valueRange.endInclusive - (valueRange.endInclusive - valueRange.start) * ratio
-                            }
-                            val snapped = snapToStep(raw)
-                            dampedDragAnimation.animateToValue(snapped)
-                            currentOnChange(snapped)
-                        }
-                    }
                     .height(6.dp)
                     .fillMaxWidth()
             )
@@ -1373,7 +1376,6 @@ fun LiquidGlassSlider(
                     .fastCoerceIn(0f, (trackWidth - size.width).coerceAtLeast(0f)) *
                     if (isLtr) 1f else -1f
             }
-            .then(dampedDragAnimation.modifier)
 
         if (canUseHardwareBackdrop) {
             Box(
@@ -1450,6 +1452,63 @@ fun LiquidGlassSlider(
                     .size(36.dp, 24.dp)
             )
         }
+
+        // Stationary full-bounds gesture layer: zero coordinate-space drift while thumb translates.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .pointerInput(dampedDragAnimation, trackWidth, valueRange, steps, isLtr) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        didDrag = true
+                        var moved = false
+                        var cancelled = false
+                        val startRaw = rawValueForX(down.position.x)
+                        var lastRaw = startRaw
+                        dampedDragAnimation.press()
+                        dampedDragAnimation.updateValue(startRaw)
+                        val startSnapped = snapToStep(startRaw)
+                        currentOnChange(startSnapped)
+                        val pointerId = down.id
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    change.consume()
+                                    break
+                                }
+                                if (!change.pressed) {
+                                    cancelled = true
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                if (delta != Offset.Zero) {
+                                    moved = true
+                                    change.consume()
+                                    lastRaw = rawValueForX(change.position.x)
+                                    dampedDragAnimation.updateValue(lastRaw)
+                                    currentOnChange(snapToStep(lastRaw))
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            cancelled = true
+                        } finally {
+                            val finalVal = snapToStep(lastRaw)
+                            didDrag = false
+                            dampedDragAnimation.settleAndRelease(finalVal, skipMinPulse = moved && !cancelled)
+                            if (!cancelled) {
+                                currentOnChange(finalVal)
+                            }
+                        }
+                    }
+                }
+        )
     }
 }
 
@@ -1547,6 +1606,8 @@ fun LiquidGlassBottomDock(
                 boostedScaleDampingRatio = 0.30f,
                 boostedScaleStiffness = 280f,
                 boostedPressedScale = 1.18f,
+                minSettlePulseMs = 140L,
+                settleReleaseThresholdFrac = 0.08f,
                 useFrameSpringLoop = true,
                 onDragStarted = {},
                 onDragStopped = {},
@@ -2047,6 +2108,11 @@ fun LiquidGlassSegmentedControl(
                 initialScale = 1f,
                 pressedScale = 1.16f,
                 animationsEnabled = animationsEnabled,
+                minSettlePulseMs = 110L,
+                settleReleaseThresholdFrac = 0.08f,
+                dragTrackStiffness = 1800f,
+                maxOvershootFraction = 0f,
+                useFrameSpringLoop = true,
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIdx = targetValue.fastRoundToInt().coerceIn(0, count - 1)
