@@ -1519,6 +1519,7 @@ fun LiquidGlassBottomDock(
                 valueStiffness = 560f,
                 scaleDampingRatio = 0.42f,
                 scaleStiffness = 300f,
+                useFrameSpringLoop = true,
                 onDragStarted = {},
                 onDragStopped = {},
                 onDrag = { _, _ -> }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -130,16 +132,14 @@ fun PremiumUpgradeDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { animateOutAndPerform(onDismissRequest) }
-                .padding(horizontal = 16.dp, vertical = 24.dp),
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center
         ) {
-            val screenHeight = maxHeight
-            val isCompact = screenHeight < 780.dp
             val isIosDesign = LocalLiquidGlassEnabled.current
 
             Surface(
                 modifier = Modifier
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 360.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
                     .graphicsLayer {
@@ -170,7 +170,7 @@ fun PremiumUpgradeDialog(
                         onUpgradeSuccess = { animateOutAndPerform(onUpgradeSuccess) },
                         billingManager = billingManager,
                         showDismissButtons = true,
-                        isCompact = isCompact
+                        isCompact = true
                     )
                 }
             }
@@ -196,7 +196,9 @@ fun PremiumUpgradeContent(
     val hasFreeTrial by billingManager.hasFreeTrial.collectAsState()
     val freeTrialDays by billingManager.freeTrialDays.collectAsState()
     val animationsEnabled = LocalLiquidGlassAnimations.current
+    val isIosDesign = LocalLiquidGlassEnabled.current
     val effectiveTrialDays = freeTrialDays.coerceAtLeast(1)
+    val uniformButtonHeight = if (isCompact) 40.dp else 42.dp
     val badgeLabel = when {
         !hasFreeTrial -> "PREMIUM"
         effectiveTrialDays == 7 -> "1-WEEK FREE TRIAL"
@@ -207,11 +209,11 @@ fun PremiumUpgradeContent(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (showDismissButtons) 18.dp else 0.dp,
-                vertical = if (showDismissButtons) (if (isCompact) 12.dp else 18.dp) else 0.dp
+                horizontal = if (showDismissButtons) 14.dp else 0.dp,
+                vertical = if (showDismissButtons) (if (isCompact) 10.dp else 14.dp) else 0.dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 10.dp)
     ) {
         // Top badge & close button row matching PremiumUpgradeView.swift
         Row(
@@ -224,7 +226,7 @@ fun PremiumUpgradeContent(
                 shape = CircleShape
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 4.dp else 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 3.dp else 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -244,17 +246,17 @@ fun PremiumUpgradeContent(
             }
 
             if (showDismissButtons && onDismissRequest != null) {
-                if (LocalLiquidGlassEnabled.current) {
+                if (isIosDesign) {
                     IosCloseButton(onClick = onDismissRequest)
                 } else {
                     IconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(if (isCompact) 34.dp else 38.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             Icons.Default.Close,
                             contentDescription = "Close",
-                            modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -264,7 +266,7 @@ fun PremiumUpgradeContent(
         // Title
         Text(
             text = if (hasFreeTrial) "Try Premium Free for $effectiveTrialDays Days" else "Upgrade to Premium",
-            fontSize = if (isCompact) 20.sp else 24.sp,
+            fontSize = if (isCompact) 19.sp else 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
@@ -276,9 +278,9 @@ fun PremiumUpgradeContent(
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         Icons.Default.Lock,
@@ -288,7 +290,7 @@ fun PremiumUpgradeContent(
                     )
                     Text(
                         text = "$featureTitle is a Premium feature",
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
@@ -298,27 +300,27 @@ fun PremiumUpgradeContent(
 
         Text(
             text = "Unlock full functionality for your amateur radio operations:",
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Start,
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Feature List matching iOS spacing and typography
+        // Feature List (concise in popup to keep dialog compact; detailed on full page)
         if (isCompact) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 CompactFeatureItem("Built-In DX Cluster with real-time spots")
-                CompactFeatureItem("Display & style customization (themes, colors)")
+                CompactFeatureItem("Display & style (themes, colors, iOS design)")
                 CompactFeatureItem("QRZ.com integration & log synchronization")
                 CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
                 CompactFeatureItem("Export & import ADIF / CSV log files")
             }
         } else {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 PremiumFeatureItem(
@@ -327,7 +329,7 @@ fun PremiumUpgradeContent(
                 )
                 PremiumFeatureItem(
                     title = "Display and Style Settings",
-                    description = "App themes, primary colors & animation toggles"
+                    description = "App themes, primary colors, iOS design & animations"
                 )
                 PremiumFeatureItem(
                     title = "QRZ.com integration:",
@@ -353,12 +355,10 @@ fun PremiumUpgradeContent(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp)
+            modifier = Modifier.fillMaxWidth()
         )
 
-        // Plan Cards matching iOS height, subtitles, and selection scale
+        // Plan Cards matching iOS subtitles and selection scale, compact height in popup
         val displayMonthly = monthlyPrice.ifBlank { "—" }
         val displayYearly = yearlyPrice.ifBlank { "—" }
         val selectedPriceLoaded = if (selectedPlanIsYearly) yearlyPrice.isNotBlank() else monthlyPrice.isNotBlank()
@@ -366,7 +366,7 @@ fun PremiumUpgradeContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 104.dp else 118.dp),
+                .height(if (isCompact) 98.dp else 112.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PlanCard(
@@ -377,6 +377,7 @@ fun PremiumUpgradeContent(
                 isSelected = !selectedPlanIsYearly,
                 onClick = { selectedPlanIsYearly = false },
                 animationsEnabled = animationsEnabled,
+                isCompact = isCompact,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -390,13 +391,14 @@ fun PremiumUpgradeContent(
                 isSelected = selectedPlanIsYearly,
                 onClick = { selectedPlanIsYearly = true },
                 animationsEnabled = animationsEnabled,
+                isCompact = isCompact,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             )
         }
 
-        // 1. Primary CTA Button
+        // 1. Primary CTA Button (uniform height with Maybe Later & Restore Purchases)
         Button(
             onClick = {
                 val activity = context.getActivity()
@@ -414,8 +416,9 @@ fun PremiumUpgradeContent(
             enabled = selectedPriceLoaded || monthlyPrice.isBlank() && yearlyPrice.isBlank(),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(uniformButtonHeight),
             shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             val targetPrice = if (selectedPlanIsYearly) "${yearlyPrice.ifBlank { "$24.90" }}/yr" else "${monthlyPrice.ifBlank { "$3.00" }}/mo"
@@ -439,22 +442,23 @@ fun PremiumUpgradeContent(
             } else {
                 "Payment of $targetPeriodPrice is charged to your Google Play account. Subscriptions renew automatically unless canceled at least 24 hours before the end of the current period in Google Play Store."
             },
-            fontSize = 10.5.sp,
-            lineHeight = 14.sp,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        // 3. "Maybe Later" BEFORE "Restore Purchases" matching iOS order
+        // 3. "Maybe Later" BEFORE "Restore Purchases" — identical button size
         if (showDismissButtons && onDismissRequest != null) {
             OutlinedButton(
                 onClick = onDismissRequest,
                 shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(uniformButtonHeight)
             ) {
                 Text(
                     text = "Maybe Later",
@@ -464,7 +468,7 @@ fun PremiumUpgradeContent(
             }
         }
 
-        // 4. "Restore Purchases" full-width capsule button
+        // 4. "Restore Purchases" full-width capsule button — identical button size
         if (showDismissButtons) {
             OutlinedButton(
                 onClick = {
@@ -482,10 +486,11 @@ fun PremiumUpgradeContent(
                     }
                 },
                 shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(uniformButtonHeight)
             ) {
                 Text(
                     text = "Restore Purchases",
@@ -495,45 +500,126 @@ fun PremiumUpgradeContent(
             }
         }
 
-        // 5. Legal links row opening external browser
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 2.dp)
-        ) {
-            Text(
-                text = "Privacy Policy",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable {
-                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
-                    }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-            Text(
-                text = "•",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Terms of Use",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable {
-                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
-                    }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-        }
-
         if (bottomContent != null) {
             bottomContent()
+        }
+
+        // 5. Legal links / buttons (Android design shows explicit capsule buttons; iOS shows sleek links)
+        if (!isIosDesign) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
+                    },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(uniformButtonHeight)
+                ) {
+                    Text(
+                        text = "Privacy Policy",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
+                    },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(uniformButtonHeight)
+                ) {
+                    Text(
+                        text = "Terms & Conditions",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.PRIVACY_POLICY_URL)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "Privacy Policy",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+                Text(
+                    text = "•",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            ExternalBrowserHelper.openUrl(context, PolicyUpdateChecker.TERMS_CONDITIONS_URL)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "Terms & Conditions",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -601,6 +687,7 @@ private fun PlanCard(
     isSelected: Boolean,
     onClick: () -> Unit,
     animationsEnabled: Boolean = true,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -623,58 +710,52 @@ private fun PlanCard(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = if (isCompact) 5.dp else 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             if (badgeText != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 2.dp)
+                    shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
                         text = badgeText,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
+                Spacer(modifier = Modifier.height(3.dp))
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.Center)
-                    .padding(top = if (badgeText != null) 20.dp else 4.dp, bottom = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = price,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2
-                )
-            }
+            Text(
+                text = title,
+                fontSize = if (isCompact) 11.5.sp else 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = price,
+                fontSize = if (isCompact) 17.5.sp else 20.sp,
+                lineHeight = if (isCompact) 22.sp else 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = subtitle,
+                fontSize = 9.5.sp,
+                lineHeight = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
         }
     }
 }

@@ -2601,8 +2601,10 @@ fun SettingsScreen(
                                                 }
                                             }
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(42.dp),
+                                        shape = CircleShape
                                     ) {
                                         Text("Restore Purchases")
                                     }
