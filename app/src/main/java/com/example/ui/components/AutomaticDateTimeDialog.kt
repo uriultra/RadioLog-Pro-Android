@@ -82,7 +82,7 @@ fun AutomaticDateTimeDialog(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = "Automatic Date & Time Required",
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(36.dp)
                             )
                         }

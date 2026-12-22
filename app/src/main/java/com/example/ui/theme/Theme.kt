@@ -36,8 +36,10 @@ private val DarkColorScheme =
     onSurfaceVariant = Color(0xFFC4C6CF),
     outline = Color(0xFF8E9099),
     outlineVariant = Color(0xFF44474E),
-    errorContainer = GeoErrorContainer,
-    onErrorContainer = GeoOnErrorContainer,
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
     surfaceTint = Color.Transparent
   )
 
