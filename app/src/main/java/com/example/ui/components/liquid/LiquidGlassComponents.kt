@@ -1438,6 +1438,9 @@ fun LiquidGlassSlider(
  * Captures and refracts live scrolling app content beneath the dock capsule, with an
  * interactive draggable chromatic-aberration lens pill over the active tab.
  */
+val LocalLiquidDockTabColorOverride = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+val LocalLiquidDockLensActiveProgress = androidx.compose.runtime.compositionLocalOf { 0f }
+
 @Composable
 fun LiquidGlassBottomDock(
     selectedTabIndex: Int,
@@ -1454,14 +1457,14 @@ fun LiquidGlassBottomDock(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val animationsEnabled = LocalLiquidGlassAnimations.current
     val containerColor = if (isDark) {
-        Color(0xFF1C1F26).copy(alpha = 0.36f)
+        Color(0xFF252934).copy(alpha = 0.62f)
     } else {
-        Color.White.copy(alpha = 0.38f)
+        Color.White.copy(alpha = 0.76f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = 0.24f)
     } else {
-        Color.Black.copy(alpha = 0.06f)
+        Color.Black.copy(alpha = 0.14f)
     }
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
@@ -1470,7 +1473,7 @@ fun LiquidGlassBottomDock(
     }
 
     val dockCapsuleBackdrop = rememberLayerBackdrop()
-    val tabsBackdrop = rememberLayerBackdrop()
+    val tintedTabsBackdrop = rememberLayerBackdrop()
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val currentSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
     val currentPagerPosition by rememberUpdatedState(pagerPosition)
@@ -1591,6 +1594,18 @@ fun LiquidGlassBottomDock(
                     exportedBackdrop = dockCapsuleBackdrop,
                     onDrawSurface = {
                         drawRect(containerColor)
+                        val strokePx = 1.dp.toPx()
+                        val half = strokePx / 2f
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                (size.height - strokePx).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                        )
                     }
                 )
         } else {
@@ -1727,22 +1742,51 @@ fun LiquidGlassBottomDock(
                     .height(54.dp)
             )
 
-            // 3. Foreground tab row captured at 1:1 into tabsBackdrop for crisp edge refraction
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .padding(horizontal = 4.dp)
-                    .graphicsLayer { translationX = panelOffset }
-                    .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(tabsBackdrop) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                content = tabContent
-            )
+            // 3. Foreground base tab row (visible outside the moving glass droplet).
+            val lensCoverage = if (canUseHardwareBackdrop) {
+                (dampedDragAnimation.pressProgress * 2.6f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            CompositionLocalProvider(
+                LocalLiquidDockLensActiveProgress provides lensCoverage,
+                LocalLiquidDockTabColorOverride provides null
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer { translationX = panelOffset },
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = tabContent
+                )
+            }
+
+            // 3b. Offscreen 1:1 primary-tinted tab layer captured into tintedTabsBackdrop.
+            // Sampled ONLY inside the crystal glass droplet so every pixel entering the lens turns primary.
+            if (canUseHardwareBackdrop) {
+                CompositionLocalProvider(
+                    LocalLiquidDockLensActiveProgress provides 0f,
+                    LocalLiquidDockTabColorOverride provides MaterialTheme.colorScheme.primary
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clearAndSetSemantics {}
+                            .alpha(0f)
+                            .layerBackdrop(tintedTabsBackdrop)
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .padding(horizontal = 4.dp)
+                            .graphicsLayer { translationX = panelOffset },
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = tabContent
+                    )
+                }
+            }
 
             // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs.
-            // Refracts live scrolled content + vertically pinched dock rim + 1:1 tabsBackdrop
-            // (zero shrink on tabs so center icons align pixel-perfectly with zero double-vision,
-            // while curved glass edges refract & magnify icons and dock outline with zero white wash).
+            // Refracts live scrolled content + vertically pinched dock rim + 1:1 primary-tinted tabs.
             if (canUseHardwareBackdrop) {
                 Box(
                     modifier = Modifier
@@ -1754,20 +1798,20 @@ fun LiquidGlassBottomDock(
                             } else {
                                 (tabsCount - 1 - dampedDragAnimation.value) * tabWidth
                             }
-                            alpha = if (progress > 0.005f) (progress * 1.6f).coerceIn(0f, 1f) else 0f
+                            alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
                         }
                         .drawBackdrop(
                             backdrop = rememberCombinedBackdrop(
                                 backdrop,
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
-                                    val sx = lerp(1f, 0.94f, progress)
-                                    val sy = lerp(1f, 0.78f, progress)
+                                    val sx = lerp(1f, 0.96f, progress)
+                                    val sy = lerp(1f, 0.74f, progress)
                                     scale(scaleX = sx, scaleY = sy) {
                                         drawDock()
                                     }
                                 },
-                                tabsBackdrop
+                                tintedTabsBackdrop
                             ),
                             shape = { CircleShape },
                             effects = {
