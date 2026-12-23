@@ -202,9 +202,25 @@ class DxClusterTest {
         assertEquals(false, DxClusterService.isNodePolicyRejection(invalidFreq!!))
 
         assertEquals(
-            listOf("dxspots.com", "nd4x.com"),
+            listOf("dxspots.com", "dxc.ai9t.com"),
             DxClusterService.SPOT_POST_NODES.take(2).map { it.host }
         )
+        assertEquals(
+            "dxc.ai9t.com",
+            DxClusterService.DEFAULT_NODES.first().host
+        )
+        assertEquals("SH/DX/60\r\n", DxClusterService.shDxCommand(DxClusterService.DEFAULT_NODES.first(), 60))
+        assertEquals("SH/DX 60\r\n", DxClusterService.shDxCommand(com.example.network.TelnetClusterNode("dxc.w1nr.net", 7300, "W1NR DXSpider"), 60))
+
+        // Verify CC-Cluster oldest-first history reverses cleanly to newest-first
+        val vmCc = com.example.ui.DxClusterViewModel(autoStart = false)
+        val oldestCc = DxClusterService.parseSpotLineDetailed("  7074.0  DL1OLD      23-Dec-2026 0700Z  FT8        <W3LPL>")!!
+        val newestCc = DxClusterService.parseSpotLineDetailed(" 14074.0  K1NEW       23-Dec-2026 0714Z  FT8        <HB9BQP>")!!
+        vmCc.addIncomingHistorySpot(oldestCc.spot)
+        vmCc.addIncomingHistorySpot(newestCc.spot)
+        vmCc.flushStagedSpots()
+        assertEquals("K1NEW", vmCc.spots.value[0].dxCall)
+        assertEquals("DL1OLD", vmCc.spots.value[1].dxCall)
 
         val vm = com.example.ui.DxClusterViewModel(autoStart = false)
         val livePosted = DxClusterService.parseSpotLineDetailed("DX de 4X5DX:     14074.0  K1ABC        FT8        1835Z")!!
@@ -221,5 +237,108 @@ class DxClusterTest {
         vm.flushStagedSpots()
         assertEquals("K1ABC", vm.spots.value[0].dxCall)
         assertEquals("DL1XYZ", vm.spots.value[1].dxCall)
+    }
+
+    @Test
+    fun testPostSpotHandlesDelayedEchoDuplicateSuppressionAndFreshShDxVerification() = kotlinx.coroutines.runBlocking {
+        val nowUtc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val dateFmt = java.text.SimpleDateFormat("d-MMM-yyyy", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val todayStr = dateFmt.format(nowUtc.time)
+        val dupCal = (nowUtc.clone() as java.util.Calendar).apply { add(java.util.Calendar.MINUTE, -5) }
+        val dupTime = String.format(java.util.Locale.US, "%02d%02dZ", dupCal.get(java.util.Calendar.HOUR_OF_DAY), dupCal.get(java.util.Calendar.MINUTE))
+        val dupDateStr = dateFmt.format(dupCal.time)
+        val nowTime = String.format(java.util.Locale.US, "%02d%02dZ", nowUtc.get(java.util.Calendar.HOUR_OF_DAY), nowUtc.get(java.util.Calendar.MINUTE))
+
+        fun runMockNode(handler: (String, java.io.PrintWriter) -> Unit): com.example.network.SpotPostResult {
+            val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+            val port = server.localPort
+            val thread = Thread {
+                try {
+                    server.accept().use { sock ->
+                        val reader = java.io.BufferedReader(java.io.InputStreamReader(sock.getInputStream()))
+                        val writer = java.io.PrintWriter(java.io.OutputStreamWriter(sock.getOutputStream()), true)
+                        writer.print("Please enter your call: \r\n\r\nlogin: ")
+                        writer.flush()
+                        reader.readLine()
+                        writer.print("Hello Unknown Name.\r\n4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                        writer.flush()
+                        while (true) {
+                            val cmd = reader.readLine() ?: break
+                            if (cmd.equals("QUIT", ignoreCase = true)) break
+                            handler(cmd, writer)
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    server.close()
+                }
+            }
+            thread.start()
+            val node = com.example.network.TelnetClusterNode("127.0.0.1", port, "AE5E CC-Cluster")
+            return try {
+                kotlinx.coroutines.runBlocking {
+                    DxClusterService.postSpotDetailed(
+                        deCall = "4X5DX",
+                        dxCall = "4X5DX",
+                        frequency = 14250.0,
+                        info = "test",
+                        nodes = listOf(node)
+                    )
+                }
+            } finally {
+                thread.join(2000)
+            }
+        }
+
+        // 1. Echo arriving 800ms after bare prompt must still succeed (old 600ms timeout missed it)
+        val delayedResult = runMockNode { cmd, writer ->
+            if (cmd.startsWith("DX ")) {
+                writer.print("4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                writer.flush()
+                Thread.sleep(800)
+                writer.print("DX de 4X5DX:     14250.0  4X5DX        test                           $nowTime\r\n")
+                writer.flush()
+            }
+        }
+        assertEquals(true, delayedResult is com.example.network.SpotPostResult.Success)
+
+        // 2. Silent duplicate drop (bare prompt + SH/DX 4X5DX showing spot from 5 min ago today)
+        val dupResult = runMockNode { cmd, writer ->
+            when {
+                cmd.startsWith("DX ") -> {
+                    writer.print("4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                    writer.flush()
+                }
+                cmd.equals("SH/DX 4X5DX", ignoreCase = true) -> {
+                    writer.print("Search ended 29-Nov-2026 0215Z\r\n")
+                    writer.print(" 14250.0  4X5DX       $dupDateStr $dupTime  test. please ignore       <4X5DX>\r\n")
+                    writer.print("4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                    writer.flush()
+                }
+            }
+        }
+        assertEquals(
+            com.example.network.SpotPostResult.Failure("This spot was already posted recently (duplicate)."),
+            dupResult
+        )
+
+        // 3. Bare prompt + SH/DX 4X5DX showing fresh spot from right now must succeed
+        val freshShDxResult = runMockNode { cmd, writer ->
+            when {
+                cmd.startsWith("DX ") -> {
+                    writer.print("4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                    writer.flush()
+                }
+                cmd.equals("SH/DX 4X5DX", ignoreCase = true) -> {
+                    writer.print("Search ended 29-Nov-2026 0215Z\r\n")
+                    writer.print(" 14250.0  4X5DX       $todayStr $nowTime  test                           <4X5DX>\r\n")
+                    writer.print("4X5DX de AE5E $todayStr $nowTime   CCC >\r\n")
+                    writer.flush()
+                }
+            }
+        }
+        assertEquals(true, freshShDxResult is com.example.network.SpotPostResult.Success)
     }
 }

@@ -293,11 +293,12 @@ class DxClusterViewModel @JvmOverloads constructor(
                         }
                         if (!loginAccepted) break
 
-                        // Request initial history once (newest-first on DXSpider, matching DXWatch & Holy Cluster)
+                        // Request initial history once (CC-Cluster uses SH/DX/60, DXSpider uses SH/DX 60)
                         synchronized(writer) {
-                            writer.print("SH/DX 60\r\n")
+                            writer.print(DxClusterService.shDxCommand(node, 60))
                             writer.flush()
                         }
+                        Log.d("DxClusterViewModel", "Connected to ${node.host}:${node.port} as $loginCall")
 
                         _isConnected.value = true
                         _connectionStatus.value = "Telnet: ${node.name} (Live)"
@@ -339,7 +340,7 @@ class DxClusterViewModel @JvmOverloads constructor(
                                 } else if (idleMs > 25_000L) {
                                     try {
                                         synchronized(currentWriter) {
-                                            currentWriter.print("SH/DX 15\r\n")
+                                            currentWriter.print(DxClusterService.shDxCommand(node, 15))
                                             currentWriter.flush()
                                         }
                                     } catch (e: Exception) {
@@ -507,10 +508,16 @@ class DxClusterViewModel @JvmOverloads constructor(
             stagedHistorySpots.clear()
             liveCopy to histCopy
         }
+        // CC-Cluster emits SH/DX oldest-first while DXSpider emits newest-first; normalize to newest-first.
+        val orderedHistory = if (historyBatch.size >= 2 && DxClusterService.isOlderThanWrapAware(historyBatch.first(), historyBatch.last())) {
+            historyBatch.asReversed()
+        } else {
+            historyBatch
+        }
         _spots.update { current ->
             var updated = current
-            if (historyBatch.isNotEmpty()) {
-                updated = mergeSpotBatch(updated, historyBatch, bumpExisting = false)
+            if (orderedHistory.isNotEmpty()) {
+                updated = mergeSpotBatch(updated, orderedHistory, bumpExisting = false)
             }
             if (liveBatch.isNotEmpty()) {
                 updated = mergeSpotBatch(updated, liveBatch, bumpExisting = true)
@@ -553,9 +560,11 @@ class DxClusterViewModel @JvmOverloads constructor(
         if (_isConnected.value && writer != null) {
             _error.value = null
             viewModelScope.launch(Dispatchers.IO) {
+                val node = activeNode
                 val writeFailed = try {
                     synchronized(writer) {
-                        writer.print("SH/DX 60\r\n")
+                        val cmd = if (node != null) DxClusterService.shDxCommand(node, 60) else "SH/DX 60\r\n"
+                        writer.print(cmd)
                         writer.flush()
                     }
                     writer.checkError()
@@ -624,7 +633,7 @@ class DxClusterViewModel @JvmOverloads constructor(
                             val baseCall = com.example.util.CallsignHelper.extractBaseCallsign(cleanDx)
                             val country = com.example.network.getPrefixData(baseCall)["country"] ?: ""
                             DxSpot(
-                                id = System.currentTimeMillis(),
+                                id = DxClusterService.nextSpotId(),
                                 deCall = loginDe,
                                 dxCall = cleanDx,
                                 frequency = frequency,
@@ -639,10 +648,12 @@ class DxClusterViewModel @JvmOverloads constructor(
                         viewModelScope.launch(Dispatchers.IO) {
                             delay(2000L)
                             val currentWriter = activeWriter
+                            val currentNode = activeNode
                             if (_isConnected.value && currentWriter != null) {
                                 val writeFailed = try {
                                     synchronized(currentWriter) {
-                                        currentWriter.print("SH/DX 15\r\n")
+                                        val syncCmd = if (currentNode != null) DxClusterService.shDxCommand(currentNode, 15) else "SH/DX 15\r\n"
+                                        currentWriter.print(syncCmd)
                                         currentWriter.flush()
                                     }
                                     currentWriter.checkError()

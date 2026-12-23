@@ -33,21 +33,30 @@ sealed class SpotPostResult {
 object DxClusterService {
     private const val TAG = "DxClusterService"
 
-    // Verified global open-spotting DXSpider Telnet nodes (high ports first to avoid carrier port-23 blocks)
-    // whose global spot feed matches DXWatch & Holy Cluster.
+    private fun logD(msg: String) {
+        try { Log.d(TAG, msg) } catch (_: Throwable) {}
+    }
+
+    private fun logW(msg: String) {
+        try { Log.w(TAG, msg) } catch (_: Throwable) {}
+    }
+
+    // Verified global live-streaming nodes: AI9T CC-Cluster first (healthy 21d uptime, carries self-spots,
+    // full DXWatch parity), followed by healthy DXSpider nodes (WA9PIE demoted due to OOM fork errors).
     val DEFAULT_NODES = listOf(
-        TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider"),
-        TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("dxc.ai9t.com", 7300, "AI9T CC-Cluster"),
         TelnetClusterNode("dxc.w1nr.net", 7300, "W1NR DXSpider"),
         TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
         TelnetClusterNode("sk3w.se", 8000, "SK3W DXSpider"),
+        TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider"),
         TelnetClusterNode("w3lpl.net", 23, "W3LPL DXSpider")
     )
 
     // Dedicated open no-registration posting nodes (CC-Cluster first), isolated from the live stream.
     val SPOT_POST_NODES = listOf(
         TelnetClusterNode("dxspots.com", 7300, "AE5E CC-Cluster"),
-        TelnetClusterNode("nd4x.com", 7373, "ND4X CC-Cluster"),
+        TelnetClusterNode("dxc.ai9t.com", 7300, "AI9T CC-Cluster"),
         TelnetClusterNode("dxspots.com", 23, "AE5E CC-Cluster"),
         TelnetClusterNode("dxc.w1nr.net", 7300, "W1NR DXSpider"),
         TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
@@ -56,6 +65,14 @@ object DxClusterService {
     )
 
     private val idCounter = AtomicLong(System.currentTimeMillis())
+
+    fun nextSpotId(): Long = idCounter.incrementAndGet()
+
+    fun isCcClusterNode(node: TelnetClusterNode): Boolean =
+        node.name.contains("CC-Cluster", ignoreCase = true)
+
+    fun shDxCommand(node: TelnetClusterNode, limit: Int): String =
+        if (isCcClusterNode(node)) "SH/DX/$limit\r\n" else "SH/DX $limit\r\n"
 
     // Standard Live DX spot pattern:
     // "DX de <DE_CALL>:  <FREQ>  <DX_CALL>  [<COMMENTS>]  <TIME>Z [<GRID>]"
@@ -321,13 +338,46 @@ object DxClusterService {
         return digits.take(6).padEnd(6, '0').toIntOrNull() ?: 0
     }
 
-    private fun isOlderThanWrapAware(first: DxSpot, last: DxSpot): Boolean {
+    internal fun isOlderThanWrapAware(first: DxSpot, last: DxSpot): Boolean {
         val t1 = timeSortKey(first)
         val t2 = timeSortKey(last)
         if (t1 == t2) return false
         // Handle UTC midnight wrap (e.g. 23:55 vs 00:05)
         val diff = t2 - t1
         return diff in 1..43_0000
+    }
+
+    private val spotDateRegex = Regex("""(\d{1,2}-[A-Za-z]{3}-\d{4})""")
+
+    internal fun isSpotLineFromTodayUtc(rawLine: String, nowUtc: java.util.Calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))): Boolean {
+        val match = spotDateRegex.find(rawLine) ?: return true
+        val dateToken = match.groupValues[1]
+        val sdf = java.text.SimpleDateFormat("d-MMM-yyyy", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val parsed = try {
+            sdf.parse(dateToken) ?: return true
+        } catch (_: Exception) {
+            return true
+        }
+        val spotCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            time = parsed
+        }
+        return spotCal.get(java.util.Calendar.YEAR) == nowUtc.get(java.util.Calendar.YEAR) &&
+            spotCal.get(java.util.Calendar.DAY_OF_YEAR) == nowUtc.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    internal fun spotAgeMinutesUtc(rawTime: String?, nowUtc: java.util.Calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))): Int? {
+        val digits = rawTime?.filter { it.isDigit() }.orEmpty()
+        if (digits.length < 4) return null
+        val hh = digits.substring(0, 2).toIntOrNull() ?: return null
+        val mm = digits.substring(2, 4).toIntOrNull() ?: return null
+        val spotTotalMin = hh * 60 + mm
+        val nowTotalMin = nowUtc.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowUtc.get(java.util.Calendar.MINUTE)
+        var diff = nowTotalMin - spotTotalMin
+        if (diff < -720) diff += 1440
+        if (diff > 720) diff -= 1440
+        return diff
     }
 
     /**
@@ -361,7 +411,7 @@ object DxClusterService {
                     continue
                 }
 
-                writer.print("SH/DX $limit\r\n")
+                writer.print(shDxCommand(node, limit))
                 writer.flush()
 
                 val readStart = System.currentTimeMillis()
@@ -396,7 +446,7 @@ object DxClusterService {
                     break
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Failed fetching spots from ${node.host}:${node.port}: ${e.message}")
+                logW("Failed fetching spots from ${node.host}:${node.port}: ${e.message}")
             } finally {
                 try {
                     socket?.close()
@@ -421,7 +471,8 @@ object DxClusterService {
         dxCall: String,
         frequency: Double,
         info: String,
-        excludeHost: String? = null
+        excludeHost: String? = null,
+        nodes: List<TelnetClusterNode> = SPOT_POST_NODES
     ): SpotPostResult = withContext(Dispatchers.IO) {
         val loginCall = normalizeLoginCallsign(deCall)
         val cleanDx = sanitizeTelnetField(dxCall, maxLength = 20, allowSpaces = false).uppercase(Locale.US)
@@ -433,10 +484,10 @@ object DxClusterService {
         }
 
         val orderedNodes = if (excludeHost != null) {
-            SPOT_POST_NODES.filterNot { it.host.equals(excludeHost, ignoreCase = true) }
-                .ifEmpty { SPOT_POST_NODES }
+            nodes.filterNot { it.host.equals(excludeHost, ignoreCase = true) }
+                .ifEmpty { nodes }
         } else {
-            SPOT_POST_NODES
+            nodes
         }
 
         val formattedFreq = String.format(Locale.US, "%.1f", frequency)
@@ -529,23 +580,28 @@ object DxClusterService {
                             }
                         }
                     } else {
-                        if (promptSeenAt > 0L && (System.currentTimeMillis() - promptSeenAt) >= 600L) {
+                        if (promptSeenAt > 0L && (System.currentTimeMillis() - promptSeenAt) >= 1200L) {
                             break
                         }
                         Thread.sleep(40)
                     }
                 }
 
-                // Never treat a bare prompt as confirmed success: verify via SH/DX 5 if no live echo arrived.
+                // Never treat a bare prompt as confirmed success: verify via callsign lookup on CC-Cluster
+                // (or SH/DX 10 on DXSpider) so both fresh landings and silent duplicate suppressions are detected.
+                var recentDuplicateDetected = false
                 if (echoedSpot == null && promptSeenAt > 0L) {
-                    writer.print("SH/DX 5\r\n")
+                    val verifyCmd = if (isCcClusterNode(node)) "SH/DX $cleanDx\r\n" else "SH/DX 10\r\n"
+                    writer.print(verifyCmd)
                     writer.flush()
                     if (!writer.checkError()) {
                         val verifyStart = System.currentTimeMillis()
                         var lastSpotAt = 0L
-                        var promptAfterSpots = false
+                        var promptAfterOutput = false
+                        var sawSearchEnded = false
                         val verifyBuf = StringBuilder()
-                        while (System.currentTimeMillis() - verifyStart < 2000L) {
+                        val matchingSpots = mutableListOf<Pair<String, DxSpot>>()
+                        while (System.currentTimeMillis() - verifyStart < 2500L) {
                             if (reader.ready()) {
                                 val ch = reader.read()
                                 if (ch == -1) break
@@ -561,26 +617,46 @@ object DxClusterService {
                                                 abs((parsed.spot.frequency ?: 0.0) - frequency) < 2.0 &&
                                                 CallsignHelper.extractBaseCallsign(parsed.spot.deCall.orEmpty()).equals(loginCall, ignoreCase = true)
                                             ) {
-                                                echoedSpot = parsed.spot
+                                                matchingSpots.add(line to parsed.spot)
+                                            }
+                                        } else {
+                                            if (line.contains("search ended", ignoreCase = true)) {
+                                                sawSearchEnded = true
+                                            }
+                                            if ((lastSpotAt > 0L || sawSearchEnded) && isClusterPromptLine(line)) {
+                                                promptAfterOutput = true
                                                 break
                                             }
-                                        } else if (lastSpotAt > 0L && isClusterPromptLine(line)) {
-                                            promptAfterSpots = true
-                                            break
                                         }
                                     }
                                 } else {
                                     verifyBuf.append(c)
-                                    if (lastSpotAt > 0L && isClusterPromptLine(verifyBuf.toString())) {
-                                        promptAfterSpots = true
+                                    if ((lastSpotAt > 0L || sawSearchEnded) && isClusterPromptLine(verifyBuf.toString())) {
+                                        promptAfterOutput = true
                                         break
                                     }
                                 }
                             } else {
-                                if (promptAfterSpots || (lastSpotAt > 0L && (System.currentTimeMillis() - lastSpotAt) >= 500L)) {
+                                if (promptAfterOutput || (lastSpotAt > 0L && (System.currentTimeMillis() - lastSpotAt) >= 500L)) {
                                     break
                                 }
                                 Thread.sleep(40)
+                            }
+                        }
+
+                        if (matchingSpots.isNotEmpty()) {
+                            val nowUtc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            val freshOrDup = matchingSpots.asReversed().firstOrNull { (rawLine, spot) ->
+                                isSpotLineFromTodayUtc(rawLine, nowUtc) &&
+                                    (spotAgeMinutesUtc(spot.time, nowUtc)?.let { it in -1..60 } == true)
+                            }
+                            if (freshOrDup != null) {
+                                val ageMin = spotAgeMinutesUtc(freshOrDup.second.time, nowUtc)
+                                if (ageMin != null && ageMin in -1..1) {
+                                    echoedSpot = freshOrDup.second
+                                } else if (ageMin != null && ageMin in 2..60) {
+                                    recentDuplicateDetected = true
+                                }
                             }
                         }
                     }
@@ -595,12 +671,17 @@ object DxClusterService {
                     continue
                 }
                 if (echoedSpot != null) {
+                    logD("Spot for $cleanDx confirmed via ${node.host}:${node.port}")
                     return@withContext SpotPostResult.Success(echoedSpot)
                 }
-                Log.w(TAG, "Node ${node.host}:${node.port} did not confirm spot for $cleanDx; trying next node")
+                if (recentDuplicateDetected) {
+                    logD("Duplicate spot for $cleanDx suppressed by ${node.host}:${node.port}")
+                    return@withContext SpotPostResult.Failure("This spot was already posted recently (duplicate).")
+                }
+                logW("Node ${node.host}:${node.port} did not confirm spot for $cleanDx; trying next node")
                 lastError = lastError ?: "Node ${node.name} did not confirm the spot."
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to post spot to ${node.host}:${node.port}: ${e.message}")
+                logW("Failed to post spot to ${node.host}:${node.port}: ${e.message}")
                 lastError = "Failed to connect to ${node.name}."
             } finally {
                 try {

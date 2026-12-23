@@ -427,8 +427,11 @@ fun EmbeddedDxClusterScreen(
                     dxCall = dxCall,
                     frequency = freq,
                     info = info,
-                    onSuccess = { 
+                    onSuccess = {
                         showAddDialog = false
+                        coroutineScope.launch {
+                            if (animationsEnabled) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+                        }
                         android.widget.Toast.makeText(context, "Spot posted successfully!", android.widget.Toast.LENGTH_SHORT).show()
                     },
                     onError = { err ->
