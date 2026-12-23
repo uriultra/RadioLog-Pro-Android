@@ -191,4 +191,35 @@ class DxClusterTest {
         assertEquals("KC0VYS", wb0sft?.spot?.deCall)
         assertEquals("SP4 Davis SP Event wb0sft.org", wb0sft?.spot?.info)
     }
+
+    @Test
+    fun testCcClusterPromptRejectionAndHistoryPreservesNewerLiveSpots() {
+        assertEquals(true, DxClusterService.isClusterPromptLine("4X5DX de AE5E 23-Dec-2026 0615Z   CCC >"))
+        assertEquals(true, DxClusterService.isClusterPromptLine("4X5DX de ND4X 23-Dec-2026 0615Z   CCC>"))
+
+        val invalidFreq = DxClusterService.extractSpotRejectionReason("Error - invalid frequency")
+        assertEquals("Frequency is not in an amateur radio band.", invalidFreq)
+        assertEquals(false, DxClusterService.isNodePolicyRejection(invalidFreq!!))
+
+        assertEquals(
+            listOf("dxspots.com", "nd4x.com"),
+            DxClusterService.SPOT_POST_NODES.take(2).map { it.host }
+        )
+
+        val vm = com.example.ui.DxClusterViewModel(autoStart = false)
+        val livePosted = DxClusterService.parseSpotLineDetailed("DX de 4X5DX:     14074.0  K1ABC        FT8        1835Z")!!
+        val olderSpot = DxClusterService.parseSpotLineDetailed("  7074.0  DL1XYZ      22-Dec-2026 1830Z  FT8        <W3LPL>")!!
+        vm.addIncomingHistorySpot(olderSpot.spot)
+        vm.flushStagedSpots()
+        vm.addIncomingSpot(livePosted.spot)
+        vm.flushStagedSpots()
+        assertEquals("K1ABC", vm.spots.value[0].dxCall)
+
+        // Subsequent keepalive SH/DX repeating the older spot must NOT bump it above the newer live/posted spot
+        val repeatedOlder = DxClusterService.parseSpotLineDetailed("  7074.0  DL1XYZ      22-Dec-2026 1830Z  FT8        <W3LPL>")!!
+        vm.addIncomingHistorySpot(repeatedOlder.spot)
+        vm.flushStagedSpots()
+        assertEquals("K1ABC", vm.spots.value[0].dxCall)
+        assertEquals("DL1XYZ", vm.spots.value[1].dxCall)
+    }
 }

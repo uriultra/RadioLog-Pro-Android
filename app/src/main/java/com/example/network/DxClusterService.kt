@@ -38,9 +38,21 @@ object DxClusterService {
     val DEFAULT_NODES = listOf(
         TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider"),
         TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("dxc.w1nr.net", 7300, "W1NR DXSpider"),
         TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
         TelnetClusterNode("sk3w.se", 8000, "SK3W DXSpider"),
         TelnetClusterNode("w3lpl.net", 23, "W3LPL DXSpider")
+    )
+
+    // Dedicated open no-registration posting nodes (CC-Cluster first), isolated from the live stream.
+    val SPOT_POST_NODES = listOf(
+        TelnetClusterNode("dxspots.com", 7300, "AE5E CC-Cluster"),
+        TelnetClusterNode("nd4x.com", 7373, "ND4X CC-Cluster"),
+        TelnetClusterNode("dxspots.com", 23, "AE5E CC-Cluster"),
+        TelnetClusterNode("dxc.w1nr.net", 7300, "W1NR DXSpider"),
+        TelnetClusterNode("dxcluster.pl", 7300, "SR4DXC DXSpider"),
+        TelnetClusterNode("w3lpl.net", 7373, "W3LPL DXSpider"),
+        TelnetClusterNode("dxc.wa9pie.net", 8000, "WA9PIE DXSpider")
     )
 
     private val idCounter = AtomicLong(System.currentTimeMillis())
@@ -189,6 +201,8 @@ object DxClusterService {
         if (lower.isEmpty()) return false
         return lower.contains("dxspider >") ||
             lower.contains("dxspider>") ||
+            lower.contains("ccc >") ||
+            lower.contains("ccc>") ||
             lower.contains("arc6>") ||
             (lower.contains(" de ") && lower.endsWith(">"))
     }
@@ -199,16 +213,21 @@ object DxClusterService {
         if (trimmed.startsWith("DX de ", ignoreCase = true)) return null
         val lower = trimmed.lowercase(Locale.US)
         return when {
-            lower.contains("not in band") -> "Frequency is not in an amateur radio band."
-            lower.contains("need to be registered") || lower.contains("not registered") ->
+            lower.contains("not in band") || lower.contains("invalid frequency") ->
+                "Frequency is not in an amateur radio band."
+            lower.contains("need to be registered") || lower.contains("not registered") || lower.contains("must be registered") ->
                 "This cluster node requires callsign registration to post spots."
-            lower.contains("duplicate") -> "This spot was already posted recently (duplicate)."
+            lower.contains("duplicate") || lower.contains("dupe") ->
+                "This spot was already posted recently (duplicate)."
             lower.contains("too soon") -> "Please wait a moment before posting another spot."
             lower.contains("usage: dx") || lower.contains("need a callsign") ->
                 "Invalid spot format. Please check the frequency and callsigns."
             lower.contains("invalid") || lower.contains("bad ") ->
                 trimmed.take(120)
-            lower.contains("sorry") ||
+            lower.contains("error -") ||
+                lower.contains("error:") ||
+                lower.contains("rejected") ||
+                lower.contains("sorry") ||
                 lower.contains("not allowed") ||
                 lower.contains("denied") ||
                 lower.contains("ignored") ||
@@ -240,6 +259,16 @@ object DxClusterService {
                 promptBuffer.append(ch.toChar())
                 val lower = promptBuffer.toString().lowercase(Locale.US)
                 if (lower.contains("login:") || lower.contains("call:") || lower.contains("callsign:") || lower.contains("enter your call")) {
+                    val drainEnd = System.currentTimeMillis() + 80L
+                    while (System.currentTimeMillis() < drainEnd) {
+                        if (reader.ready()) {
+                            val ch2 = reader.read()
+                            if (ch2 == -1) break
+                            promptBuffer.append(ch2.toChar())
+                        } else {
+                            Thread.sleep(15)
+                        }
+                    }
                     break
                 }
             } else {
@@ -276,7 +305,7 @@ object DxClusterService {
                     if (isClusterPromptLine(partial)) return true
                 }
             } else {
-                if (sawWelcome && (System.currentTimeMillis() - startTime) > 700) {
+                if (sawWelcome && (System.currentTimeMillis() - startTime) > 1600) {
                     return true
                 }
                 Thread.sleep(40)
@@ -404,10 +433,10 @@ object DxClusterService {
         }
 
         val orderedNodes = if (excludeHost != null) {
-            DEFAULT_NODES.filterNot { it.host.equals(excludeHost, ignoreCase = true) } +
-                DEFAULT_NODES.filter { it.host.equals(excludeHost, ignoreCase = true) }
+            SPOT_POST_NODES.filterNot { it.host.equals(excludeHost, ignoreCase = true) }
+                .ifEmpty { SPOT_POST_NODES }
         } else {
-            DEFAULT_NODES
+            SPOT_POST_NODES
         }
 
         val formattedFreq = String.format(Locale.US, "%.1f", frequency)
@@ -439,9 +468,10 @@ object DxClusterService {
                     continue
                 }
 
-                // Drain any remaining greeting lines briefly before posting
+                // Drain any remaining greeting lines/prompts briefly before posting
+                Thread.sleep(300)
                 while (reader.ready()) {
-                    if (reader.readLine() == null) break
+                    if (reader.read() == -1) break
                 }
 
                 writer.print(cmd)
@@ -468,7 +498,8 @@ object DxClusterService {
                                 val parsed = parseSpotLineDetailed(line)
                                 if (parsed != null && !parsed.isHistoryLine &&
                                     parsed.spot.dxCall.equals(cleanDx, ignoreCase = true) &&
-                                    abs((parsed.spot.frequency ?: 0.0) - frequency) < 2.0
+                                    abs((parsed.spot.frequency ?: 0.0) - frequency) < 2.0 &&
+                                    CallsignHelper.extractBaseCallsign(parsed.spot.deCall.orEmpty()).equals(loginCall, ignoreCase = true)
                                 ) {
                                     echoedSpot = parsed.spot
                                     break
@@ -498,10 +529,60 @@ object DxClusterService {
                             }
                         }
                     } else {
-                        if (promptSeenAt > 0L && (System.currentTimeMillis() - promptSeenAt) >= 400L) {
+                        if (promptSeenAt > 0L && (System.currentTimeMillis() - promptSeenAt) >= 600L) {
                             break
                         }
                         Thread.sleep(40)
+                    }
+                }
+
+                // Never treat a bare prompt as confirmed success: verify via SH/DX 5 if no live echo arrived.
+                if (echoedSpot == null && promptSeenAt > 0L) {
+                    writer.print("SH/DX 5\r\n")
+                    writer.flush()
+                    if (!writer.checkError()) {
+                        val verifyStart = System.currentTimeMillis()
+                        var lastSpotAt = 0L
+                        var promptAfterSpots = false
+                        val verifyBuf = StringBuilder()
+                        while (System.currentTimeMillis() - verifyStart < 2000L) {
+                            if (reader.ready()) {
+                                val ch = reader.read()
+                                if (ch == -1) break
+                                val c = ch.toChar()
+                                if (c == '\n' || c == '\r') {
+                                    val line = verifyBuf.toString().trim()
+                                    verifyBuf.setLength(0)
+                                    if (line.isNotEmpty()) {
+                                        val parsed = parseSpotLineDetailed(line)
+                                        if (parsed != null) {
+                                            lastSpotAt = System.currentTimeMillis()
+                                            if (parsed.spot.dxCall.equals(cleanDx, ignoreCase = true) &&
+                                                abs((parsed.spot.frequency ?: 0.0) - frequency) < 2.0 &&
+                                                CallsignHelper.extractBaseCallsign(parsed.spot.deCall.orEmpty()).equals(loginCall, ignoreCase = true)
+                                            ) {
+                                                echoedSpot = parsed.spot
+                                                break
+                                            }
+                                        } else if (lastSpotAt > 0L && isClusterPromptLine(line)) {
+                                            promptAfterSpots = true
+                                            break
+                                        }
+                                    }
+                                } else {
+                                    verifyBuf.append(c)
+                                    if (lastSpotAt > 0L && isClusterPromptLine(verifyBuf.toString())) {
+                                        promptAfterSpots = true
+                                        break
+                                    }
+                                }
+                            } else {
+                                if (promptAfterSpots || (lastSpotAt > 0L && (System.currentTimeMillis() - lastSpotAt) >= 500L)) {
+                                    break
+                                }
+                                Thread.sleep(40)
+                            }
+                        }
                     }
                 }
 
@@ -513,9 +594,11 @@ object DxClusterService {
                 if (promptSeenAt == -1L) {
                     continue
                 }
-                if (echoedSpot != null || promptSeenAt > 0L) {
+                if (echoedSpot != null) {
                     return@withContext SpotPostResult.Success(echoedSpot)
                 }
+                Log.w(TAG, "Node ${node.host}:${node.port} did not confirm spot for $cleanDx; trying next node")
+                lastError = lastError ?: "Node ${node.name} did not confirm the spot."
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to post spot to ${node.host}:${node.port}: ${e.message}")
                 lastError = "Failed to connect to ${node.name}."
