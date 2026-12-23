@@ -388,7 +388,10 @@ fun EmbeddedDxClusterScreen(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)
                 ) {
                     if (isIosDesign) {
-                        itemsIndexed(filteredSpots) { index, spot ->
+                        itemsIndexed(
+                            items = filteredSpots,
+                            key = { index, spot -> spot.id ?: "${index}_${spot.dxCall}_${spot.frequency}_${spot.time}" }
+                        ) { index, spot ->
                             val rowShape = iosInsetGroupedListShape(index, filteredSpots.size)
                             Column(
                                 modifier = Modifier
@@ -404,7 +407,10 @@ fun EmbeddedDxClusterScreen(
                             }
                         }
                     } else {
-                        items(filteredSpots) { spot ->
+                        itemsIndexed(
+                            items = filteredSpots,
+                            key = { index, spot -> spot.id ?: "${index}_${spot.dxCall}_${spot.frequency}_${spot.time}" }
+                        ) { _, spot ->
                             DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         }
@@ -427,8 +433,11 @@ fun EmbeddedDxClusterScreen(
                     dxCall = dxCall,
                     frequency = freq,
                     info = info,
-                    onSuccess = { 
+                    onSuccess = {
                         showAddDialog = false
+                        coroutineScope.launch {
+                            if (animationsEnabled) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+                        }
                         android.widget.Toast.makeText(context, "Spot posted successfully!", android.widget.Toast.LENGTH_SHORT).show()
                     },
                     onError = { err ->
