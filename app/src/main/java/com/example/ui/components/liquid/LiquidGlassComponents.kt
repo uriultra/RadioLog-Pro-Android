@@ -1885,13 +1885,18 @@ fun LiquidGlassBottomDock(
                 }
             }
 
-            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs.
-            // Refracts live scrolled content + true concentric shrunk dock capsule + 1:1 primary-tinted tabs.
+            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs (3-layer optical stack):
+            //    Layer A:  Live scrolled content through strong 9.5dp/22dp lens + drop shadow + crisp
+            //              inverse-scaled concentric shrunk dock capsule (translucent so content stays visible).
+            //    Layer A2: Dedicated outer rainbow crystal bevel from outerGlassRimContrastBackdrop with
+            //              BlendMode.DstOut interior cutout in the alpha=0 dead zone -> zero inner double-pill.
+            //    Layer B:  Transparent primary-tinted tabs through 7.5dp/13.5dp lens + razor-thin 0.5dp rim.
             if (canUseHardwareBackdrop) {
                 val dockHeightPx = with(density) { 62.dp.toPx() }
                 val dockInsetPx = with(density) { 3.6.dp.toPx() }
                 val dockBorderPx = with(density) { 0.8.dp.toPx() }
                 val dockHaloPx = with(density) { 1.0.dp.toPx() }
+                val contrastStrokePx = with(density) { 1.4.dp.toPx() }
 
                 val computeDropletScale: () -> Pair<Float, Float> = {
                     val progress = dampedDragAnimation.pressProgress
@@ -1901,91 +1906,50 @@ fun LiquidGlassBottomDock(
                     var sy = lerp(1f, targetScale, progress)
                     val baseScale = lerp(1f, targetScale, progress).coerceAtLeast(1f)
                     if (manualDrag) {
-                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.90f, 1.16f)
-                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.90f, 1.16f)
-                        val v = (dampedDragAnimation.velocity / 3.8f).fastCoerceIn(-1f, 1f)
-                        sx *= jellyX * (1f + abs(v) * 0.14f)
-                        sy *= jellyY * (1f - abs(v) * 0.06f)
+                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.85f, 1.22f)
+                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.85f, 1.22f)
+                        val v = (dampedDragAnimation.velocity / 3.2f).fastCoerceIn(-1.2f, 1.2f)
+                        sx *= jellyX * (1f + abs(v) * 0.22f)
+                        sy = (sy * jellyY * (1f - abs(v) * 0.11f)).coerceAtLeast(lerp(1f, 1.18f, progress))
                     } else {
-                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.93f, 1.10f)
-                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.93f, 1.10f)
-                        val v = (dampedDragAnimation.velocity / 5f).fastCoerceIn(-1f, 1f)
-                        sx *= jellyX * (1f + abs(v) * 0.09f)
-                        sy *= jellyY * (1f - abs(v) * 0.04f)
+                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.91f, 1.13f)
+                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.91f, 1.13f)
+                        val v = (dampedDragAnimation.velocity / 4.8f).fastCoerceIn(-1f, 1f)
+                        sx *= jellyX * (1f + abs(v) * 0.13f)
+                        sy *= jellyY * (1f - abs(v) * 0.07f)
                     }
                     sx to sy
                 }
 
-                val concentricDockBackdrop = rememberCanvasBackdrop {
+                // Placed strictly beyond refractionHeight (9.5dp) so lens() crosses it exactly once
+                // around the 360° perimeter, yielding vivid rainbow glass even over empty pages with zero S-hooks.
+                val outerGlassRimContrastBackdrop = rememberCanvasBackdrop {
                     val progress = dampedDragAnimation.pressProgress
                     if (progress <= 0.005f) return@rememberCanvasBackdrop
-                    val (sx, sy) = computeDropletScale()
-                    val inset = dockInsetPx * progress * lerp(0.50f, 1f, manualDragProgress)
-                    val curPos = if (isLtr) {
-                        dampedDragAnimation.value
-                    } else {
-                        (tabsCount - 1 - dampedDragAnimation.value)
-                    }
-                    // Map droplet-local coordinates into 1:1 screen-dp coordinates centered on the droplet
-                    // so the shrunk dock maintains exact circular proportions regardless of layerBlock scale.
-                    val centerX = size.width / 2f
-                    val centerY = size.height / 2f
-                    val dropletCenterInDockX = horizontalPadPx + curPos * tabWidth + centerX
-                    val left = centerX - dropletCenterInDockX + inset
-                    val top = centerY - dockHeightPx / 2f + inset
-                    val w = (dockWidthPx - inset * 2f).coerceAtLeast(1f)
-                    val h = (dockHeightPx - inset * 2f).coerceAtLeast(1f)
+                    val contrastInsetPx = with(density) { lerp(7.0f, 10.5f, manualDragProgress).dp.toPx() }
+                    val w = (size.width - contrastInsetPx * 2f).coerceAtLeast(1f)
+                    val h = (size.height - contrastInsetPx * 2f).coerceAtLeast(1f)
                     val r = h / 2f
-
-                    val shrunkFillColor = if (isDark) {
-                        Color(0xFF1E222B).copy(alpha = 0.86f)
-                    } else {
-                        Color.White.copy(alpha = 0.92f)
-                    }
-                    val shrunkBorderColor = if (isDark) {
-                        Color.White.copy(alpha = 0.25f * progress)
-                    } else {
-                        Color.Black.copy(alpha = 0.13f * progress)
-                    }
-                    val shrunkHaloColor = Color.Black.copy(
-                        alpha = (if (isDark) 0.18f else 0.035f) * progress
-                    )
-
-                    drawContext.canvas.save()
-                    drawContext.canvas.translate(centerX, centerY)
-                    drawContext.canvas.scale(1f / sx.coerceAtLeast(0.01f), 1f / sy.coerceAtLeast(0.01f))
-                    drawContext.canvas.translate(-centerX, -centerY)
-
-                    // Soft outer shadow halo around the shrunk dock capsule for crisp iOS depth separation
                     drawRoundRect(
-                        color = shrunkHaloColor,
-                        topLeft = Offset(left - dockHaloPx / 2f, top - dockHaloPx / 2f),
-                        size = Size(w + dockHaloPx, h + dockHaloPx),
-                        cornerRadius = CornerRadius((h + dockHaloPx) / 2f, (h + dockHaloPx) / 2f),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockHaloPx)
-                    )
-                    drawRoundRect(
-                        color = shrunkFillColor,
-                        topLeft = Offset(left, top),
+                        color = Color.White.copy(alpha = (if (isDark) 0.14f else 0.50f) * progress),
+                        topLeft = Offset(contrastInsetPx, contrastInsetPx),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(r, r)
                     )
-                    val half = dockBorderPx / 2f
                     drawRoundRect(
-                        color = shrunkBorderColor,
-                        topLeft = Offset(left + half, top + half),
-                        size = Size(
-                            (w - dockBorderPx).coerceAtLeast(0f),
-                            (h - dockBorderPx).coerceAtLeast(0f)
-                        ),
-                        cornerRadius = CornerRadius(
-                            (h - dockBorderPx).coerceAtLeast(0f) / 2f,
-                            (h - dockBorderPx).coerceAtLeast(0f) / 2f
-                        ),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockBorderPx)
+                        color = if (isDark) {
+                            Color.White.copy(alpha = 0.30f * progress)
+                        } else {
+                            Color.Black.copy(alpha = 0.18f * progress)
+                        },
+                        topLeft = Offset(contrastInsetPx, contrastInsetPx),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(r, r),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = contrastStrokePx)
                     )
-                    drawContext.canvas.restore()
                 }
+
+                // Layer A: Live page refraction + drop shadow + crisp circular shrunk dock capsule.
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
@@ -1999,19 +1963,188 @@ fun LiquidGlassBottomDock(
                             alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
                         }
                         .drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(
-                                backdrop,
-                                concentricDockBackdrop,
-                                tintedTabsBackdrop
-                            ),
+                            backdrop = backdrop,
                             shape = { CircleShape },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = lerp(4.0f, 5.2f, manualDragProgress).dp.toPx() * progress,
-                                        refractionAmount = lerp(8.0f, 11.0f, manualDragProgress).dp.toPx() * progress,
+                                        refractionHeight = lerp(5.0f, 9.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(9.5f, 22.0f, manualDragProgress).dp.toPx() * progress,
+                                        depthEffect = true,
+                                        chromaticAberration = true
+                                    )
+                                }
+                            },
+                            highlight = null,
+                            shadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Shadow(
+                                    radius = lerp(7.0f, 8.0f, manualDragProgress).dp,
+                                    offset = DpOffset(0.dp, 2.dp),
+                                    color = Color.Black.copy(
+                                        alpha = lerp(if (isDark) 0.24f else 0.09f, if (isDark) 0.30f else 0.11f, manualDragProgress) * progress
+                                    )
+                                )
+                            },
+                            innerShadow = null,
+                            layerBlock = {
+                                val (sx, sy) = computeDropletScale()
+                                scaleX = sx
+                                scaleY = sy
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress <= 0.005f) return@drawBackdrop
+                                val (sx, sy) = computeDropletScale()
+                                val inset = dockInsetPx * progress * lerp(0.50f, 1f, manualDragProgress)
+                                val curPos = if (isLtr) {
+                                    dampedDragAnimation.value
+                                } else {
+                                    (tabsCount - 1 - dampedDragAnimation.value)
+                                }
+                                val centerX = size.width / 2f
+                                val centerY = size.height / 2f
+                                val dropletCenterInDockX = horizontalPadPx + curPos * tabWidth + centerX
+                                val left = centerX - dropletCenterInDockX + inset
+                                val top = centerY - dockHeightPx / 2f + inset
+                                val w = (dockWidthPx - inset * 2f).coerceAtLeast(1f)
+                                val h = (dockHeightPx - inset * 2f).coerceAtLeast(1f)
+                                val r = h / 2f
+
+                                val shrunkFillColor = if (isDark) {
+                                    Color(0xFF1E222B).copy(alpha = 0.82f)
+                                } else {
+                                    Color.White.copy(alpha = 0.86f)
+                                }
+                                val shrunkBorderColor = if (isDark) {
+                                    Color.White.copy(alpha = 0.25f * progress)
+                                } else {
+                                    Color.Black.copy(alpha = 0.14f * progress)
+                                }
+                                val shrunkHaloColor = Color.Black.copy(
+                                    alpha = (if (isDark) 0.18f else 0.04f) * progress
+                                )
+
+                                drawContext.canvas.save()
+                                drawContext.canvas.translate(centerX, centerY)
+                                drawContext.canvas.scale(1f / sx.coerceAtLeast(0.01f), 1f / sy.coerceAtLeast(0.01f))
+                                drawContext.canvas.translate(-centerX, -centerY)
+
+                                drawRoundRect(
+                                    color = shrunkHaloColor,
+                                    topLeft = Offset(left - dockHaloPx / 2f, top - dockHaloPx / 2f),
+                                    size = Size(w + dockHaloPx, h + dockHaloPx),
+                                    cornerRadius = CornerRadius((h + dockHaloPx) / 2f, (h + dockHaloPx) / 2f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockHaloPx)
+                                )
+                                drawRoundRect(
+                                    color = shrunkFillColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(r, r)
+                                )
+                                val half = dockBorderPx / 2f
+                                drawRoundRect(
+                                    color = shrunkBorderColor,
+                                    topLeft = Offset(left + half, top + half),
+                                    size = Size(
+                                        (w - dockBorderPx).coerceAtLeast(0f),
+                                        (h - dockBorderPx).coerceAtLeast(0f)
+                                    ),
+                                    cornerRadius = CornerRadius(
+                                        (h - dockBorderPx).coerceAtLeast(0f) / 2f,
+                                        (h - dockBorderPx).coerceAtLeast(0f) / 2f
+                                    ),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockBorderPx)
+                                )
+                                drawContext.canvas.restore()
+                            }
+                        )
+                        .width(thumbWidthDp)
+                        .height(54.dp)
+                )
+
+                // Layer A2: Dedicated outer rainbow crystal bevel with DstOut cutout erasing the inner 10.5dp ring.
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progress = dampedDragAnimation.pressProgress
+                            translationX = panelOffset + if (isLtr) {
+                                dampedDragAnimation.value * tabWidth
+                            } else {
+                                (tabsCount - 1 - dampedDragAnimation.value) * tabWidth
+                            }
+                            alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
+                        }
+                        .drawBackdrop(
+                            backdrop = outerGlassRimContrastBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    vibrancy()
+                                    lens(
+                                        refractionHeight = lerp(5.0f, 9.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(9.5f, 22.0f, manualDragProgress).dp.toPx() * progress,
+                                        depthEffect = true,
+                                        chromaticAberration = true
+                                    )
+                                }
+                            },
+                            highlight = null,
+                            shadow = null,
+                            innerShadow = null,
+                            layerBlock = {
+                                val (sx, sy) = computeDropletScale()
+                                scaleX = sx
+                                scaleY = sy
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    val cutoutInsetPx = lerp(4.5f, 6.5f, manualDragProgress).dp.toPx()
+                                    val cw = (size.width - cutoutInsetPx * 2f).coerceAtLeast(1f)
+                                    val ch = (size.height - cutoutInsetPx * 2f).coerceAtLeast(1f)
+                                    drawRoundRect(
+                                        color = Color.Black,
+                                        topLeft = Offset(cutoutInsetPx, cutoutInsetPx),
+                                        size = Size(cw, ch),
+                                        cornerRadius = CornerRadius(ch / 2f, ch / 2f),
+                                        blendMode = BlendMode.DstOut
+                                    )
+                                }
+                            }
+                        )
+                        .width(thumbWidthDp)
+                        .height(54.dp)
+                )
+
+                // Layer B: Transparent primary-tinted tabs through 7.5dp/13.5dp lens + iOS hairline rim.
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progress = dampedDragAnimation.pressProgress
+                            translationX = panelOffset + if (isLtr) {
+                                dampedDragAnimation.value * tabWidth
+                            } else {
+                                (tabsCount - 1 - dampedDragAnimation.value) * tabWidth
+                            }
+                            alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
+                        }
+                        .drawBackdrop(
+                            backdrop = tintedTabsBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    vibrancy()
+                                    lens(
+                                        refractionHeight = lerp(4.5f, 7.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(8.0f, 13.5f, manualDragProgress).dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
@@ -2025,16 +2158,7 @@ fun LiquidGlassBottomDock(
                                     alpha = (lerp(if (isDark) 0.45f else 0.55f, if (isDark) 0.65f else 0.72f, manualDragProgress) * progress).coerceIn(0f, 1f)
                                 )
                             },
-                            shadow = {
-                                val progress = dampedDragAnimation.pressProgress
-                                Shadow(
-                                    radius = lerp(7.0f, 8.0f, manualDragProgress).dp,
-                                    offset = DpOffset(0.dp, 2.dp),
-                                    color = Color.Black.copy(
-                                        alpha = lerp(if (isDark) 0.24f else 0.09f, if (isDark) 0.30f else 0.11f, manualDragProgress) * progress
-                                    )
-                                )
-                            },
+                            shadow = null,
                             innerShadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 InnerShadow(
