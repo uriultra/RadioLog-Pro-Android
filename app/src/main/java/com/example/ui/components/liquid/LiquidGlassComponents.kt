@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
@@ -1615,6 +1617,16 @@ fun LiquidGlassBottomDock(
             )
         }
 
+        val manualDragProgress by animateFloatAsState(
+            targetValue = if (dampedDragAnimation.isBoostedJiggleActive) 1f else 0f,
+            animationSpec = if (animationsEnabled) {
+                spring(dampingRatio = 0.85f, stiffness = 520f)
+            } else {
+                snap()
+            },
+            label = "dockManualDragGlass"
+        )
+
         LaunchedEffect(dampedDragAnimation, tabsCount) {
             val maxIdx = (tabsCount - 1).coerceAtLeast(0).toFloat()
             snapshotFlow {
@@ -1906,8 +1918,8 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = 5.0.dp.toPx() * progress,
-                                        refractionAmount = 9.5.dp.toPx() * progress,
+                                        refractionHeight = lerp(5.0f, 12.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(9.5f, 24.0f, manualDragProgress).dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
@@ -1916,25 +1928,27 @@ fun LiquidGlassBottomDock(
                             highlight = {
                                 val progress = dampedDragAnimation.pressProgress
                                 Highlight.Default.copy(
-                                    width = 1.dp,
-                                    blurRadius = 0.6.dp,
-                                    alpha = ((if (isDark) 0.55f else 0.70f) * progress).coerceIn(0f, 1f)
+                                    width = lerp(1.0f, 1.8f, manualDragProgress).dp,
+                                    blurRadius = lerp(0.6f, 1.0f, manualDragProgress).dp,
+                                    alpha = (lerp(if (isDark) 0.55f else 0.70f, if (isDark) 0.92f else 1.0f, manualDragProgress) * progress).coerceIn(0f, 1f)
                                 )
                             },
                             shadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 Shadow(
-                                    radius = 8.dp,
+                                    radius = lerp(8.0f, 11.0f, manualDragProgress).dp,
                                     offset = DpOffset(0.dp, 2.dp),
-                                    color = Color.Black.copy(alpha = (if (isDark) 0.28f else 0.10f) * progress)
+                                    color = Color.Black.copy(
+                                        alpha = lerp(if (isDark) 0.28f else 0.10f, if (isDark) 0.36f else 0.15f, manualDragProgress) * progress
+                                    )
                                 )
                             },
                             innerShadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 InnerShadow(
-                                    radius = 1.5.dp * progress,
+                                    radius = lerp(1.5f, 4.0f, manualDragProgress).dp * progress,
                                     offset = DpOffset(0.dp, 0.5.dp),
-                                    color = Color.Black.copy(alpha = 0.08f),
+                                    color = Color.Black.copy(alpha = lerp(0.08f, if (isDark) 0.22f else 0.16f, manualDragProgress)),
                                     alpha = progress
                                 )
                             },
