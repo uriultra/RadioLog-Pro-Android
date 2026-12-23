@@ -1904,8 +1904,8 @@ fun LiquidGlassBottomDock(
                                 backdrop,
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
-                                    val targetSx = lerp(0.97f, 0.93f, manualDragProgress)
-                                    val targetSy = lerp(0.88f, 0.62f, manualDragProgress)
+                                    val targetSx = lerp(0.97f, 0.95f, manualDragProgress)
+                                    val targetSy = lerp(0.88f, 0.76f, manualDragProgress)
                                     val sx = lerp(1f, targetSx, progress)
                                     val sy = lerp(1f, targetSy, progress)
                                     scale(scaleX = sx, scaleY = sy) {
