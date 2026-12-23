@@ -1661,11 +1661,17 @@ half4 main(float2 coord) {
 
     float intensity = dispersion * ((centeredCoord.x * centeredCoord.y) / max(halfSize.x * halfSize.y, 1.0));
     float2 disp = d * grad * intensity;
-    half4 r = content.eval(refractedCoord + disp);
-    half4 g = content.eval(refractedCoord);
-    half4 b = content.eval(refractedCoord - disp);
-    half a = (r.a + g.a + b.a) / 3.0;
-    return half4(r.r, g.g, b.b, a);
+    // 5-tap smooth optical spectrum (avoids harsh isolated green fringe on blue icons/text)
+    half4 cR = content.eval(refractedCoord + disp);
+    half4 cY = content.eval(refractedCoord + disp * 0.45);
+    half4 cG = content.eval(refractedCoord);
+    half4 cC = content.eval(refractedCoord - disp * 0.45);
+    half4 cB = content.eval(refractedCoord - disp);
+    half r = cR.r * 0.45 + cY.r * 0.40 + cB.r * 0.15;
+    half g = cY.g * 0.25 + cG.g * 0.50 + cC.g * 0.25;
+    half b = cC.b * 0.40 + cB.b * 0.60;
+    half a = (cR.a + cY.a + cG.a + cC.a + cB.a) * 0.2;
+    return half4(r, g, b, a);
 }
 """
 
@@ -1841,9 +1847,7 @@ fun LiquidGlassBottomDock(
         }
 
         val dockHeightPx = with(density) { 62.dp.toPx() }
-        val maxDockPinchPx = with(density) { 3.6.dp.toPx() }
-        val pinchFlatHalfPx = tabWidth * 0.36f
-        val pinchTransitionPx = tabWidth * 0.68f
+        val maxDockPinchPx = with(density) { 2.4.dp.toPx() }
 
         fun currentDockPinchCenterAndDepth(): Pair<Float, Float> {
             val progress = dampedDragAnimation.pressProgress
@@ -1857,40 +1861,9 @@ fun LiquidGlassBottomDock(
             return centerX to depth
         }
 
-        val pinchedDockShape = remember(horizontalPadPx, tabWidth, tabsCount, isLtr, dockHeightPx, maxDockPinchPx) {
-            object : androidx.compose.ui.graphics.Shape {
-                override fun createOutline(
-                    size: Size,
-                    layoutDirection: LayoutDirection,
-                    density: androidx.compose.ui.unit.Density
-                ): androidx.compose.ui.graphics.Outline {
-                    val (cx, depth) = currentDockPinchCenterAndDepth()
-                    return androidx.compose.ui.graphics.Outline.Generic(
-                        buildPinchedDockPath(
-                            width = size.width,
-                            height = size.height,
-                            centerX = cx,
-                            pinchDepth = depth,
-                            flatHalfWidth = pinchFlatHalfPx,
-                            transitionWidth = pinchTransitionPx
-                        )
-                    )
-                }
-            }
-        }
-
         val dockModifier = if (canUseHardwareBackdrop) {
             Modifier
-                .graphicsLayer {
-                    translationX = panelOffset
-                    val (_, depth) = currentDockPinchCenterAndDepth()
-                    if (depth > 0.05f) {
-                        clip = true
-                        shape = pinchedDockShape
-                    } else {
-                        clip = false
-                    }
-                }
+                .graphicsLayer { translationX = panelOffset }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -1912,14 +1885,10 @@ fun LiquidGlassBottomDock(
                         )
                     },
                     shadow = {
-                        val (_, depth) = currentDockPinchCenterAndDepth()
-                        val shadowAlpha = if (isDark) 0.34f else 0.10f
                         Shadow(
                             radius = 18.dp,
                             offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(
-                                alpha = shadowAlpha * (1f - (depth / maxDockPinchPx.coerceAtLeast(1f)) * 0.65f).coerceIn(0.35f, 1f)
-                            )
+                            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.10f)
                         )
                     },
                     innerShadow = {
@@ -1930,38 +1899,19 @@ fun LiquidGlassBottomDock(
                     },
                     exportedBackdrop = dockCapsuleBackdrop,
                     onDrawSurface = {
-                        val (cx, depth) = currentDockPinchCenterAndDepth()
-                        if (depth > 0.05f) {
-                            val path = buildPinchedDockPath(
-                                width = size.width,
-                                height = size.height,
-                                centerX = cx,
-                                pinchDepth = depth,
-                                flatHalfWidth = pinchFlatHalfPx,
-                                transitionWidth = pinchTransitionPx
-                            )
-                            drawPath(path = path, color = containerColor)
-                            val strokePx = 1.dp.toPx()
-                            drawPath(
-                                path = path,
-                                color = borderColor,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
-                            )
-                        } else {
-                            drawRect(containerColor)
-                            val strokePx = 1.dp.toPx()
-                            val half = strokePx / 2f
-                            drawRoundRect(
-                                color = borderColor,
-                                topLeft = Offset(half, half),
-                                size = Size(
-                                    (size.width - strokePx).coerceAtLeast(0f),
-                                    (size.height - strokePx).coerceAtLeast(0f)
-                                ),
-                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
-                            )
-                        }
+                        drawRect(containerColor)
+                        val strokePx = 1.dp.toPx()
+                        val half = strokePx / 2f
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                (size.height - strokePx).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                        )
                     }
                 )
         } else {
@@ -2142,14 +2092,15 @@ fun LiquidGlassBottomDock(
                 }
             }
 
-            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs (2-layer neutral glass stack):
-            //    Layer A: Live scrolled content through subtle-dispersion optical lens + drop shadow +
-            //             the EXACT same continuous gradually-pinched dock path as dockModifier (zero jump!).
-            //    Layer B: Transparent primary-tinted tabs through subtle-dispersion lens + neutral silver-white
-            //             iOS glass highlight, inner shadow, and razor-thin 0.5dp outer hairline (no yellow/blue ring).
+            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of tabs (2-layer optical stack):
+            //    Layer A: Live scrolled content through strong optical lens + drop shadow + subtle 2.6dp
+            //             dock shrink strictly confined inside the mark's own borders (outer dock stays straight!).
+            //    Layer B: Transparent primary-tinted tabs through strong optical lens (dispersion on real icons
+            //             and labels only — zero blue/yellow ring on blank regions) + neutral silver-white hairline.
             if (canUseHardwareBackdrop) {
-                val dockBorderPx = with(density) { 0.85.dp.toPx() }
-                val dockHaloPx = with(density) { 1.0.dp.toPx() }
+                val dockBorderPx = with(density) { 0.65.dp.toPx() }
+                val dockHaloPx = with(density) { 0.8.dp.toPx() }
+                val maxBorderTransitionPx = with(density) { 22.dp.toPx() }
 
                 val computeDropletScale: () -> Pair<Float, Float> = {
                     val progress = dampedDragAnimation.pressProgress
@@ -2195,10 +2146,10 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     subtleChromaticLens(
-                                        refractionHeight = lerp(4.5f, 7.5f, manualDragProgress).dp.toPx() * progress,
-                                        refractionAmount = lerp(8.5f, 14.0f, manualDragProgress).dp.toPx() * progress,
+                                        refractionHeight = lerp(4.5f, 8.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(8.5f, 16.0f, manualDragProgress).dp.toPx() * progress,
                                         depthEffect = true,
-                                        dispersion = 0.20f
+                                        dispersion = 0.45f
                                     )
                                 }
                             },
@@ -2226,13 +2177,23 @@ fun LiquidGlassBottomDock(
                                 val (cx, depth) = currentDockPinchCenterAndDepth()
                                 val centerX = size.width / 2f
                                 val centerY = size.height / 2f
+                                // Analytic distance from droplet center where the swollen capsule rim crosses
+                                // the straight 62.dp dock top/bottom edges; shrink tapers strictly inside it.
+                                val dropletHalfW = (size.width * sx) / 2f
+                                val dropletHalfH = (size.height * sy) / 2f
+                                val dockHalfH = dockHeightPx / 2f
+                                val dySq = (dropletHalfH * dropletHalfH - dockHalfH * dockHalfH).coerceAtLeast(0f)
+                                val crossDist = ((dropletHalfW - dropletHalfH).coerceAtLeast(0f) + kotlin.math.sqrt(dySq))
+                                    .coerceIn(0f, dropletHalfW)
+                                val borderTransitionPx = maxBorderTransitionPx.coerceAtMost(crossDist)
+                                val flatHalfPx = (crossDist - borderTransitionPx).coerceAtLeast(0f)
                                 val pinchedPath = buildPinchedDockPath(
                                     width = dockWidthPx,
                                     height = dockHeightPx,
                                     centerX = cx,
                                     pinchDepth = depth,
-                                    flatHalfWidth = pinchFlatHalfPx,
-                                    transitionWidth = pinchTransitionPx
+                                    flatHalfWidth = flatHalfPx,
+                                    transitionWidth = borderTransitionPx
                                 )
 
                                 val shrunkFillColor = if (isDark) {
@@ -2241,12 +2202,12 @@ fun LiquidGlassBottomDock(
                                     Color.White.copy(alpha = 0.90f)
                                 }
                                 val shrunkBorderColor = if (isDark) {
-                                    Color.White.copy(alpha = 0.26f * progress)
+                                    Color.White.copy(alpha = 0.22f * progress)
                                 } else {
-                                    Color.Black.copy(alpha = 0.14f * progress)
+                                    Color.Black.copy(alpha = 0.09f * progress)
                                 }
                                 val shrunkHaloColor = Color.Black.copy(
-                                    alpha = (if (isDark) 0.18f else 0.045f) * progress
+                                    alpha = (if (isDark) 0.14f else 0.025f) * progress
                                 )
 
                                 drawContext.canvas.save()
@@ -2296,10 +2257,10 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     subtleChromaticLens(
-                                        refractionHeight = lerp(4.0f, 6.5f, manualDragProgress).dp.toPx() * progress,
-                                        refractionAmount = lerp(7.0f, 12.0f, manualDragProgress).dp.toPx() * progress,
+                                        refractionHeight = lerp(4.5f, 8.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(8.0f, 15.0f, manualDragProgress).dp.toPx() * progress,
                                         depthEffect = true,
-                                        dispersion = 0.18f
+                                        dispersion = 0.48f
                                     )
                                 }
                             },
@@ -2330,7 +2291,7 @@ fun LiquidGlassBottomDock(
                                 val progress = dampedDragAnimation.pressProgress
                                 if (progress > 0.01f) {
                                     // Subtle neutral silver-white inner glass bevel gleam (zero yellow/blue tint)
-                                    val gleamPx = 1.6.dp.toPx()
+                                    val gleamPx = 1.4.dp.toPx()
                                     val gleamInset = 1.1.dp.toPx()
                                     drawRoundRect(
                                         color = if (isDark) {
