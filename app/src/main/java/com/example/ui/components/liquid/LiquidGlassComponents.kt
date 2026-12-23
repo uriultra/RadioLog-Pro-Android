@@ -1930,27 +1930,27 @@ fun LiquidGlassBottomDock(
                             highlight = {
                                 val progress = dampedDragAnimation.pressProgress
                                 Highlight.Default.copy(
-                                    width = lerp(1.0f, 1.8f, manualDragProgress).dp,
-                                    blurRadius = lerp(0.6f, 1.0f, manualDragProgress).dp,
-                                    alpha = (lerp(if (isDark) 0.55f else 0.70f, if (isDark) 0.92f else 1.0f, manualDragProgress) * progress).coerceIn(0f, 1f)
+                                    width = 0.55.dp,
+                                    blurRadius = lerp(0.25f, 0.30f, manualDragProgress).dp,
+                                    alpha = (lerp(if (isDark) 0.45f else 0.55f, if (isDark) 0.65f else 0.72f, manualDragProgress) * progress).coerceIn(0f, 1f)
                                 )
                             },
                             shadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 Shadow(
-                                    radius = lerp(8.0f, 11.0f, manualDragProgress).dp,
+                                    radius = lerp(7.0f, 8.0f, manualDragProgress).dp,
                                     offset = DpOffset(0.dp, 2.dp),
                                     color = Color.Black.copy(
-                                        alpha = lerp(if (isDark) 0.28f else 0.10f, if (isDark) 0.36f else 0.15f, manualDragProgress) * progress
+                                        alpha = lerp(if (isDark) 0.24f else 0.09f, if (isDark) 0.30f else 0.11f, manualDragProgress) * progress
                                     )
                                 )
                             },
                             innerShadow = {
                                 val progress = dampedDragAnimation.pressProgress
                                 InnerShadow(
-                                    radius = lerp(1.5f, 4.0f, manualDragProgress).dp * progress,
-                                    offset = DpOffset(0.dp, 0.5.dp),
-                                    color = Color.Black.copy(alpha = lerp(0.08f, if (isDark) 0.22f else 0.16f, manualDragProgress)),
+                                    radius = lerp(1.0f, 1.4f, manualDragProgress).dp * progress,
+                                    offset = DpOffset(0.dp, 0.4.dp),
+                                    color = Color.Black.copy(alpha = lerp(0.06f, if (isDark) 0.14f else 0.08f, manualDragProgress)),
                                     alpha = progress
                                 )
                             },
@@ -1977,7 +1977,28 @@ fun LiquidGlassBottomDock(
                                 scaleX = sx
                                 scaleY = sy
                             },
-                            onDrawSurface = {}
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.01f) {
+                                    val strokePx = 0.5.dp.toPx()
+                                    val half = strokePx / 2f
+                                    val rimColor = if (isDark) {
+                                        Color.White.copy(alpha = 0.24f * progress)
+                                    } else {
+                                        Color.Black.copy(alpha = 0.11f * progress)
+                                    }
+                                    drawRoundRect(
+                                        color = rimColor,
+                                        topLeft = Offset(half, half),
+                                        size = Size(
+                                            (size.width - strokePx).coerceAtLeast(0f),
+                                            (size.height - strokePx).coerceAtLeast(0f)
+                                        ),
+                                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                                    )
+                                }
+                            }
                         )
                         .width(thumbWidthDp)
                         .height(54.dp)
