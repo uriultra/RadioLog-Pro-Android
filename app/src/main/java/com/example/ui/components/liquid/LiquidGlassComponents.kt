@@ -1543,9 +1543,9 @@ fun LiquidGlassBottomDock(
         Color.White.copy(alpha = 0.48f)
     }
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.28f)
+        Color.White.copy(alpha = 0.30f)
     } else {
-        Color.Black.copy(alpha = 0.15f)
+        Color.Black.copy(alpha = 0.18f)
     }
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
@@ -1904,8 +1904,8 @@ fun LiquidGlassBottomDock(
                                 backdrop,
                                 rememberBackdrop(dockCapsuleBackdrop) { drawDock ->
                                     val progress = dampedDragAnimation.pressProgress
-                                    val targetSx = lerp(0.97f, 0.94f, manualDragProgress)
-                                    val targetSy = lerp(0.88f, 0.74f, manualDragProgress)
+                                    val targetSx = lerp(0.97f, 0.93f, manualDragProgress)
+                                    val targetSy = lerp(0.88f, 0.62f, manualDragProgress)
                                     val sx = lerp(1f, targetSx, progress)
                                     val sy = lerp(1f, targetSy, progress)
                                     scale(scaleX = sx, scaleY = sy) {
@@ -1920,8 +1920,8 @@ fun LiquidGlassBottomDock(
                                 if (progress > 0.005f) {
                                     vibrancy()
                                     lens(
-                                        refractionHeight = lerp(5.0f, 12.5f, manualDragProgress).dp.toPx() * progress,
-                                        refractionAmount = lerp(9.5f, 24.0f, manualDragProgress).dp.toPx() * progress,
+                                        refractionHeight = lerp(5.0f, 9.5f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(9.5f, 22.0f, manualDragProgress).dp.toPx() * progress,
                                         depthEffect = true,
                                         chromaticAberration = true
                                     )
