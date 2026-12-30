@@ -489,7 +489,9 @@ fun QsoListScreen(
                                         }
                                     },
                                     animationsEnabled = isAnimated,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                    pagerPositionProvider = { rightPagerState.currentPage + rightPagerState.currentPageOffsetFraction },
+                                    isPagerScrollingProvider = { rightPagerState.isScrollInProgress },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             } else {
                                 TabRow(selectedTabIndex = rightPagerState.currentPage) {
