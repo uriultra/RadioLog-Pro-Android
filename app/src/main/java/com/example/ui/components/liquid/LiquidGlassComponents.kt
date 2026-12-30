@@ -91,7 +91,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -1739,6 +1741,8 @@ fun LiquidGlassBottomDock(
     } else {
         Color.Black.copy(alpha = 0.18f)
     }
+    val containerColorState = rememberUpdatedState(containerColor)
+    val borderColorState = rememberUpdatedState(borderColor)
     val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
     } else {
@@ -1899,11 +1903,11 @@ fun LiquidGlassBottomDock(
                     },
                     exportedBackdrop = dockCapsuleBackdrop,
                     onDrawSurface = {
-                        drawRect(containerColor)
+                        drawRect(containerColorState.value)
                         val strokePx = 1.dp.toPx()
                         val half = strokePx / 2f
                         drawRoundRect(
-                            color = borderColor,
+                            color = borderColorState.value,
                             topLeft = Offset(half, half),
                             size = Size(
                                 (size.width - strokePx).coerceAtLeast(0f),
@@ -2414,8 +2418,10 @@ fun LiquidGlassNavigationRail(
 
 /**
  * Interactive draggable & tappable Liquid Glass Segmented Control (used for ThemeModeSelector
- * in Display & Style and Split-View Recent/Cluster tabs).
- * Supports both tapping any option AND manually dragging the Liquid Glass mark across options.
+ * in Display & Style, AppDesignSelector, and tablet horizontal Split-View Recent/Cluster tabs).
+ * Matches the phone [LiquidGlassBottomDock] architecture 1:1: straight outer capsule,
+ * 2-layer crystal optical droplet with 5-tap subtle dispersion, neutral silver-white bevel,
+ * boosted manual-drag jiggle physics, and subtle shrink confined strictly inside the mark's borders.
  */
 @Composable
 fun LiquidGlassSegmentedControl(
@@ -2425,131 +2431,381 @@ fun LiquidGlassSegmentedControl(
     modifier: Modifier = Modifier,
     animationsEnabled: Boolean = LocalLiquidGlassAnimations.current,
     backdrop: Backdrop? = null,
+    pagerPositionProvider: (() -> Float)? = null,
+    isPagerScrollingProvider: (() -> Boolean)? = null,
     itemTrailing: (@Composable (Int) -> Unit)? = null
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val resolvedBackdrop = resolveLiquidBackdrop(backdrop, preferLiveBackdrop = false)
     val currentOnSelected by rememberUpdatedState(onSelected)
-    val trackColor = if (isDark) {
-        Color(0xFF767680).copy(alpha = 0.30f)
+    val containerColor = if (isDark) {
+        Color(0xFF1E222B).copy(alpha = 0.44f)
     } else {
-        Color(0xFF767680).copy(alpha = 0.15f)
+        Color.White.copy(alpha = 0.48f)
     }
     val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.30f)
+    } else {
+        Color.Black.copy(alpha = 0.18f)
+    }
+    val containerColorState = rememberUpdatedState(containerColor)
+    val borderColorState = rememberUpdatedState(borderColor)
+    val restingSelectionColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
     } else {
-        Color.Black.copy(alpha = 0.08f)
-    }
-    val pillSurfaceColor = if (isDark) {
-        Color(0xFF585A62)
-    } else {
-        Color.White
+        Color.Black.copy(alpha = 0.055f)
     }
 
-    val trackBackdrop = rememberLayerBackdrop()
-    val labelsBackdrop = rememberLayerBackdrop()
+    val tintedLabelsBackdrop = rememberLayerBackdrop()
     val count = options.size.coerceAtLeast(1)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex.coerceIn(0, count - 1))
+    val currentPagerPosProvider by rememberUpdatedState(pagerPositionProvider)
+    val currentIsScrollingProvider by rememberUpdatedState(isPagerScrollingProvider)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp),
+            .height(46.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         val density = LocalDensity.current
         val horizontalPadPx = with(density) { 3.dp.toPx() }
-        val segmentWidthPx = ((constraints.maxWidth.toFloat() - horizontalPadPx * 2f) / count).coerceAtLeast(1f)
+        val trackWidthPx = constraints.maxWidth.toFloat()
+        val segmentWidthPx = ((trackWidthPx - horizontalPadPx * 2f) / count).coerceAtLeast(1f)
         val segmentWidthDp = with(density) { segmentWidthPx.toDp() }
+        val trackHeightPx = with(density) { 46.dp.toPx() }
+        val maxTrackPinchPx = with(density) { 1.8.dp.toPx() }
+        val maxBorderTransitionPx = with(density) { 16.5.dp.toPx() }
+        val dockBorderPx = with(density) { 0.65.dp.toPx() }
+        val dockHaloPx = with(density) { 0.8.dp.toPx() }
+
+        val offsetAnimation = remember { Animatable(0f) }
+        var rawDragOffsetPx by remember { mutableFloatStateOf(0f) }
+        val panelOffset by remember(density, constraints.maxWidth) {
+            derivedStateOf {
+                val maxW = constraints.maxWidth.coerceAtLeast(1)
+                val currentOffset = if (rawDragOffsetPx != 0f) rawDragOffsetPx else offsetAnimation.value
+                val fraction = (currentOffset / maxW).fastCoerceIn(-1f, 1f)
+                with(density) {
+                    2.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
+                }
+            }
+        }
+
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        val currentSelectedIndex by rememberUpdatedState(selectedIndex.coerceIn(0, count - 1))
         var currentIndex by remember { mutableIntStateOf(selectedIndex.coerceIn(0, count - 1)) }
-        var isDragging by remember { mutableStateOf(false) }
+        var isGestureActive by remember { mutableStateOf(false) }
+        var pendingTargetIndex by remember { mutableStateOf<Int?>(null) }
 
-        val dampedDragAnimation = remember(animationScope, count, segmentWidthPx, animationsEnabled) {
+        val dampedDragAnimation = remember(animationScope, count, animationsEnabled) {
             LiquidDampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedIndex.coerceIn(0, count - 1).toFloat(),
                 valueRange = 0f..(count - 1).coerceAtLeast(0).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 1.16f,
+                pressedScale = 1.22f,
                 animationsEnabled = animationsEnabled,
-                minSettlePulseMs = 110L,
+                valueDampingRatio = 0.72f,
+                valueStiffness = 560f,
+                scaleDampingRatio = 0.42f,
+                scaleStiffness = 300f,
+                boostedValueDampingRatio = 0.56f,
+                boostedValueStiffness = 480f,
+                boostedScaleDampingRatio = 0.30f,
+                boostedScaleStiffness = 280f,
+                boostedPressedScale = 1.29f,
+                minSettlePulseMs = 140L,
                 settleReleaseThresholdFrac = 0.08f,
-                dragTrackStiffness = 1800f,
-                maxOvershootFraction = 0f,
                 useFrameSpringLoop = true,
                 onDragStarted = {},
-                onDragStopped = {
-                    val targetIdx = targetValue.fastRoundToInt().coerceIn(0, count - 1)
-                    currentIndex = targetIdx
-                    settleAndRelease(targetIdx.toFloat())
-                    currentOnSelected(targetIdx)
-                },
-                onDrag = { _, dragAmount ->
-                    val nextVal = (targetValue + dragAmount.x / segmentWidthPx * if (isLtr) 1f else -1f)
-                        .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                    updateValue(nextVal)
-                }
+                onDragStopped = {},
+                onDrag = { _, _ -> }
             )
         }
 
-        LaunchedEffect(selectedIndex) {
-            val clamped = selectedIndex.coerceIn(0, count - 1)
-            if (!isDragging && clamped != currentIndex) {
-                currentIndex = clamped
-                dampedDragAnimation.animateToValue(clamped.toFloat())
+        val manualDragProgress by animateFloatAsState(
+            targetValue = if (dampedDragAnimation.isBoostedJiggleActive) 1f else 0f,
+            animationSpec = if (animationsEnabled) {
+                spring(dampingRatio = 0.85f, stiffness = 520f)
+            } else {
+                snap()
+            },
+            label = "segmentedManualDragGlass"
+        )
+
+        LaunchedEffect(dampedDragAnimation, count) {
+            val maxIdx = (count - 1).coerceAtLeast(0).toFloat()
+            snapshotFlow {
+                val scrolling = currentIsScrollingProvider?.invoke() ?: false
+                val pos = currentPagerPosProvider?.invoke() ?: currentSelectedIndex.toFloat()
+                Triple(scrolling, pos, currentSelectedIndex)
+            }.collect { (scrolling, pos, targetTab) ->
+                if (isGestureActive) return@collect
+                val pending = pendingTargetIndex
+                if (pending != null) {
+                    if (!scrolling && targetTab == pending) {
+                        pendingTargetIndex = null
+                    }
+                    return@collect
+                }
+                if (scrolling) {
+                    val clamped = pos.fastCoerceIn(0f, maxIdx)
+                    dampedDragAnimation.snapValueWithoutPress(clamped)
+                    currentIndex = clamped.fastRoundToInt().coerceIn(0, count - 1)
+                } else if (targetTab != currentIndex || abs(dampedDragAnimation.targetValue - targetTab.toFloat()) > 0.001f) {
+                    currentIndex = targetTab
+                    dampedDragAnimation.slideToValueWithoutPress(targetTab.toFloat())
+                }
             }
         }
 
-        val interactiveHighlight = remember(animationScope, animationsEnabled) {
-            LiquidInteractiveHighlight(
-                animationScope = animationScope,
-                animationsEnabled = animationsEnabled,
-                position = { size, _ ->
-                    Offset(
-                        if (isLtr) horizontalPadPx + (dampedDragAnimation.value + 0.5f) * segmentWidthPx
-                        else size.width - horizontalPadPx - (dampedDragAnimation.value + 0.5f) * segmentWidthPx,
-                        size.height / 2f
-                    )
-                }
-            )
+        fun currentTrackPinchCenterAndDepth(): Pair<Float, Float> {
+            val progress = dampedDragAnimation.pressProgress
+            val curPos = if (isLtr) {
+                dampedDragAnimation.value
+            } else {
+                (count - 1 - dampedDragAnimation.value)
+            }
+            val centerX = horizontalPadPx + curPos * segmentWidthPx + segmentWidthPx / 2f
+            val depth = maxTrackPinchPx * progress * lerp(0.55f, 1f, manualDragProgress)
+            return centerX to depth
         }
 
-        // Track background layer captured for optical lens refraction as the mark slides
+        val trackModifier = if (canUseHardwareBackdrop) {
+            Modifier
+                .graphicsLayer { translationX = panelOffset }
+                .drawBackdrop(
+                    backdrop = resolvedBackdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        vibrancy()
+                        blur(2.dp.toPx())
+                        lens(
+                            refractionHeight = 12.dp.toPx(),
+                            refractionAmount = 18.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
+                        )
+                    },
+                    highlight = {
+                        Highlight.Default.copy(
+                            width = 0.85.dp,
+                            blurRadius = 0.5.dp,
+                            alpha = if (isDark) 0.50f else 0.78f
+                        )
+                    },
+                    shadow = {
+                        Shadow(
+                            radius = 14.dp,
+                            offset = DpOffset(0.dp, 4.dp),
+                            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.10f)
+                        )
+                    },
+                    innerShadow = {
+                        InnerShadow(
+                            radius = 1.dp,
+                            alpha = 0.04f
+                        )
+                    },
+                    onDrawSurface = {
+                        drawRect(containerColorState.value)
+                        val strokePx = 1.dp.toPx()
+                        val half = strokePx / 2f
+                        drawRoundRect(
+                            color = borderColorState.value,
+                            topLeft = Offset(half, half),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                (size.height - strokePx).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                        )
+                    }
+                )
+        } else {
+            Modifier
+                .clip(CircleShape)
+                .background(containerColor, CircleShape)
+                .border(0.6.dp, borderColor, CircleShape)
+        }
+
+        // Unclipped outer wrapper so the swollen crystal magnifying glass droplet expands
+        // above and below the 46.dp capsule during press & drag without scaling the whole track.
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .then(if (canUseHardwareBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
-                .clip(CircleShape)
-                .background(trackColor)
-                .border(0.6.dp, borderColor, CircleShape)
-        )
+                .fillMaxWidth()
+                .height(46.dp)
+                .pointerInput(dampedDragAnimation, count, segmentWidthPx, horizontalPadPx, isLtr, animationsEnabled) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isGestureActive = true
+                        pendingTargetIndex = null
+                        dampedDragAnimation.press()
+                        val pointerId = down.id
+                        var totalDragX = 0f
+                        var dragged = false
+                        var lastX = down.position.x
+                        val slop = viewConfiguration.touchSlop
+                        var cancelled = false
+                        val maxIdxFloat = (count - 1).coerceAtLeast(0).toFloat()
+                        val maxFollowPx = with(density) { 2.dp.toPx() }
+                        val innerWidth = (size.width - horizontalPadPx * 2f).coerceAtLeast(1f)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    change.consume()
+                                    break
+                                }
+                                val dx = change.position.x - lastX
+                                lastX = change.position.x
+                                totalDragX += abs(dx)
+                                if (!dragged && totalDragX > slop * 0.35f) {
+                                    dragged = true
+                                    dampedDragAnimation.setBoostedJiggle(true)
+                                }
+                                if (dragged && dx != 0f) {
+                                    change.consume()
+                                    val localX = change.position.x - horizontalPadPx
+                                    val rawTouchVal = (if (isLtr) localX else (innerWidth - localX)) / segmentWidthPx - 0.5f
+                                    val touchVal = rawTouchVal.fastCoerceIn(0f, maxIdxFloat)
+                                    dampedDragAnimation.updateValue(touchVal)
+                                    val baseOffset = if (rawDragOffsetPx != 0f) rawDragOffsetPx else offsetAnimation.value
+                                    rawDragOffsetPx = if (rawTouchVal < 0f || rawTouchVal > maxIdxFloat) {
+                                        (baseOffset + dx).coerceIn(-maxFollowPx * 8f, maxFollowPx * 8f)
+                                    } else {
+                                        (baseOffset + dx * 0.2f).coerceIn(-maxFollowPx * 4f, maxFollowPx * 4f)
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            cancelled = true
+                        } finally {
+                            val targetIndex = if (cancelled) {
+                                currentIndex
+                            } else if (dragged) {
+                                dampedDragAnimation.targetValue.fastRoundToInt().coerceIn(0, count - 1)
+                            } else {
+                                val localDownX = down.position.x - horizontalPadPx
+                                val rawIdx = (if (isLtr) localDownX else (innerWidth - localDownX)) / segmentWidthPx
+                                rawIdx.toInt().coerceIn(0, count - 1)
+                            }
+                            isGestureActive = false
+                            currentIndex = targetIndex
+                            pendingTargetIndex = if (!cancelled) targetIndex else null
+                            dampedDragAnimation.settleAndRelease(targetIndex.toFloat(), useBoostedJiggle = dragged && !cancelled)
+                            if (!cancelled) {
+                                currentOnSelected(targetIndex)
+                            }
+                            val releaseOffset = rawDragOffsetPx
+                            if (releaseOffset == 0f) {
+                                animationScope.launch {
+                                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                                }
+                            } else {
+                                animationScope.launch {
+                                    offsetAnimation.snapTo(releaseOffset)
+                                    rawDragOffsetPx = 0f
+                                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                                }
+                            }
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            // 1. Straight 46.dp Liquid Glass track capsule
+            Box(
+                modifier = trackModifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            )
 
-        // Hidden labels capture layer (exact layout including trailing icons, zero ghosting at rest)
-        if (canUseHardwareBackdrop) {
+            // 2. Resting flat selection pill (zero shadow/rim), fades out smoothly as glass droplet pops
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .graphicsLayer {
+                        val p = dampedDragAnimation.pressProgress
+                        alpha = (1f - p * 2.5f).coerceIn(0f, 1f)
+                        val maxIdx = (count - 1).coerceAtLeast(0).toFloat()
+                        val livePos = if (
+                            !isGestureActive &&
+                            pendingTargetIndex == null &&
+                            (currentIsScrollingProvider?.invoke() ?: false)
+                        ) {
+                            (currentPagerPosProvider?.invoke() ?: dampedDragAnimation.value).fastCoerceIn(0f, maxIdx)
+                        } else {
+                            dampedDragAnimation.value
+                        }
+                        translationX = panelOffset + if (isLtr) {
+                            livePos * segmentWidthPx
+                        } else {
+                            (count - 1 - livePos) * segmentWidthPx
+                        }
+                    }
+                    .clip(CircleShape)
+                    .background(restingSelectionColor)
+                    .width(segmentWidthDp)
+                    .height(40.dp)
+            )
+
+            // 3. Foreground base labels (neutral while crystal lens is active so only pixels inside the lens glow primary)
+            val lensCoverage = if (canUseHardwareBackdrop) {
+                (dampedDragAnimation.pressProgress * 2.6f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val activeVisualIndex = dampedDragAnimation.value.fastRoundToInt().coerceIn(0, count - 1)
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val neutralColor = MaterialTheme.colorScheme.onSurface
             Row(
                 modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(labelsBackdrop)
-                    .fillMaxSize()
-                    .padding(horizontal = 3.dp),
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .padding(horizontal = 3.dp)
+                    .graphicsLayer { translationX = panelOffset },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 options.forEachIndexed { index, title ->
+                    val isSelected = activeVisualIndex == index
+                    val baseSelectedColor = if (isSelected) primaryColor else neutralColor
+                    val labelColor = lerp(baseSelectedColor, neutralColor, lensCoverage)
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                                onClick {
+                                    currentIndex = index
+                                    pendingTargetIndex = index
+                                    dampedDragAnimation.settleAndRelease(index.toFloat(), useBoostedJiggle = false)
+                                    currentOnSelected(index)
+                                    true
+                                }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         androidx.compose.material3.Text(
                             text = title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = labelColor,
+                            fontWeight = if (isSelected) {
+                                androidx.compose.ui.text.font.FontWeight.SemiBold
+                            } else {
+                                androidx.compose.ui.text.font.FontWeight.Medium
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1
                         )
@@ -2557,172 +2813,275 @@ fun LiquidGlassSegmentedControl(
                     }
                 }
             }
-        }
 
-        // Sliding & draggable clean white pill at rest -> crystal-clear magnifying droplet on press/drag
-        val thumbOffsetX = with(density) { (horizontalPadPx + dampedDragAnimation.value * segmentWidthPx).toDp() }
-        if (canUseHardwareBackdrop) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 3.dp)
-                    .graphicsLayer {
-                        translationX = if (isLtr) {
-                            dampedDragAnimation.value * segmentWidthPx
-                        } else {
-                            (count - 1 - dampedDragAnimation.value) * segmentWidthPx
-                        }
-                    }
-                    .drawBackdrop(
-                        backdrop = rememberCombinedBackdrop(
-                            resolvedBackdrop,
-                            trackBackdrop,
-                            rememberBackdrop(labelsBackdrop) { drawLabels ->
-                                val progress = dampedDragAnimation.pressProgress
-                                val sx = lerp(0.82f, 0.98f, progress)
-                                val sy = lerp(0f, 0.98f, progress)
-                                if (sy > 0.01f) {
-                                    scale(sx, sy) {
-                                        drawLabels()
-                                    }
-                                }
-                            }
-                        ),
-                        shape = { CircleShape },
-                        effects = {
-                            val progress = dampedDragAnimation.pressProgress
-                            vibrancy()
-                            blur(1.5.dp.toPx() * (1f - progress * 0.9f))
-                            lens(
-                                refractionHeight = 9.5.dp.toPx() * progress,
-                                refractionAmount = 14.dp.toPx() * progress,
-                                depthEffect = true,
-                                chromaticAberration = true
-                            )
-                        },
-                        highlight = {
-                            val progress = dampedDragAnimation.pressProgress
-                            Highlight.Ambient.copy(
-                                width = Highlight.Ambient.width / 1.3f,
-                                blurRadius = Highlight.Ambient.blurRadius / 1.35f,
-                                alpha = (0.72f * progress).coerceIn(0f, 1f)
-                            )
-                        },
-                        shadow = {
-                            Shadow(
-                                radius = 4.5.dp,
-                                offset = DpOffset(0.dp, 1.5.dp),
-                                color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f)
-                            )
-                        },
-                        innerShadow = {
-                            val progress = dampedDragAnimation.pressProgress
-                            InnerShadow(
-                                radius = 1.5.dp * progress,
-                                alpha = 0.18f * progress
-                            )
-                        },
-                        layerBlock = {
-                            scaleX = dampedDragAnimation.scaleX
-                            scaleY = dampedDragAnimation.scaleY
-                            val velocity = dampedDragAnimation.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.18f, 0.18f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.18f, 0.18f)
-                        },
-                        onDrawSurface = {
-                            val progress = dampedDragAnimation.pressProgress
-                            drawRect(pillSurfaceColor.copy(alpha = lerp(1f, 0.08f, progress)))
-                        }
-                    )
-                    .width(segmentWidthDp)
-                    .height(36.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbOffsetX)
-                    .width(segmentWidthDp)
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(pillSurfaceColor)
-            )
-        }
-
-        // Foreground interactive segment labels (supports both tapping options & dragging the mark)
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 3.dp)
-                .then(interactiveHighlight.modifier)
-                .then(interactiveHighlight.gestureModifier)
-                .pointerInput(count, segmentWidthPx, isLtr, animationsEnabled) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { startOffset ->
-                            isDragging = true
-                            dampedDragAnimation.press()
-                            val rawIdx = (startOffset.x / segmentWidthPx) - 0.5f
-                            val touchVal = (if (isLtr) rawIdx else (count - 1 - rawIdx))
-                                .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                            if (abs(touchVal - dampedDragAnimation.value) > 0.65f) {
-                                dampedDragAnimation.updateValue(touchVal)
-                            }
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            val targetIdx = dampedDragAnimation.targetValue
-                                .fastRoundToInt()
-                                .coerceIn(0, count - 1)
-                            currentIndex = targetIdx
-                            dampedDragAnimation.settleAndRelease(targetIdx.toFloat())
-                            currentOnSelected(targetIdx)
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            val restoreIdx = currentSelectedIndex
-                            currentIndex = restoreIdx
-                            dampedDragAnimation.settleAndRelease(restoreIdx.toFloat())
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            val nextVal = (dampedDragAnimation.targetValue + dragAmount / segmentWidthPx * if (isLtr) 1f else -1f)
-                                .fastCoerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                            dampedDragAnimation.updateValue(nextVal)
-                        }
-                    )
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val activeVisualIndex = dampedDragAnimation.value.fastRoundToInt().coerceIn(0, count - 1)
-            options.forEachIndexed { index, title ->
-                val isSelected = activeVisualIndex == index
+            // 3b. Offscreen 1:1 primary-tinted label layer captured into tintedLabelsBackdrop.
+            // Sampled ONLY inside the crystal glass droplet so every pixel entering the lens turns primary.
+            if (canUseHardwareBackdrop) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            currentIndex = index
-                            dampedDragAnimation.animateToValue(index.toFloat())
-                            currentOnSelected(index)
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tintedLabelsBackdrop)
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .padding(horizontal = 3.dp)
+                        .graphicsLayer { translationX = panelOffset },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    androidx.compose.material3.Text(
-                        text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (isSelected) {
-                            androidx.compose.ui.text.font.FontWeight.SemiBold
-                        } else {
-                            androidx.compose.ui.text.font.FontWeight.Medium
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1
-                    )
-                    itemTrailing?.invoke(index)
+                    options.forEachIndexed { index, title ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Text(
+                                text = title,
+                                color = primaryColor,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1
+                            )
+                            itemTrailing?.invoke(index)
+                        }
+                    }
                 }
+            }
+
+            // 4. iOS 26 Completely Clear Crystal Liquid Glass Droplet ON TOP of labels (2-layer optical stack):
+            //    Layer A: Resolved backdrop through 5-tap optical lens + drop shadow + subtle 1.8dp
+            //             track shrink strictly confined inside the mark's own borders (outer track stays straight!).
+            //    Layer B: Transparent primary-tinted labels through 5-tap optical lens + neutral silver-white hairline.
+            if (canUseHardwareBackdrop) {
+                val computeDropletScale: () -> Pair<Float, Float> = {
+                    val progress = dampedDragAnimation.pressProgress
+                    val manualDrag = dampedDragAnimation.isBoostedJiggleActive
+                    val targetScale = if (manualDrag) 1.29f else 1.22f
+                    var sx = lerp(1f, targetScale, progress)
+                    var sy = lerp(1f, targetScale, progress)
+                    val baseScale = lerp(1f, targetScale, progress).coerceAtLeast(1f)
+                    if (manualDrag) {
+                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.85f, 1.22f)
+                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.85f, 1.22f)
+                        val v = (dampedDragAnimation.velocity / 3.2f).fastCoerceIn(-1.2f, 1.2f)
+                        sx *= jellyX * (1f + abs(v) * 0.22f)
+                        sy = (sy * jellyY * (1f - abs(v) * 0.11f)).coerceAtLeast(lerp(1f, 1.18f, progress))
+                    } else {
+                        val jellyX = (dampedDragAnimation.scaleX / baseScale).fastCoerceIn(0.91f, 1.13f)
+                        val jellyY = (dampedDragAnimation.scaleY / baseScale).fastCoerceIn(0.91f, 1.13f)
+                        val v = (dampedDragAnimation.velocity / 4.8f).fastCoerceIn(-1f, 1f)
+                        sx *= jellyX * (1f + abs(v) * 0.13f)
+                        sy *= jellyY * (1f - abs(v) * 0.07f)
+                    }
+                    sx to sy
+                }
+
+                // Layer A: Backdrop refraction + drop shadow + subtle pinched track strictly inside mark borders.
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .graphicsLayer {
+                            val progress = dampedDragAnimation.pressProgress
+                            translationX = panelOffset + if (isLtr) {
+                                dampedDragAnimation.value * segmentWidthPx
+                            } else {
+                                (count - 1 - dampedDragAnimation.value) * segmentWidthPx
+                            }
+                            alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
+                        }
+                        .drawBackdrop(
+                            backdrop = resolvedBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    vibrancy()
+                                    subtleChromaticLens(
+                                        refractionHeight = lerp(3.4f, 6.4f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(6.0f, 11.5f, manualDragProgress).dp.toPx() * progress,
+                                        depthEffect = true,
+                                        dispersion = 0.45f
+                                    )
+                                }
+                            },
+                            highlight = null,
+                            shadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Shadow(
+                                    radius = lerp(6.0f, 7.5f, manualDragProgress).dp,
+                                    offset = DpOffset(0.dp, 2.dp),
+                                    color = Color.Black.copy(
+                                        alpha = lerp(if (isDark) 0.24f else 0.09f, if (isDark) 0.30f else 0.12f, manualDragProgress) * progress
+                                    )
+                                )
+                            },
+                            innerShadow = null,
+                            layerBlock = {
+                                val (sx, sy) = computeDropletScale()
+                                scaleX = sx
+                                scaleY = sy
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress <= 0.005f) return@drawBackdrop
+                                val (sx, sy) = computeDropletScale()
+                                val (cx, depth) = currentTrackPinchCenterAndDepth()
+                                val centerX = size.width / 2f
+                                val centerY = size.height / 2f
+                                val dropletHalfW = (size.width * sx) / 2f
+                                val dropletHalfH = (size.height * sy) / 2f
+                                val trackHalfH = trackHeightPx / 2f
+                                val dySq = (dropletHalfH * dropletHalfH - trackHalfH * trackHalfH).coerceAtLeast(0f)
+                                val crossDist = ((dropletHalfW - dropletHalfH).coerceAtLeast(0f) + kotlin.math.sqrt(dySq))
+                                    .coerceIn(0f, dropletHalfW)
+                                val borderTransitionPx = maxBorderTransitionPx.coerceAtMost(crossDist)
+                                val flatHalfPx = (crossDist - borderTransitionPx).coerceAtLeast(0f)
+                                val pinchedPath = buildPinchedDockPath(
+                                    width = trackWidthPx,
+                                    height = trackHeightPx,
+                                    centerX = cx,
+                                    pinchDepth = depth,
+                                    flatHalfWidth = flatHalfPx,
+                                    transitionWidth = borderTransitionPx
+                                )
+
+                                val shrunkFillColor = if (isDark) {
+                                    Color(0xFF1E222B).copy(alpha = 0.84f)
+                                } else {
+                                    Color.White.copy(alpha = 0.90f)
+                                }
+                                val shrunkBorderColor = if (isDark) {
+                                    Color.White.copy(alpha = 0.22f * progress)
+                                } else {
+                                    Color.Black.copy(alpha = 0.09f * progress)
+                                }
+                                val shrunkHaloColor = Color.Black.copy(
+                                    alpha = (if (isDark) 0.14f else 0.025f) * progress
+                                )
+
+                                drawContext.canvas.save()
+                                drawContext.canvas.translate(centerX, centerY)
+                                drawContext.canvas.scale(1f / sx.coerceAtLeast(0.01f), 1f / sy.coerceAtLeast(0.01f))
+                                drawContext.canvas.translate(-cx, -trackHeightPx / 2f)
+
+                                drawPath(
+                                    path = pinchedPath,
+                                    color = shrunkHaloColor,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockHaloPx)
+                                )
+                                drawPath(
+                                    path = pinchedPath,
+                                    color = shrunkFillColor
+                                )
+                                drawPath(
+                                    path = pinchedPath,
+                                    color = shrunkBorderColor,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = dockBorderPx)
+                                )
+                                drawContext.canvas.restore()
+                            }
+                        )
+                        .width(segmentWidthDp)
+                        .height(40.dp)
+                )
+
+                // Layer B: Transparent primary-tinted labels through 5-tap optical lens + neutral iOS hairline rim.
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .graphicsLayer {
+                            val progress = dampedDragAnimation.pressProgress
+                            translationX = panelOffset + if (isLtr) {
+                                dampedDragAnimation.value * segmentWidthPx
+                            } else {
+                                (count - 1 - dampedDragAnimation.value) * segmentWidthPx
+                            }
+                            alpha = if (progress > 0.005f) (progress * 2.6f).coerceIn(0f, 1f) else 0f
+                        }
+                        .drawBackdrop(
+                            backdrop = tintedLabelsBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.005f) {
+                                    vibrancy()
+                                    subtleChromaticLens(
+                                        refractionHeight = lerp(3.4f, 6.4f, manualDragProgress).dp.toPx() * progress,
+                                        refractionAmount = lerp(6.0f, 11.5f, manualDragProgress).dp.toPx() * progress,
+                                        depthEffect = true,
+                                        dispersion = 0.48f
+                                    )
+                                }
+                            },
+                            highlight = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Highlight.Default.copy(
+                                    width = 0.70.dp,
+                                    blurRadius = lerp(0.28f, 0.38f, manualDragProgress).dp,
+                                    alpha = (lerp(if (isDark) 0.48f else 0.62f, if (isDark) 0.66f else 0.78f, manualDragProgress) * progress).coerceIn(0f, 1f)
+                                )
+                            },
+                            shadow = null,
+                            innerShadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                InnerShadow(
+                                    radius = lerp(1.1f, 1.6f, manualDragProgress).dp * progress,
+                                    offset = DpOffset(0.dp, 0.45.dp),
+                                    color = Color.Black.copy(alpha = lerp(0.06f, if (isDark) 0.16f else 0.09f, manualDragProgress)),
+                                    alpha = progress
+                                )
+                            },
+                            layerBlock = {
+                                val (sx, sy) = computeDropletScale()
+                                scaleX = sx
+                                scaleY = sy
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.01f) {
+                                    val gleamPx = 1.2.dp.toPx()
+                                    val gleamInset = 0.95.dp.toPx()
+                                    drawRoundRect(
+                                        color = if (isDark) {
+                                            Color.White.copy(alpha = 0.10f * progress)
+                                        } else {
+                                            Color.White.copy(alpha = 0.42f * progress)
+                                        },
+                                        topLeft = Offset(gleamInset, gleamInset),
+                                        size = Size(
+                                            (size.width - gleamInset * 2f).coerceAtLeast(0f),
+                                            (size.height - gleamInset * 2f).coerceAtLeast(0f)
+                                        ),
+                                        cornerRadius = CornerRadius(
+                                            (size.height - gleamInset * 2f).coerceAtLeast(0f) / 2f,
+                                            (size.height - gleamInset * 2f).coerceAtLeast(0f) / 2f
+                                        ),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = gleamPx)
+                                    )
+                                    val strokePx = 0.5.dp.toPx()
+                                    val half = strokePx / 2f
+                                    val rimColor = if (isDark) {
+                                        Color.White.copy(alpha = 0.24f * progress)
+                                    } else {
+                                        Color.Black.copy(alpha = 0.12f * progress)
+                                    }
+                                    drawRoundRect(
+                                        color = rimColor,
+                                        topLeft = Offset(half, half),
+                                        size = Size(
+                                            (size.width - strokePx).coerceAtLeast(0f),
+                                            (size.height - strokePx).coerceAtLeast(0f)
+                                        ),
+                                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                                    )
+                                }
+                            }
+                        )
+                        .width(segmentWidthDp)
+                        .height(40.dp)
+                )
             }
         }
     }

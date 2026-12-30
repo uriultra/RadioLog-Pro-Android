@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -125,9 +126,9 @@ fun rememberOpticalBevelBackdrop(
  */
 @Composable
 fun rememberAmbientGlassBackdrop(): Backdrop {
-    val bg = MaterialTheme.colorScheme.background
+    val bgState = rememberUpdatedState(MaterialTheme.colorScheme.background)
     return rememberCanvasBackdrop {
-        drawRect(bg)
+        drawRect(bgState.value)
     }
 }
 
