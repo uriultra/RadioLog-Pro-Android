@@ -141,7 +141,8 @@ class ExampleRobolectricTest {
           com.example.data.AppDatabase.MIGRATION_14_15,
           com.example.data.AppDatabase.MIGRATION_15_16,
           com.example.data.AppDatabase.MIGRATION_16_17,
-          com.example.data.AppDatabase.MIGRATION_17_18
+          com.example.data.AppDatabase.MIGRATION_17_18,
+          com.example.data.AppDatabase.MIGRATION_18_19
         )
         .allowMainThreadQueries()
         .build()

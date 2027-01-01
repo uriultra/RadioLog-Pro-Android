@@ -57,7 +57,22 @@ class QsoRepository(
 
     suspend fun getQsosForProfileSync(logProfileId: Int): List<Qso> = qsoDao.getQsosForProfileSync(logProfileId)
 
+    suspend fun getAllQsosSync(): List<Qso> = qsoDao.getAllQsosSync()
+
     suspend fun deleteQsosForProfile(logProfileId: Int) = qsoDao.deleteQsosForProfile(logProfileId)
+
+    suspend fun deleteQsosByIds(ids: List<Int>) {
+        if (ids.isNotEmpty()) qsoDao.deleteQsosByIds(ids)
+    }
+
+    suspend fun moveQsosToProfile(ids: List<Int>, targetProfileId: Int) {
+        if (ids.isNotEmpty()) qsoDao.moveQsosToProfile(ids, targetProfileId)
+    }
+
+    suspend fun deleteAllLogProfilesAndQsos() {
+        qsoDao.deleteAll()
+        logProfileDao.deleteAll()
+    }
 
     suspend fun insertQsos(qsos: List<Qso>) = qsoDao.insertQsos(qsos)
 

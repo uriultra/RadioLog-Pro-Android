@@ -218,4 +218,61 @@ class SecurityAuditRegressionTest {
             db.close()
         }
     }
+
+    @Test
+    fun `backup excludes secrets and external logbook secrets stay encrypted outside Room`() = runBlocking {
+        // 1. Club Log & eQSL credentials are stored encrypted outside Room SQLite
+        SecureCredentialsStore.setClubLogEmail("op@example.com", context)
+        SecureCredentialsStore.setClubLogPassword("SuperSecretClubPass", context)
+        SecureCredentialsStore.setClubLogCallsign("4X5DX", context)
+        SecureCredentialsStore.setClubLogApiKey("CLUB-API-12345", context)
+        SecureCredentialsStore.setEqslUsername("4X5DX", context)
+        SecureCredentialsStore.setEqslPassword("SuperSecretEqslPass", context)
+        assertEquals("SuperSecretClubPass", SecureCredentialsStore.getClubLogPassword(context))
+        assertEquals("CLUB-API-12345", SecureCredentialsStore.getClubLogApiKey(context))
+        assertEquals("SuperSecretEqslPass", SecureCredentialsStore.getEqslPassword(context))
+        val rawPrefs = context.getSharedPreferences("secure_qrz_credentials", Context.MODE_PRIVATE).all.values.joinToString("|")
+        assertFalse("Club Log password must be encrypted", rawPrefs.contains("SuperSecretClubPass"))
+        assertFalse("eQSL password must be encrypted", rawPrefs.contains("SuperSecretEqslPass"))
+
+        // 2. Backup and restore are unconditionally unlocked in Free Version and never leak secrets
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempZip = java.io.File.createTempFile("radiolog_backup_sec_", ".zip", context.cacheDir)
+        try {
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            val p1 = repo.insertLogProfile(LogProfile(logName = "Home", callsign = "4X5DX", gridSquare = "KM72jc")).toInt()
+            repo.insertSettings(
+                AppSettings(
+                    currentLogProfileId = p1,
+                    hasAcceptedPrivacyPolicy = true,
+                    qrzUsername = "4X5DX",
+                    qrzPassword = "KeepMyQrzPassword"
+                )
+            )
+            val prefs = context.getSharedPreferences("backup_sec_test_prefs", Context.MODE_PRIVATE)
+            val vm = QsoViewModel(repo, prefs, wasSetupCompleted = true)
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(40) }
+
+            var exportRes: Result<String>? = null
+            vm.exportFullBackup(context, android.net.Uri.fromFile(tempZip)) { exportRes = it }
+            repeat(4) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Free Version exportFullBackup should succeed: $exportRes", exportRes?.isSuccess == true)
+            val parsed = com.example.util.BackupManager.readBackupBytes(tempZip.readBytes())
+            val serialized = com.example.util.BackupManager.serializeToJson(parsed)
+            assertFalse("Backup must never leak QRZ password", serialized.contains("KeepMyQrzPassword"))
+            assertFalse("Backup must never leak Club Log password", serialized.contains("SuperSecretClubPass"))
+            assertFalse("Backup must never leak eQSL password", serialized.contains("SuperSecretEqslPass"))
+
+            var restoreRes: Result<com.example.util.BackupManager.RestoreSummary>? = null
+            vm.restoreFullBackup(context, android.net.Uri.fromFile(tempZip), replaceExisting = true) { restoreRes = it }
+            repeat(4) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Free Version restoreFullBackup should succeed: $restoreRes", restoreRes?.isSuccess == true)
+            assertEquals("KeepMyQrzPassword", repo.getSettingsSync()!!.qrzPassword)
+        } finally {
+            tempZip.delete()
+            db.close()
+        }
+    }
 }

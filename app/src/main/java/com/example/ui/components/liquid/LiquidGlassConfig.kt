@@ -81,12 +81,17 @@ fun rememberOpticalBevelBackdrop(
     pressProgressProvider: (() -> Float)? = null
 ): Backdrop {
     val colorScheme = MaterialTheme.colorScheme
-    val isDark = colorScheme.background.luminance() < 0.5f
-    val primary = colorScheme.primary
+    val isDarkState = rememberUpdatedState(colorScheme.background.luminance() < 0.5f)
+    val baseFillState = rememberUpdatedState(baseFill)
+    val refractionHeightState = rememberUpdatedState(refractionHeight)
+    val pressedRefractionHeightState = rememberUpdatedState(pressedRefractionHeight)
+    val restingIntensityState = rememberUpdatedState(restingIntensity)
+    val pressedIntensityState = rememberUpdatedState(pressedIntensity)
 
     return rememberCanvasBackdrop {
-        if (baseFill.alpha > 0f) {
-            drawRect(baseFill)
+        val currentBaseFill = baseFillState.value
+        if (currentBaseFill.alpha > 0f) {
+            drawRect(currentBaseFill)
         }
         val w = size.width
         val h = size.height
@@ -94,12 +99,16 @@ fun rememberOpticalBevelBackdrop(
         if (minDim > 4f) {
             val progress = pressProgressProvider?.invoke()?.coerceIn(0f, 1f) ?: 0f
             val targetH = androidx.compose.ui.util.lerp(
-                refractionHeight.toPx(),
-                pressedRefractionHeight.toPx(),
+                refractionHeightState.value.toPx(),
+                pressedRefractionHeightState.value.toPx(),
                 progress
             )
             val hPx = targetH.coerceIn(3f, minDim * 0.44f)
-            val intensity = androidx.compose.ui.util.lerp(restingIntensity, pressedIntensity, progress)
+            val intensity = androidx.compose.ui.util.lerp(
+                restingIntensityState.value,
+                pressedIntensityState.value,
+                progress
+            )
 
             // Pure subtle neutral white specular light only (zero dark slate or blue glow rings)
             val outerStroke = (hPx * 0.18f).coerceAtLeast(1f)
@@ -108,7 +117,7 @@ fun rememberOpticalBevelBackdrop(
             val outerH = (h - outerInset * 2f).coerceAtLeast(1f)
             val outerR = minOf(outerW, outerH) / 2f
 
-            val baseAlpha = if (isDark) 0.16f else 0.24f
+            val baseAlpha = if (isDarkState.value) 0.16f else 0.24f
             val specColor = Color.White.copy(alpha = (baseAlpha * intensity).coerceIn(0f, 0.42f))
             drawRoundRect(
                 color = specColor,

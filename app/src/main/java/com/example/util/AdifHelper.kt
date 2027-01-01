@@ -120,6 +120,9 @@ object AdifHelper {
                     }
                 }
             }
+            sb.append(formatTag("TX_PWR", qso.txPower))
+            sb.append(formatTag("MY_RIG", qso.myRig))
+            sb.append(formatTag("MY_ANTENNA", qso.myAntenna))
             sb.append("<EOR>\n")
         }
         return sb.toString()
@@ -180,7 +183,7 @@ object AdifHelper {
         timeFormat.timeZone = TimeZone.getTimeZone("UTC")
 
         // Header
-        sb.append("CALL,BAND,MODE,QSO_DATE,TIME_ON,COMMENT,COUNTRY,CQZ,DXCC,ITUZ,MY_GRIDSQUARE,GRIDSQUARE,NAME,STATION_CALLSIGN,QSO_DATE_OFF,TIME_OFF,RST_RCVD,RST_SENT,FREQ,MY_SIG,MY_SIG_INFO,SIG,SIG_INFO\n")
+        sb.append("CALL,BAND,MODE,QSO_DATE,TIME_ON,COMMENT,COUNTRY,CQZ,DXCC,ITUZ,MY_GRIDSQUARE,GRIDSQUARE,NAME,STATION_CALLSIGN,QSO_DATE_OFF,TIME_OFF,RST_RCVD,RST_SENT,FREQ,MY_SIG,MY_SIG_INFO,SIG,SIG_INFO,TX_PWR,MY_RIG,MY_ANTENNA\n")
 
         for (qso in qsos) {
             val dateOn = dateFormat.format(Date(qso.startDate))
@@ -216,7 +219,10 @@ object AdifHelper {
                 sanitizeCsvCell(if (mySigInfoExport.isNotBlank()) mySigExport else ""),
                 sanitizeCsvCell(mySigInfoExport),
                 sanitizeCsvCell(if (sigInfoExport.isNotBlank()) sigExport else ""),
-                sanitizeCsvCell(sigInfoExport)
+                sanitizeCsvCell(sigInfoExport),
+                sanitizeCsvCell(qso.txPower, allowSignedNumber = true),
+                sanitizeCsvCell(qso.myRig),
+                sanitizeCsvCell(qso.myAntenna)
             )
 
             sb.append(fields.joinToString(","))
@@ -641,7 +647,10 @@ object AdifHelper {
                 mySig = parsedMySig,
                 mySigInfo = parsedMySigInfo,
                 sig = parsedSig,
-                sigInfo = parsedSigInfo
+                sigInfo = parsedSigInfo,
+                txPower = map["TX_PWR"] ?: "",
+                myRig = map["MY_RIG"] ?: "",
+                myAntenna = map["MY_ANTENNA"] ?: ""
             )
 
             validQsos.add(
@@ -672,5 +681,156 @@ object AdifHelper {
             initialOperatorCallsign = initialCallsign,
             initialOperatorGridSquare = initialGridSquare
         )
+    }
+
+    data class PotaActivationSummary(
+        val parkRef: String,
+        val utcDate: String,
+        val qsos: List<Qso>,
+        val suggestedFilename: String,
+        val validationIssues: List<String>,
+        val warnings: List<String>
+    )
+
+    /**
+     * Groups POTA activation QSOs (where mySigInfo holds a POTA park reference) by
+     * (normalized parkRef, UTC date YYYYMMDD) with POTA-compliant filenames and pre-flight checks.
+     */
+    fun findPotaActivations(qsos: List<Qso>, stationCallsign: String): List<PotaActivationSummary> {
+        val dateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val cleanCall = stationCallsign.trim().uppercase(Locale.US).ifBlank { "N0CALL" }
+        val fileCall = cleanCall.replace("/", "-")
+
+        val grouped = linkedMapOf<Pair<String, String>, MutableList<Qso>>()
+        for (qso in qsos) {
+            if (qso.mySigInfo.isBlank()) continue
+            val program = resolvePortableProgram(qso.mySig, qso.mySigInfo)
+            if (program != "POTA") continue
+            val normalizedRef = normalizePortableRefForExport("POTA", qso.mySigInfo)
+            if (normalizedRef.isBlank()) continue
+            val primaryRef = normalizedRef.substringBefore(",").trim()
+            val utcDay = dateFmt.format(Date(qso.startDate))
+            grouped.getOrPut(primaryRef to utcDay) { mutableListOf() }.add(qso)
+        }
+
+        return grouped.entries
+            .sortedByDescending { it.key.second }
+            .map { (key, list) ->
+                val (parkRef, utcDate) = key
+                val issues = mutableListOf<String>()
+                val warnings = mutableListOf<String>()
+
+                if (cleanCall == "N0CALL" || !CallsignHelper.isValidCallsign(cleanCall)) {
+                    issues.add("Valid STATION_CALLSIGN is required on the log profile.")
+                }
+                if (validatePortableRefFormat("POTA", parkRef) != null) {
+                    issues.add("Park reference '$parkRef' does not match POTA format.")
+                }
+                val missingCallCount = list.count { it.callsign.isBlank() || !CallsignHelper.isValidCallsign(it.callsign) }
+                if (missingCallCount > 0) {
+                    issues.add("$missingCallCount QSO(s) have an invalid or missing CALL.")
+                }
+                val missingBandFreq = list.count { it.band.isBlank() && it.frequency.isBlank() }
+                if (missingBandFreq > 0) {
+                    issues.add("$missingBandFreq QSO(s) are missing both BAND and FREQ.")
+                }
+                val missingMode = list.count { it.mode.isBlank() }
+                if (missingMode > 0) {
+                    issues.add("$missingMode QSO(s) are missing MODE.")
+                }
+                if (list.size < 10) {
+                    warnings.add("Only ${list.size} QSO(s) found (POTA requires 10 QSOs for a valid activation).")
+                }
+
+                PotaActivationSummary(
+                    parkRef = parkRef,
+                    utcDate = utcDate,
+                    qsos = list.sortedBy { it.startDate },
+                    suggestedFilename = "${fileCall}@${parkRef}-${utcDate}.adi",
+                    validationIssues = issues,
+                    warnings = warnings
+                )
+            }
+    }
+
+    fun exportPotaActivationAdif(qsos: List<Qso>, stationCallsign: String, parkRef: String): String {
+        val normalizedPark = normalizePortableRefForExport("POTA", parkRef)
+        val normalizedQsos = qsos.map { q ->
+            q.copy(
+                mySig = "POTA",
+                mySigInfo = if (q.mySigInfo.isNotBlank()) normalizePortableRefForExport("POTA", q.mySigInfo) else normalizedPark
+            )
+        }
+        return exportToAdif(normalizedQsos, stationCallsign.trim().uppercase(Locale.US))
+    }
+
+    private fun mapModeToCabrillo(mode: String): String {
+        return when (mode.trim().uppercase(Locale.US)) {
+            "CW" -> "CW"
+            "FM", "NFM", "WFM" -> "FM"
+            "RTTY" -> "RY"
+            "USB", "LSB", "SSB", "AM" -> "PH"
+            else -> "DG"
+        }
+    }
+
+    fun exportToCabrillo(
+        qsos: List<Qso>,
+        stationCallsign: String,
+        contestName: String = "GENERAL",
+        operatorName: String = "",
+        gridSquare: String = ""
+    ): String {
+        val sb = StringBuilder()
+        val call = stationCallsign.trim().uppercase(Locale.US).ifBlank { "N0CALL" }
+        val contest = contestName.trim().uppercase(Locale.US).ifBlank { "GENERAL" }
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val timeFormat = SimpleDateFormat("HHmm", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+
+        sb.appendLine("START-OF-LOG: 3.0")
+        sb.appendLine("CREATED-BY: RadioLog Pro")
+        sb.appendLine("CALLSIGN: $call")
+        sb.appendLine("CONTEST: $contest")
+        if (operatorName.isNotBlank()) {
+            sb.appendLine("NAME: ${operatorName.trim()}")
+        }
+        if (gridSquare.isNotBlank()) {
+            sb.appendLine("GRID-LOCATOR: ${gridSquare.trim().uppercase(Locale.US)}")
+        }
+
+        for (qso in qsos.sortedBy { it.startDate }) {
+            val freqKhz = formatFrequency(qso.frequency, qso.band)
+                .toDoubleOrNull()
+                ?.let { Math.round(it).toString() }
+                ?: getDefaultFreqForBand(qso.band).ifBlank { "14000" }
+            val cabMode = mapModeToCabrillo(qso.mode)
+            val dateStr = dateFormat.format(Date(qso.startDate))
+            val timeStr = timeFormat.format(Date(qso.startDate))
+            val rstS = qso.rstSent.ifBlank { "59" }
+            val rstR = qso.rstReceived.ifBlank { "59" }
+            val theirCall = qso.callsign.trim().uppercase(Locale.US).ifBlank { "UNKNOWN" }
+            sb.appendLine(
+                String.format(
+                    Locale.US,
+                    "QSO: %5s %-2s %10s %4s %-13s %-3s %-13s %-3s",
+                    freqKhz,
+                    cabMode,
+                    dateStr,
+                    timeStr,
+                    call.take(13),
+                    rstS.take(3),
+                    theirCall.take(13),
+                    rstR.take(3)
+                ).trimEnd()
+            )
+        }
+        sb.appendLine("END-OF-LOG:")
+        return sb.toString()
     }
 }

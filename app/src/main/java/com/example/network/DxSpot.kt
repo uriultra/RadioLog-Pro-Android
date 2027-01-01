@@ -2,6 +2,12 @@ package com.example.network
 
 import java.util.Locale
 
+enum class SpotSource(val label: String) {
+    DX_CLUSTER("Cluster"),
+    POTA("POTA"),
+    SOTA("SOTA")
+}
+
 data class DxSpot(
     val id: Long? = null,
     val deCall: String? = null,
@@ -14,7 +20,13 @@ data class DxSpot(
     val deLatitude: Double? = null,
     val dxLatitude: Double? = null,
     val dxLongitude: Double? = null,
-    val deLongitude: Double? = null
+    val deLongitude: Double? = null,
+    val source: SpotSource = SpotSource.DX_CLUSTER,
+    val sig: String? = null,
+    val sigInfo: String? = null,
+    val gridSquare: String? = null,
+    val mode: String? = null,
+    val referenceName: String? = null
 )
 
 val DxSpot.formattedFrequency: String

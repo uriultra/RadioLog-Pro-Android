@@ -193,12 +193,29 @@ fun QsoEditForm(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
     val isCommentLocked by viewModel.isCommentLocked.collectAsStateWithLifecycle()
+    val isTxPowerLocked by viewModel.isTxPowerLocked.collectAsStateWithLifecycle()
+    val isRigLocked by viewModel.isRigLocked.collectAsStateWithLifecycle()
+    val isAntennaLocked by viewModel.isAntennaLocked.collectAsStateWithLifecycle()
     val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
     val allQsos by viewModel.qsos.collectAsStateWithLifecycle()
 
     val matchingPreviousQsos = remember(currentQso.callsign, allQsos, currentQso.id) {
         CallsignHelper.findMatchingPreviousQsos(currentQso.callsign, allQsos, currentQso.id)
+    }
+    val myEffectiveGrid = currentQso.myGridSquare.ifBlank { currentProfile?.gridSquare.orEmpty() }
+    val pathInfo = remember(myEffectiveGrid, currentQso.gridSquare, currentQso.dxcc, currentQso.cqZone) {
+        val exact = com.example.util.GridDistanceHelper.computePathBetweenGrids(myEffectiveGrid, currentQso.gridSquare)
+        if (exact != null) {
+            exact
+        } else {
+            val from = com.example.util.GridDistanceHelper.gridToLatLon(myEffectiveGrid)
+            val to = com.example.network.DxccCoordinates.getApproximateLatLon(currentQso.dxcc, currentQso.cqZone)
+            if (from != null && to != null && currentQso.dxcc.isNotBlank()) {
+                com.example.util.GridDistanceHelper.computePath(from, to, isApproximate = true)
+            } else null
+        }
     }
 
     var showMore by remember { mutableStateOf(false) }
@@ -281,7 +298,7 @@ fun QsoEditForm(
             verticalArrangement = Arrangement.spacedBy(if (isIosDesign) 12.dp else 8.dp)
         ) {
             val statusChips: @Composable () -> Unit = {
-                if (showQrz || showPrev) {
+                if (showQrz || showPrev || pathInfo != null) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -315,35 +332,26 @@ fun QsoEditForm(
                             )
                         }
                         if (showPrev) {
-                            val isSameBandModeDupe = currentQso.band.isNotBlank() &&
-                                currentQso.mode.isNotBlank() &&
-                                matchingPreviousQsos.any {
-                                    it.band.equals(currentQso.band, ignoreCase = true) &&
-                                    it.mode.equals(currentQso.mode, ignoreCase = true)
-                                }
-                            val dupeLabel = if (isSameBandModeDupe) {
-                                "DUPE • Worked on ${currentQso.band} ${currentQso.mode}"
-                            } else {
-                                "Worked before (${matchingPreviousQsos.size}) • New Band/Mode"
-                            }
+                            val dupeResult = com.example.util.DuplicateCheckHelper.evaluate(currentQso, matchingPreviousQsos)
+                            val isWarning = dupeResult.isWarning
                             AssistChip(
                                 onClick = { showPreviousQsosDialog = true },
-                                label = { Text(dupeLabel, maxLines = 1) },
+                                label = { Text(dupeResult.label, maxLines = 1) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = androidx.compose.material.icons.Icons.Default.Info,
                                         contentDescription = null,
-                                        tint = if (isSameBandModeDupe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        tint = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 },
                                 colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = if (isSameBandModeDupe) {
+                                    containerColor = if (isWarning) {
                                         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
                                     } else {
                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                                     },
-                                    labelColor = if (isSameBandModeDupe) {
+                                    labelColor = if (isWarning) {
                                         MaterialTheme.colorScheme.onErrorContainer
                                     } else {
                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -351,10 +359,13 @@ fun QsoEditForm(
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    if (isSameBandModeDupe) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                    if (isWarning) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
                                     else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                 )
                             )
+                        }
+                        if (pathInfo != null) {
+                            com.example.ui.components.DistanceBearingChip(pathInfo = pathInfo)
                         }
                     }
                 }
@@ -847,6 +858,21 @@ fun QsoEditForm(
                             onSigChange = { sig, sigInfo -> viewModel.updateCurrentQso(sig = sig, sigInfo = sigInfo) },
                             onMySigChange = { mySig, mySigInfo -> viewModel.updateCurrentQso(mySig = mySig, mySigInfo = mySigInfo) }
                         )
+
+                        com.example.ui.components.StationEquipmentSection(
+                            txPower = currentQso.txPower,
+                            myRig = currentQso.myRig,
+                            myAntenna = currentQso.myAntenna,
+                            onTxPowerChange = { viewModel.updateCurrentQso(txPower = it) },
+                            onMyRigChange = { viewModel.updateCurrentQso(myRig = it) },
+                            onMyAntennaChange = { viewModel.updateCurrentQso(myAntenna = it) },
+                            txPowerLocked = isTxPowerLocked,
+                            rigLocked = isRigLocked,
+                            antennaLocked = isAntennaLocked,
+                            onToggleTxPowerLock = { viewModel.toggleTxPowerLock() },
+                            onToggleRigLock = { viewModel.toggleRigLock() },
+                            onToggleAntennaLock = { viewModel.toggleAntennaLock() }
+                        )
                     }
                 }
             } else {
@@ -1197,6 +1223,21 @@ fun QsoEditForm(
                             mySigInfo = currentQso.mySigInfo,
                             onSigChange = { sig, sigInfo -> viewModel.updateCurrentQso(sig = sig, sigInfo = sigInfo) },
                             onMySigChange = { mySig, mySigInfo -> viewModel.updateCurrentQso(mySig = mySig, mySigInfo = mySigInfo) }
+                        )
+
+                        com.example.ui.components.StationEquipmentSection(
+                            txPower = currentQso.txPower,
+                            myRig = currentQso.myRig,
+                            myAntenna = currentQso.myAntenna,
+                            onTxPowerChange = { viewModel.updateCurrentQso(txPower = it) },
+                            onMyRigChange = { viewModel.updateCurrentQso(myRig = it) },
+                            onMyAntennaChange = { viewModel.updateCurrentQso(myAntenna = it) },
+                            txPowerLocked = isTxPowerLocked,
+                            rigLocked = isRigLocked,
+                            antennaLocked = isAntennaLocked,
+                            onToggleTxPowerLock = { viewModel.toggleTxPowerLock() },
+                            onToggleRigLock = { viewModel.toggleRigLock() },
+                            onToggleAntennaLock = { viewModel.toggleAntennaLock() }
                         )
                     }
                 }
@@ -2078,6 +2119,12 @@ fun ViewOnlyQsoDetailsDialog(
             if (qso.ituZone.isNotBlank()) add("ITU Zone" to qso.ituZone)
             if (qso.cqZone.isNotBlank()) add("CQ Zone" to qso.cqZone)
             if (qso.gridSquare.isNotBlank()) add("Grid Square" to qso.gridSquare)
+            com.example.util.GridDistanceHelper.computePathBetweenGrids(qso.myGridSquare, qso.gridSquare)?.let { path ->
+                add("Distance & Bearing" to com.example.util.GridDistanceHelper.formatFull(path))
+            }
+            if (qso.txPower.isNotBlank()) add("TX Power" to "${qso.txPower} W")
+            if (qso.myRig.isNotBlank()) add("Rig" to qso.myRig)
+            if (qso.myAntenna.isNotBlank()) add("Antenna" to qso.myAntenna)
             if (qso.sigInfo.isNotBlank()) add("Their ${qso.sig.ifBlank { "Portable" }} Ref" to qso.sigInfo)
             if (qso.mySigInfo.isNotBlank()) add("My ${qso.mySig.ifBlank { "Portable" }} Ref" to qso.mySigInfo)
             if (qso.comment.isNotBlank()) add("Comments" to qso.comment)
@@ -2144,6 +2191,12 @@ fun ViewOnlyQsoDetailsDialog(
                         if (qso.ituZone.isNotBlank()) DetailItemRow("ITU Zone", qso.ituZone)
                         if (qso.cqZone.isNotBlank()) DetailItemRow("CQ Zone", qso.cqZone)
                         if (qso.gridSquare.isNotBlank()) DetailItemRow("Grid Square", qso.gridSquare)
+                        com.example.util.GridDistanceHelper.computePathBetweenGrids(qso.myGridSquare, qso.gridSquare)?.let { path ->
+                            DetailItemRow("Distance & Bearing", com.example.util.GridDistanceHelper.formatFull(path), stacked = true)
+                        }
+                        if (qso.txPower.isNotBlank()) DetailItemRow("TX Power", "${qso.txPower} W")
+                        if (qso.myRig.isNotBlank()) DetailItemRow("Rig", qso.myRig)
+                        if (qso.myAntenna.isNotBlank()) DetailItemRow("Antenna", qso.myAntenna)
                         if (qso.sigInfo.isNotBlank()) {
                             val label = qso.sig.ifBlank { "Portable" }
                             DetailItemRow("Their $label Ref", qso.sigInfo)

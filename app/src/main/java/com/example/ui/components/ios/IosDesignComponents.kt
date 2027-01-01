@@ -669,7 +669,7 @@ fun IosLiquidGlassPopupMenu(
 
     val overlayHost = LocalIosOverlayHost.current
     val rootBackdrop = LocalRootLiquidBackdrop.current
-    val useInWindowOverlay = overlayHost != null && anchorBoundsInRoot != null
+    val isDarkState = rememberUpdatedState(isDark)
 
     // Keep menu mounted during iOS-matching aspect-morph collapse animation back to anchor
     var keepVisible by remember { mutableStateOf(expanded) }
@@ -742,6 +742,7 @@ fun IosLiquidGlassPopupMenu(
         Color.Black.copy(alpha = 0.06f)
     }
 
+    val baseGlassColorState = rememberUpdatedState(baseGlassColor)
     val currentSections by rememberUpdatedState(sections)
     val currentSelectedId by rememberUpdatedState(selectedId)
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -841,7 +842,7 @@ fun IosLiquidGlassPopupMenu(
         }
     }
 
-    if (useInWindowOverlay && overlayHost != null) {
+    if (anchorBoundsInRoot != null && overlayHost != null) {
         if (keepVisible) {
             overlayHost.put(overlayKey) {
                 BackHandler(enabled = expanded) { currentOnDismiss() }
@@ -933,18 +934,18 @@ fun IosLiquidGlassPopupMenu(
                                 Highlight.Ambient.copy(
                                     width = Highlight.Ambient.width / 1.25f,
                                     blurRadius = Highlight.Ambient.blurRadius / 1.25f,
-                                    alpha = if (isDark) 0.60f else 0.85f
+                                    alpha = if (isDarkState.value) 0.60f else 0.85f
                                 )
                             },
                             shadow = {
                                 Shadow(
                                     radius = 28.dp,
                                     offset = DpOffset(0.dp, 10.dp),
-                                    color = Color.Black.copy(alpha = if (isDark) 0.44f else 0.14f)
+                                    color = Color.Black.copy(alpha = if (isDarkState.value) 0.44f else 0.14f)
                                 )
                             },
                             onDrawSurface = {
-                                drawRect(baseGlassColor)
+                                drawRect(baseGlassColorState.value)
                             }
                         )
                     } else {
@@ -991,7 +992,7 @@ fun IosLiquidGlassPopupMenu(
         )
     ) {
         val localPopupBackdrop = rememberCanvasBackdrop {
-            drawRect(if (isDark) Color(0xFF1F222A) else Color(0xFFFFFFFF))
+            drawRect(if (isDarkState.value) Color(0xFF1F222A) else Color(0xFFFFFFFF))
         }
         val containerMod = modifier
             .graphicsLayer {
@@ -1018,17 +1019,17 @@ fun IosLiquidGlassPopupMenu(
                     )
                 },
                 highlight = {
-                    Highlight.Ambient.copy(alpha = if (isDark) 0.55f else 0.78f)
+                    Highlight.Ambient.copy(alpha = if (isDarkState.value) 0.55f else 0.78f)
                 },
                 shadow = {
                     Shadow(
                         radius = 24.dp,
                         offset = DpOffset(0.dp, 8.dp),
-                        color = Color.Black.copy(alpha = if (isDark) 0.44f else 0.14f)
+                        color = Color.Black.copy(alpha = if (isDarkState.value) 0.44f else 0.14f)
                     )
                 },
                 onDrawSurface = {
-                    drawRect(baseGlassColor)
+                    drawRect(baseGlassColorState.value)
                 }
             )
         } else {
@@ -1403,6 +1404,8 @@ fun IosModalSheet(
     } else {
         Color(0xFFF3F3F7).copy(alpha = 0.84f)
     }
+    val sheetFillState = rememberUpdatedState(sheetFill)
+    val sheetIsDarkState = rememberUpdatedState(isDark)
 
     @Composable
     fun SheetScaffoldBody() {
@@ -1453,18 +1456,18 @@ fun IosModalSheet(
                                 Highlight.Ambient.copy(
                                     width = Highlight.Ambient.width / 1.4f,
                                     blurRadius = Highlight.Ambient.blurRadius / 1.4f,
-                                    alpha = if (isDark) 0.42f else 0.70f
+                                    alpha = if (sheetIsDarkState.value) 0.42f else 0.70f
                                 )
                             },
                             shadow = {
                                 Shadow(
                                     radius = 28.dp,
                                     offset = DpOffset(0.dp, (-6).dp),
-                                    color = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f)
+                                    color = Color.Black.copy(alpha = if (sheetIsDarkState.value) 0.40f else 0.14f)
                                 )
                             },
                             onDrawSurface = {
-                                drawRect(sheetFill)
+                                drawRect(sheetFillState.value)
                             }
                         )
                     } else {

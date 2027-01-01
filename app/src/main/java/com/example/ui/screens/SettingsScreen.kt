@@ -132,12 +132,14 @@ import com.example.util.LocationHelper
 import com.example.ui.QsoViewModel
 import androidx.activity.compose.BackHandler
 
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage {
-    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, ABOUT
+    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, BACKUP, EXTERNAL_LOGBOOKS, ABOUT
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -332,6 +334,24 @@ fun SettingsScreen(
                 )
                 IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
                 IosSettingsRow(
+                    title = "Club Log & eQSL",
+                    subtitle = "Upload logs to eQSL.cc and Club Log",
+                    icon = Icons.Default.CloudSync,
+                    badgeColor = IosBadgeIndigo,
+                    selected = currentPage == SettingsPage.EXTERNAL_LOGBOOKS,
+                    onClick = { currentPage = SettingsPage.EXTERNAL_LOGBOOKS }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
+                    title = "Backup & Restore",
+                    subtitle = "Full multi-log backup and restore",
+                    icon = Icons.Default.Backup,
+                    badgeColor = IosBadgeGreen,
+                    selected = currentPage == SettingsPage.BACKUP,
+                    onClick = { currentPage = SettingsPage.BACKUP }
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                IosSettingsRow(
                     title = "Contact Support",
                     subtitle = "Get help, report an issue or suggest a feature",
                     icon = Icons.Filled.Email,
@@ -420,6 +440,30 @@ fun SettingsScreen(
                 modifier = Modifier.clickable { currentPage = SettingsPage.QRZ },
                 colors = ListItemDefaults.colors(
                     containerColor = if (isSplitViewMode && currentPage == SettingsPage.QRZ) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            ListItem(
+                headlineContent = { Text("Club Log & eQSL") },
+                supportingContent = { Text("Upload logs to eQSL.cc and Club Log") },
+                leadingContent = { Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.EXTERNAL_LOGBOOKS },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.EXTERNAL_LOGBOOKS) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            ListItem(
+                headlineContent = { Text("Backup & Restore") },
+                supportingContent = { Text("Full multi-log backup and restore") },
+                leadingContent = { Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable { currentPage = SettingsPage.BACKUP },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.BACKUP) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                 )
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -544,12 +588,21 @@ fun SettingsScreen(
 
                     var profileForExport by remember { mutableStateOf<Int?>(null) }
                     var exportFormat by remember { mutableStateOf("adi") }
+                    var pendingCabrilloContest by remember { mutableStateOf("GENERAL") }
+                    var pendingPotaActivation by remember { mutableStateOf<com.example.util.AdifHelper.PotaActivationSummary?>(null) }
+                    var potaDialogActivations by remember { mutableStateOf<List<com.example.util.AdifHelper.PotaActivationSummary>?>(null) }
+                    var potaDialogCallsign by remember { mutableStateOf("") }
+                    var cabrilloDialogProfileId by remember { mutableStateOf<Int?>(null) }
+                    var cabrilloDialogLogName by remember { mutableStateOf("") }
                     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
                         if (uri != null && profileForExport != null) {
-                            if (exportFormat == "adi") {
-                                viewModel.exportAdif(context, profileForExport!!, uri)
-                            } else {
-                                viewModel.exportCsv(context, profileForExport!!, uri)
+                            when (exportFormat) {
+                                "adi" -> viewModel.exportAdif(context, profileForExport!!, uri)
+                                "csv" -> viewModel.exportCsv(context, profileForExport!!, uri)
+                                "cbr" -> viewModel.exportCabrillo(context, profileForExport!!, pendingCabrilloContest, uri)
+                                "pota" -> pendingPotaActivation?.let { act ->
+                                    viewModel.exportPotaActivation(context, act.qsos, potaDialogCallsign, act.parkRef, uri)
+                                }
                             }
                         }
                     }
@@ -633,18 +686,33 @@ fun SettingsScreen(
                                                 IosLiquidGlassPopupMenu(
                                                     expanded = showExportOptionsForProfile == profile.id,
                                                     onDismissRequest = { showExportOptionsForProfile = null },
-                                                    options = listOf("Export as ADI", "Export as CSV"),
+                                                    options = listOf("Export as ADI", "Export as CSV", "Export POTA Activation", "Export as Cabrillo"),
                                                     selectedId = "",
                                                     onSelect = { choice ->
                                                         showExportOptionsForProfile = null
-                                                        if (choice == "Export as ADI") {
-                                                            exportFormat = "adi"
-                                                            profileForExport = profile.id
-                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.adi")
-                                                        } else {
-                                                            exportFormat = "csv"
-                                                            profileForExport = profile.id
-                                                            exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
+                                                        when (choice) {
+                                                            "Export as ADI" -> {
+                                                                exportFormat = "adi"
+                                                                profileForExport = profile.id
+                                                                exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.adi")
+                                                            }
+                                                            "Export as CSV" -> {
+                                                                exportFormat = "csv"
+                                                                profileForExport = profile.id
+                                                                exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
+                                                            }
+                                                            "Export POTA Activation" -> {
+                                                                scope.launch {
+                                                                    val profileQsos = viewModel.getQsosForProfileNow(profile.id)
+                                                                    potaDialogCallsign = profile.callsign
+                                                                    potaDialogActivations = com.example.util.AdifHelper.findPotaActivations(profileQsos, profile.callsign)
+                                                                    profileForExport = profile.id
+                                                                }
+                                                            }
+                                                            "Export as Cabrillo" -> {
+                                                                cabrilloDialogProfileId = profile.id
+                                                                cabrilloDialogLogName = profile.logName
+                                                            }
                                                         }
                                                     },
                                                     alignEnd = false,
@@ -673,6 +741,26 @@ fun SettingsScreen(
                                                             exportFormat = "csv"
                                                             profileForExport = profile.id
                                                             exportLauncher.launch("${profile.logName.replace(" ", "_")}_export.csv")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Export POTA Activation") },
+                                                        onClick = {
+                                                            showExportOptionsForProfile = null
+                                                            scope.launch {
+                                                                val profileQsos = viewModel.getQsosForProfileNow(profile.id)
+                                                                potaDialogCallsign = profile.callsign
+                                                                potaDialogActivations = com.example.util.AdifHelper.findPotaActivations(profileQsos, profile.callsign)
+                                                                profileForExport = profile.id
+                                                            }
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Export as Cabrillo") },
+                                                        onClick = {
+                                                            showExportOptionsForProfile = null
+                                                            cabrilloDialogProfileId = profile.id
+                                                            cabrilloDialogLogName = profile.logName
                                                         }
                                                     )
                                                 }
@@ -720,6 +808,32 @@ fun SettingsScreen(
                     }
                     
                     
+                    potaDialogActivations?.let { activations ->
+                        com.example.ui.components.PotaActivationExportDialog(
+                            activations = activations,
+                            onSelectActivation = { act ->
+                                potaDialogActivations = null
+                                pendingPotaActivation = act
+                                exportFormat = "pota"
+                                exportLauncher.launch(act.suggestedFilename)
+                            },
+                            onDismiss = { potaDialogActivations = null }
+                        )
+                    }
+
+                    cabrilloDialogProfileId?.let { pid ->
+                        com.example.ui.components.CabrilloExportDialog(
+                            onConfirm = { contest ->
+                                cabrilloDialogProfileId = null
+                                pendingCabrilloContest = contest
+                                exportFormat = "cbr"
+                                profileForExport = pid
+                                exportLauncher.launch("${cabrilloDialogLogName.replace(" ", "_")}_${contest}.cbr")
+                            },
+                            onDismiss = { cabrilloDialogProfileId = null }
+                        )
+                    }
+
                     if (profileToDelete != null) {
                         if (isIosDesign) {
                             IosAlertDialog(
@@ -1864,6 +1978,17 @@ fun SettingsScreen(
                         }
                 }
                 
+                SettingsPage.BACKUP -> {
+                    com.example.ui.components.BackupRestoreSettingsPage(
+                        viewModel = viewModel
+                    )
+                }
+                SettingsPage.EXTERNAL_LOGBOOKS -> {
+                    com.example.ui.components.ExternalLogbooksSettingsPage(
+                        viewModel = viewModel,
+                        currentProfile = currentProfile
+                    )
+                }
                 SettingsPage.ABOUT -> {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
@@ -2020,6 +2145,8 @@ fun SettingsScreen(
                             SettingsPage.LOGS -> "Log Profiles"
                             SettingsPage.QRZ -> "QRZ.com Integration"
                             SettingsPage.DISPLAY -> "Display and Style"
+                            SettingsPage.BACKUP -> "Backup & Restore"
+                            SettingsPage.EXTERNAL_LOGBOOKS -> "Club Log & eQSL"
                             SettingsPage.ABOUT -> "About"
                         },
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold

@@ -27,5 +27,8 @@ data class Qso(
     val mySigInfo: String = "",
     val sig: String = "",
     val sigInfo: String = "",
-    val qrzSyncPending: Boolean = false
+    val qrzSyncPending: Boolean = false,
+    val txPower: String = "",
+    val myRig: String = "",
+    val myAntenna: String = ""
 )
