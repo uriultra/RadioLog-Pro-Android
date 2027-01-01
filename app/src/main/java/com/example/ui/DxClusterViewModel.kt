@@ -5,7 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.network.DxClusterService
 import com.example.network.DxSpot
+import com.example.network.PortableSpotsService
+import com.example.network.SolarConditions
+import com.example.network.SolarConditionsService
 import com.example.network.SpotPostResult
+import com.example.network.SpotSource
 import com.example.network.TelnetClusterNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +60,26 @@ class DxClusterViewModel @JvmOverloads constructor(
 
     private val _connectionStatus = MutableStateFlow("Connecting to Telnet Cluster...")
     val connectionStatus: StateFlow<String> = _connectionStatus.asStateFlow()
+
+    private val _selectedSource = MutableStateFlow(SpotSource.DX_CLUSTER)
+    val selectedSource: StateFlow<SpotSource> = _selectedSource.asStateFlow()
+
+    private val _potaSpots = MutableStateFlow<List<DxSpot>>(emptyList())
+    val potaSpots: StateFlow<List<DxSpot>> = _potaSpots.asStateFlow()
+
+    private val _isLoadingPortable = MutableStateFlow(false)
+    val isLoadingPortable: StateFlow<Boolean> = _isLoadingPortable.asStateFlow()
+
+    private val _portableError = MutableStateFlow<String?>(null)
+    val portableError: StateFlow<String?> = _portableError.asStateFlow()
+
+    private val _solarConditions = MutableStateFlow<SolarConditions?>(null)
+    val solarConditions: StateFlow<SolarConditions?> = _solarConditions.asStateFlow()
+
+    private val _isLoadingSolar = MutableStateFlow(false)
+    val isLoadingSolar: StateFlow<Boolean> = _isLoadingSolar.asStateFlow()
+
+    private var portableRefreshJob: Job? = null
 
     private var streamJob: Job? = null
     private val sessionLock = Any()
@@ -109,7 +133,75 @@ class DxClusterViewModel @JvmOverloads constructor(
         }
     }
 
+    fun selectSource(source: SpotSource) {
+        _selectedSource.value = source
+        _portableError.value = null
+        if (source == SpotSource.POTA) {
+            refreshPortableSpots(source)
+            startPortableAutoRefresh()
+        } else {
+            portableRefreshJob?.cancel()
+            portableRefreshJob = null
+        }
+    }
+
+    private fun startPortableAutoRefresh() {
+        portableRefreshJob?.cancel()
+        portableRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(60_000L)
+                if (_selectedSource.value != SpotSource.POTA) break
+                if (com.example.util.NetworkMonitor.isOnline.value) {
+                    fetchPortableInternal(SpotSource.POTA)
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchPortableInternal(source: SpotSource) {
+        if (source != SpotSource.POTA) return
+        _isLoadingPortable.value = _potaSpots.value.isEmpty()
+        _portableError.value = null
+        try {
+            _potaSpots.value = PortableSpotsService.fetchPotaSpots()
+        } catch (_: Exception) {
+            _portableError.value = "Unable to load POTA spots. Please try again."
+        } finally {
+            _isLoadingPortable.value = false
+        }
+    }
+
+    fun refreshPortableSpots(source: SpotSource = _selectedSource.value) {
+        if (source != SpotSource.POTA) return
+        if (!com.example.util.NetworkMonitor.isOnline.value) {
+            _portableError.value = "No internet connection."
+            _isLoadingPortable.value = false
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            fetchPortableInternal(SpotSource.POTA)
+        }
+    }
+
+    fun refreshSolarConditions(force: Boolean = false) {
+        if (!com.example.util.NetworkMonitor.isOnline.value) return
+        if (_isLoadingSolar.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoadingSolar.value = true
+            try {
+                val res = SolarConditionsService.fetchSolarConditions(forceRefresh = force)
+                if (res != null) {
+                    _solarConditions.value = res
+                }
+            } finally {
+                _isLoadingSolar.value = false
+            }
+        }
+    }
+
     fun stopTelnetSession() {
+        portableRefreshJob?.cancel()
+        portableRefreshJob = null
         val oldSocket: Socket?
         synchronized(sessionLock) {
             sessionGeneration.incrementAndGet()
@@ -141,6 +233,11 @@ class DxClusterViewModel @JvmOverloads constructor(
     }
 
     fun onAppResumed(context: android.content.Context) {
+        refreshSolarConditions(force = false)
+        if (_selectedSource.value == SpotSource.POTA) {
+            refreshPortableSpots(SpotSource.POTA)
+            startPortableAutoRefresh()
+        }
         val shouldReconnect = wasBackgrounded ||
             streamJob?.isActive != true ||
             (_error.value != null && !_isConnected.value)
@@ -540,6 +637,10 @@ class DxClusterViewModel @JvmOverloads constructor(
     }
 
     fun refreshSpots() {
+        if (_selectedSource.value == SpotSource.POTA) {
+            refreshPortableSpots(SpotSource.POTA)
+            return
+        }
         val isLaunch = isAppLaunchConnection
 
         if (!com.example.util.NetworkMonitor.isOnline.value) {
@@ -691,6 +792,7 @@ class DxClusterViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         super.onCleared()
+        portableRefreshJob?.cancel()
         streamJob?.cancel()
         activeWriter = null
         activeNode = null

@@ -42,4 +42,13 @@ interface QsoDao {
 
     @Query("SELECT COUNT(*) FROM qsos WHERE logProfileId = :logProfileId AND qrzSyncPending = 1")
     fun getPendingQrzSyncCount(logProfileId: Int): Flow<Int>
+
+    @Query("SELECT * FROM qsos ORDER BY startDate DESC, id DESC")
+    suspend fun getAllQsosSync(): List<Qso>
+
+    @Query("DELETE FROM qsos WHERE id IN (:ids)")
+    suspend fun deleteQsosByIds(ids: List<Int>)
+
+    @Query("UPDATE qsos SET logProfileId = :targetProfileId WHERE id IN (:ids)")
+    suspend fun moveQsosToProfile(ids: List<Int>, targetProfileId: Int)
 }

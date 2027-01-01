@@ -319,6 +319,7 @@ fun PremiumUpgradeContent(
                 CompactFeatureItem("QRZ.com integration & log synchronization")
                 CompactFeatureItem("Unlimited log profiles (manage > 2 logs)")
                 CompactFeatureItem("Export & import ADIF / CSV log files")
+                CompactFeatureItem("Full multi-log backup & restore")
             }
         } else {
             Column(
@@ -348,6 +349,10 @@ fun PremiumUpgradeContent(
                 PremiumFeatureItem(
                     title = "Import Logs",
                     description = "Upload and import external ADIF log files"
+                )
+                PremiumFeatureItem(
+                    title = "Backup & Restore",
+                    description = "Create full multi-log backups and restore anytime"
                 )
             }
         }

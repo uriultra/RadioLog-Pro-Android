@@ -742,7 +742,16 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onSettingsClick = {
                                         navController.navigate("settings")
+                                    },
+                                    onStatsClick = {
+                                        navController.navigate("stats")
                                     }
+                                )
+                            }
+                            composable("stats") {
+                                com.example.ui.screens.StatsAndMapScreen(
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navController.popBackStack() }
                                 )
                             }
                             composable(

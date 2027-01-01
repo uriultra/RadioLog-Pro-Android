@@ -102,6 +102,42 @@ class QsoViewModel(
         _isCommentLocked.value = !_isCommentLocked.value
     }
 
+    private val _isTxPowerLocked = MutableStateFlow(sharedPreferences.getBoolean("tx_power_locked", false))
+    val isTxPowerLocked: StateFlow<Boolean> = _isTxPowerLocked
+
+    private val _isRigLocked = MutableStateFlow(sharedPreferences.getBoolean("rig_locked", false))
+    val isRigLocked: StateFlow<Boolean> = _isRigLocked
+
+    private val _isAntennaLocked = MutableStateFlow(sharedPreferences.getBoolean("antenna_locked", false))
+    val isAntennaLocked: StateFlow<Boolean> = _isAntennaLocked
+
+    fun toggleTxPowerLock() {
+        val next = !_isTxPowerLocked.value
+        _isTxPowerLocked.value = next
+        sharedPreferences.edit()
+            .putBoolean("tx_power_locked", next)
+            .putString("locked_tx_power", if (next) _currentQso.value.txPower else "")
+            .apply()
+    }
+
+    fun toggleRigLock() {
+        val next = !_isRigLocked.value
+        _isRigLocked.value = next
+        sharedPreferences.edit()
+            .putBoolean("rig_locked", next)
+            .putString("locked_rig", if (next) _currentQso.value.myRig else "")
+            .apply()
+    }
+
+    fun toggleAntennaLock() {
+        val next = !_isAntennaLocked.value
+        _isAntennaLocked.value = next
+        sharedPreferences.edit()
+            .putBoolean("antenna_locked", next)
+            .putString("locked_antenna", if (next) _currentQso.value.myAntenna else "")
+            .apply()
+    }
+
     private val _currentQso = MutableStateFlow(Qso())
     var autoUpdateTime = true
         private set
@@ -171,7 +207,10 @@ class QsoViewModel(
                     _currentQso.value = _currentQso.value.copy(
                         mode = currentMode,
                         rstSent = defaultRst,
-                        rstReceived = defaultRst
+                        rstReceived = defaultRst,
+                        txPower = if (_isTxPowerLocked.value) sharedPreferences.getString("locked_tx_power", "").orEmpty() else _currentQso.value.txPower,
+                        myRig = if (_isRigLocked.value) sharedPreferences.getString("locked_rig", "").orEmpty() else _currentQso.value.myRig,
+                        myAntenna = if (_isAntennaLocked.value) sharedPreferences.getString("locked_antenna", "").orEmpty() else _currentQso.value.myAntenna
                     )
                 }
             }
@@ -250,8 +289,20 @@ class QsoViewModel(
         mySig: String? = null,
         mySigInfo: String? = null,
         sig: String? = null,
-        sigInfo: String? = null
+        sigInfo: String? = null,
+        txPower: String? = null,
+        myRig: String? = null,
+        myAntenna: String? = null
     ) {
+        if (txPower != null && _isTxPowerLocked.value && _currentQso.value.id == 0) {
+            sharedPreferences.edit().putString("locked_tx_power", txPower).apply()
+        }
+        if (myRig != null && _isRigLocked.value && _currentQso.value.id == 0) {
+            sharedPreferences.edit().putString("locked_rig", myRig).apply()
+        }
+        if (myAntenna != null && _isAntennaLocked.value && _currentQso.value.id == 0) {
+            sharedPreferences.edit().putString("locked_antenna", myAntenna).apply()
+        }
         val newModeToSet = mode
         if (_currentQso.value.id == 0 && (mode != null || rstSent != null || rstReceived != null || band != null || frequency != null)) {
             hasUserEditedNewQsoFields = true
@@ -309,7 +360,10 @@ class QsoViewModel(
                 mySig = mySig ?: current.mySig,
                 mySigInfo = mySigInfo ?: current.mySigInfo,
                 sig = sig ?: current.sig,
-                sigInfo = sigInfo ?: current.sigInfo
+                sigInfo = sigInfo ?: current.sigInfo,
+                txPower = txPower ?: current.txPower,
+                myRig = myRig ?: current.myRig,
+                myAntenna = myAntenna ?: current.myAntenna
             )
         }
     }
@@ -506,6 +560,348 @@ class QsoViewModel(
         resetCurrentQso()
         viewModelScope.launch {
             repository.delete(qso)
+        }
+    }
+
+    suspend fun getQsosForProfileNow(profileId: Int): List<Qso> =
+        repository.getQsosForProfileSync(profileId)
+
+    fun restoreQso(qso: Qso) {
+        viewModelScope.launch {
+            repository.insert(qso)
+        }
+    }
+
+    fun restoreQsos(qsos: List<Qso>) {
+        if (qsos.isEmpty()) return
+        viewModelScope.launch {
+            repository.insertQsos(qsos)
+        }
+    }
+
+    fun deleteQsosByIds(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteQsosByIds(ids)
+        }
+    }
+
+    fun moveQsosToProfile(ids: List<Int>, targetProfileId: Int) {
+        if (ids.isEmpty() || targetProfileId <= 0) return
+        viewModelScope.launch {
+            repository.moveQsosToProfile(ids, targetProfileId)
+        }
+    }
+
+    fun exportSelectedQsos(
+        context: Context,
+        qsos: List<Qso>,
+        format: String,
+        stationCallsign: String,
+        uri: Uri,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) {
+                onComplete?.invoke(false)
+                return@launch
+            }
+            val content = if (format.equals("csv", ignoreCase = true)) {
+                AdifHelper.exportToCsv(qsos, stationCallsign)
+            } else {
+                AdifHelper.exportToAdif(qsos, stationCallsign)
+            }
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                }
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("QsoViewModel", "Failed to export selected QSOs: ${e.message}")
+                false
+            }
+            onComplete?.invoke(ok)
+        }
+    }
+
+    fun exportPotaActivation(
+        context: Context,
+        qsos: List<Qso>,
+        stationCallsign: String,
+        parkRef: String,
+        uri: Uri,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) {
+                onComplete?.invoke(false)
+                return@launch
+            }
+            val adif = AdifHelper.exportPotaActivationAdif(qsos, stationCallsign, parkRef)
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(adif.toByteArray(Charsets.UTF_8))
+                }
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("QsoViewModel", "Failed to export POTA activation: ${e.message}")
+                false
+            }
+            onComplete?.invoke(ok)
+        }
+    }
+
+    fun exportCabrillo(
+        context: Context,
+        profileId: Int,
+        contestName: String,
+        uri: Uri,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+            if (!settings.isPremium) {
+                onComplete?.invoke(false)
+                return@launch
+            }
+            val qsos = repository.getQsosForProfileSync(profileId)
+            val profile = repository.getLogProfileSync(profileId)
+            val cabrillo = AdifHelper.exportToCabrillo(
+                qsos = qsos,
+                stationCallsign = profile?.callsign.orEmpty(),
+                contestName = contestName,
+                operatorName = profile?.name.orEmpty(),
+                gridSquare = profile?.gridSquare.orEmpty()
+            )
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(cabrillo.toByteArray(Charsets.UTF_8))
+                }
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("QsoViewModel", "Failed to export Cabrillo: ${e.message}")
+                false
+            }
+            onComplete?.invoke(ok)
+        }
+    }
+
+    fun exportFullBackup(
+        context: Context,
+        uri: Uri,
+        onResult: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                if (!settings.isPremium) {
+                    onResult(Result.failure(SecurityException("Backup & Restore is a Premium feature.")))
+                    return@launch
+                }
+                val summaryMsg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val profiles = repository.getAllLogProfilesSync()
+                    val allQsos = repository.getAllQsosSync()
+                    val prefs = com.example.util.BackupManager.BackupPreferences(
+                        themeMode = settings.themeMode,
+                        primaryColor = settings.primaryColor,
+                        defaultMode = settings.defaultMode,
+                        animationsEnabled = settings.animationsEnabled,
+                        saveCurrentSession = settings.saveCurrentSession,
+                        liquidGlassEnabled = settings.liquidGlassEnabled,
+                        txPowerLocked = _isTxPowerLocked.value,
+                        lockedTxPower = sharedPreferences.getString("locked_tx_power", "").orEmpty(),
+                        rigLocked = _isRigLocked.value,
+                        lockedRig = sharedPreferences.getString("locked_rig", "").orEmpty(),
+                        antennaLocked = _isAntennaLocked.value,
+                        lockedAntenna = sharedPreferences.getString("locked_antenna", "").orEmpty()
+                    )
+                    val payload = com.example.util.BackupManager.BackupPayload(
+                        currentLogProfileOriginalId = settings.currentLogProfileId,
+                        profiles = profiles,
+                        qsos = allQsos,
+                        preferences = prefs
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        com.example.util.BackupManager.writeZipBackup(payload, out)
+                    } ?: throw java.io.IOException("Unable to open backup destination.")
+                    "Backed up ${profiles.size} log(s) and ${allQsos.size} QSO(s)."
+                }
+                onResult(Result.success(summaryMsg))
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
+    fun restoreFullBackup(
+        context: Context,
+        uri: Uri,
+        replaceExisting: Boolean,
+        onResult: (Result<com.example.util.BackupManager.RestoreSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val settings = appSettings.value ?: repository.getOrCreateSettingsSync()
+                if (!settings.isPremium) {
+                    onResult(Result.failure(SecurityException("Backup & Restore is a Premium feature.")))
+                    return@launch
+                }
+                val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val payload = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        com.example.util.BackupManager.readBackup(stream)
+                    } ?: throw java.io.IOException("Unable to open backup file.")
+                    applyBackupPayload(payload, replaceExisting, settings)
+                }
+                onResult(Result.success(summary))
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
+    internal suspend fun applyBackupPayload(
+        payload: com.example.util.BackupManager.BackupPayload,
+        replaceExisting: Boolean,
+        currentSettings: AppSettings
+    ): com.example.util.BackupManager.RestoreSummary {
+        val profileIdMap = mutableMapOf<Int, Int>()
+        var profilesRestored = 0
+        var qsosRestored = 0
+        var duplicatesSkipped = 0
+
+        if (replaceExisting) {
+            repository.deleteAllLogProfilesAndQsos()
+            for (p in payload.profiles) {
+                val newId = repository.insertLogProfile(p.copy(id = 0, qrzApiKey = "")).toInt()
+                profileIdMap[p.id] = newId
+                profilesRestored++
+            }
+            val mappedQsos = payload.qsos.mapNotNull { q ->
+                val targetId = profileIdMap[q.logProfileId] ?: profileIdMap.values.firstOrNull() ?: return@mapNotNull null
+                q.copy(id = 0, logProfileId = targetId, qrzSyncPending = false)
+            }
+            if (mappedQsos.isNotEmpty()) {
+                repository.insertQsos(mappedQsos)
+                qsosRestored = mappedQsos.size
+            }
+            val newCurrentProfileId = profileIdMap[payload.currentLogProfileOriginalId]
+                ?: profileIdMap.values.firstOrNull()
+                ?: -1
+            // Preserve current entitlement, privacy policy acceptance, and encrypted QRZ credentials
+            val bp = payload.preferences
+            repository.insertSettings(
+                currentSettings.copy(
+                    currentLogProfileId = newCurrentProfileId,
+                    themeMode = bp.themeMode,
+                    primaryColor = bp.primaryColor,
+                    defaultMode = bp.defaultMode,
+                    animationsEnabled = bp.animationsEnabled,
+                    saveCurrentSession = bp.saveCurrentSession,
+                    liquidGlassEnabled = bp.liquidGlassEnabled
+                )
+            )
+            _isTxPowerLocked.value = bp.txPowerLocked
+            _isRigLocked.value = bp.rigLocked
+            _isAntennaLocked.value = bp.antennaLocked
+            sharedPreferences.edit()
+                .putBoolean("tx_power_locked", bp.txPowerLocked)
+                .putString("locked_tx_power", bp.lockedTxPower)
+                .putBoolean("rig_locked", bp.rigLocked)
+                .putString("locked_rig", bp.lockedRig)
+                .putBoolean("antenna_locked", bp.antennaLocked)
+                .putString("locked_antenna", bp.lockedAntenna)
+                .apply()
+        } else {
+            val existingProfiles = repository.getAllLogProfilesSync()
+            for (p in payload.profiles) {
+                val existing = existingProfiles.firstOrNull {
+                    it.logName.equals(p.logName, ignoreCase = true) &&
+                        it.callsign.equals(p.callsign, ignoreCase = true)
+                }
+                if (existing != null) {
+                    profileIdMap[p.id] = existing.id
+                } else {
+                    val newId = repository.insertLogProfile(p.copy(id = 0, qrzApiKey = "")).toInt()
+                    profileIdMap[p.id] = newId
+                    profilesRestored++
+                }
+            }
+            val existingByProfile = mutableMapOf<Int, MutableSet<String>>()
+            for (targetId in profileIdMap.values.toSet()) {
+                val keys = repository.getQsosForProfileSync(targetId).mapTo(mutableSetOf()) {
+                    "${it.callsign.uppercase()}|${it.startDate}|${it.band.lowercase()}|${it.mode.uppercase()}"
+                }
+                existingByProfile[targetId] = keys
+            }
+            val toInsert = mutableListOf<Qso>()
+            for (q in payload.qsos) {
+                val targetId = profileIdMap[q.logProfileId] ?: continue
+                val keySet = existingByProfile.getOrPut(targetId) { mutableSetOf() }
+                val sigKey = "${q.callsign.uppercase()}|${q.startDate}|${q.band.lowercase()}|${q.mode.uppercase()}"
+                if (keySet.add(sigKey)) {
+                    toInsert.add(q.copy(id = 0, logProfileId = targetId, qrzSyncPending = false))
+                } else {
+                    duplicatesSkipped++
+                }
+            }
+            if (toInsert.isNotEmpty()) {
+                repository.insertQsos(toInsert)
+                qsosRestored = toInsert.size
+            }
+        }
+        return com.example.util.BackupManager.RestoreSummary(
+            profilesRestored = profilesRestored,
+            qsosRestored = qsosRestored,
+            duplicatesSkipped = duplicatesSkipped
+        )
+    }
+
+    fun uploadProfileToEqsl(
+        context: Context,
+        profileId: Int,
+        onResult: (com.example.network.ExternalUploadResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val profile = repository.getLogProfileSync(profileId)
+            val qsos = repository.getQsosForProfileSync(profileId)
+            val user = com.example.security.SecureCredentialsStore.getEqslUsername(context)
+            val pass = com.example.security.SecureCredentialsStore.getEqslPassword(context)
+            val nick = com.example.security.SecureCredentialsStore.getEqslQthNickname(context)
+            val res = com.example.network.ExternalLogbookService.uploadToEqsl(
+                qsos = qsos,
+                stationCallsign = profile?.callsign.orEmpty(),
+                username = user,
+                password = pass,
+                qthNickname = nick
+            )
+            onResult(res)
+        }
+    }
+
+    fun uploadProfileToClubLog(
+        context: Context,
+        profileId: Int,
+        onResult: (com.example.network.ExternalUploadResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val profile = repository.getLogProfileSync(profileId)
+            val qsos = repository.getQsosForProfileSync(profileId)
+            val email = com.example.security.SecureCredentialsStore.getClubLogEmail(context)
+            val pass = com.example.security.SecureCredentialsStore.getClubLogPassword(context)
+            val call = com.example.security.SecureCredentialsStore.getClubLogCallsign(context)
+                .ifBlank { profile?.callsign.orEmpty() }
+            val apiKey = com.example.security.SecureCredentialsStore.getClubLogApiKey(context)
+            val res = com.example.network.ExternalLogbookService.uploadToClubLog(
+                qsos = qsos,
+                stationCallsign = profile?.callsign.orEmpty(),
+                email = email,
+                password = pass,
+                clubLogCallsign = call,
+                apiKey = apiKey
+            )
+            onResult(res)
         }
     }
 
@@ -739,13 +1135,25 @@ class QsoViewModel(
         }
 
         val preservedComment = if (_isCommentLocked.value) _currentQso.value.comment else ""
+        val preservedPower = if (_isTxPowerLocked.value) {
+            _currentQso.value.txPower.ifEmpty { sharedPreferences.getString("locked_tx_power", "").orEmpty() }
+        } else ""
+        val preservedRig = if (_isRigLocked.value) {
+            _currentQso.value.myRig.ifEmpty { sharedPreferences.getString("locked_rig", "").orEmpty() }
+        } else ""
+        val preservedAntenna = if (_isAntennaLocked.value) {
+            _currentQso.value.myAntenna.ifEmpty { sharedPreferences.getString("locked_antenna", "").orEmpty() }
+        } else ""
         _currentQso.value = com.example.data.Qso(
             frequency = sessionFrequency ?: "",
             band = sessionBand ?: "",
             mode = currentMode,
             rstSent = defaultRst,
             rstReceived = defaultRst,
-            comment = preservedComment
+            comment = preservedComment,
+            txPower = preservedPower,
+            myRig = preservedRig,
+            myAntenna = preservedAntenna
         )
     }
 

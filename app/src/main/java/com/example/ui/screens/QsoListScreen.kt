@@ -5,6 +5,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
@@ -59,6 +61,12 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.components.PremiumUpgradeDialog
 import com.example.ui.components.PremiumLockedContainer
@@ -88,13 +96,14 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.activity.compose.BackHandler
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun QsoListScreen(
     viewModel: QsoViewModel,
     onAddClick: () -> Unit,
     onQsoClick: (Qso) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onStatsClick: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val qsos by viewModel.qsos.collectAsStateWithLifecycle()
@@ -125,6 +134,45 @@ fun QsoListScreen(
     var selectedBand by rememberSaveable { mutableStateOf("All") }
     var selectedMode by rememberSaveable { mutableStateOf("All") }
     var showPremiumDialogForFeature by remember { mutableStateOf<String?>(null) }
+    var selectedQsoIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    val isSelectionMode = selectedQsoIds.isNotEmpty()
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showBulkMoveDialog by remember { mutableStateOf(false) }
+    var showBulkExportMenu by remember { mutableStateOf(false) }
+    var pendingBulkExportFormat by remember { mutableStateOf("adi") }
+    var pendingBulkExportQsos by remember { mutableStateOf<List<Qso>>(emptyList()) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val bulkExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        if (uri != null && pendingBulkExportQsos.isNotEmpty()) {
+            viewModel.exportSelectedQsos(
+                context = context,
+                qsos = pendingBulkExportQsos,
+                format = pendingBulkExportFormat,
+                stationCallsign = currentProfile?.callsign.orEmpty(),
+                uri = uri
+            ) { ok ->
+                if (ok) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Exported ${pendingBulkExportQsos.size} QSO(s).",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    selectedQsoIds = emptySet()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(currentProfile?.id) {
+        selectedQsoIds = emptySet()
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedQsoIds = emptySet()
+    }
     
     val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
 
@@ -143,7 +191,7 @@ fun QsoListScreen(
     }
 
     // BackHandler when on cluster or recent qsos pages: take user to Add QSO page
-    BackHandler(enabled = spotToLog == null && pagerState.currentPage != 1) {
+    BackHandler(enabled = !isSelectionMode && spotToLog == null && pagerState.currentPage != 1) {
         scope.launch {
             if (isAnimated) {
                 pagerState.animateScrollToPage(1)
@@ -606,12 +654,61 @@ fun QsoListScreen(
                                                     }
                                                 )
                                             }
-                                            Text(
-                                                text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                                LiquidGlassChip(
+                                                    onClick = onStatsClick,
+                                                    contentColor = MaterialTheme.colorScheme.primary,
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.BarChart,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Stats & Map", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            if (isSelectionMode) {
+                                                BulkSelectionToolbar(
+                                                    selectedCount = selectedQsoIds.size,
+                                                    totalCount = filteredQsos.size,
+                                                    isPremium = isPremium,
+                                                    showExportMenu = showBulkExportMenu,
+                                                    onToggleExportMenu = { showBulkExportMenu = it },
+                                                    onClearSelection = { selectedQsoIds = emptySet() },
+                                                    onSelectAllToggle = {
+                                                        selectedQsoIds = if (selectedQsoIds.size == filteredQsos.size) {
+                                                            emptySet()
+                                                        } else {
+                                                            filteredQsos.map { it.id }.toSet()
+                                                        }
+                                                    },
+                                                    onExport = { fmt ->
+                                                        showBulkExportMenu = false
+                                                        if (!isPremium) {
+                                                            showPremiumDialogForFeature = "Exporting Logs"
+                                                        } else {
+                                                            pendingBulkExportFormat = fmt
+                                                            pendingBulkExportQsos = filteredQsos.filter { it.id in selectedQsoIds }
+                                                            bulkExportLauncher.launch("selected_qsos.$fmt")
+                                                        }
+                                                    },
+                                                    onMoveClick = { showBulkMoveDialog = true },
+                                                    onDeleteClick = { showBulkDeleteConfirm = true }
+                                                )
+                                            }
                                         }
                                         if (isImporting) {
                                             Box(
@@ -654,11 +751,35 @@ fun QsoListScreen(
                                                         key = { filteredQsos[it].id }
                                                     ) { index ->
                                                         val qso = filteredQsos[index]
-                                                        QsoItemCard(
+                                                        SwipeableQsoRow(
                                                             qso = qso,
-                                                            onClick = { onQsoClick(qso) },
+                                                            isSelected = qso.id in selectedQsoIds,
+                                                            selectionMode = isSelectionMode,
                                                             groupedIndex = index,
                                                             groupedCount = filteredQsos.size,
+                                                            onClick = {
+                                                                if (isSelectionMode) {
+                                                                    selectedQsoIds = if (qso.id in selectedQsoIds) selectedQsoIds - qso.id else selectedQsoIds + qso.id
+                                                                } else {
+                                                                    onQsoClick(qso)
+                                                                }
+                                                            },
+                                                            onLongClick = {
+                                                                selectedQsoIds = selectedQsoIds + qso.id
+                                                            },
+                                                            onDelete = {
+                                                                viewModel.deleteQso(qso)
+                                                                scope.launch {
+                                                                    val res = snackbarHostState.showSnackbar(
+                                                                        message = "Deleted ${qso.callsign}",
+                                                                        actionLabel = "Undo",
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                    if (res == SnackbarResult.ActionPerformed) {
+                                                                        viewModel.restoreQso(qso)
+                                                                    }
+                                                                }
+                                                            },
                                                             modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
@@ -690,6 +811,8 @@ fun QsoListScreen(
                                             viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                             operatorCallsign = currentProfile?.callsign ?: "",
                                             animationsEnabled = isAnimated,
+                                            loggedQsos = qsos,
+                                            myGridSquare = currentProfile?.gridSquare.orEmpty(),
                                             onSpotClick = { spot ->
                                                 spotToLog = spot
                                             }
@@ -801,12 +924,61 @@ fun QsoListScreen(
                                                     }
                                                 )
                                             }
-                                            Text(
-                                                text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${filteredQsos.size} ${if (filteredQsos.size == 1) "QSO" else "QSOs"}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                                LiquidGlassChip(
+                                                    onClick = onStatsClick,
+                                                    contentColor = MaterialTheme.colorScheme.primary,
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.BarChart,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Stats & Map", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            if (isSelectionMode) {
+                                                BulkSelectionToolbar(
+                                                    selectedCount = selectedQsoIds.size,
+                                                    totalCount = filteredQsos.size,
+                                                    isPremium = isPremium,
+                                                    showExportMenu = showBulkExportMenu,
+                                                    onToggleExportMenu = { showBulkExportMenu = it },
+                                                    onClearSelection = { selectedQsoIds = emptySet() },
+                                                    onSelectAllToggle = {
+                                                        selectedQsoIds = if (selectedQsoIds.size == filteredQsos.size) {
+                                                            emptySet()
+                                                        } else {
+                                                            filteredQsos.map { it.id }.toSet()
+                                                        }
+                                                    },
+                                                    onExport = { fmt ->
+                                                        showBulkExportMenu = false
+                                                        if (!isPremium) {
+                                                            showPremiumDialogForFeature = "Exporting Logs"
+                                                        } else {
+                                                            pendingBulkExportFormat = fmt
+                                                            pendingBulkExportQsos = filteredQsos.filter { it.id in selectedQsoIds }
+                                                            bulkExportLauncher.launch("selected_qsos.$fmt")
+                                                        }
+                                                    },
+                                                    onMoveClick = { showBulkMoveDialog = true },
+                                                    onDeleteClick = { showBulkDeleteConfirm = true }
+                                                )
+                                            }
                                         }
                                         if (isImporting) {
                                             Box(
@@ -844,11 +1016,35 @@ fun QsoListScreen(
                                                         key = { filteredQsos[it].id }
                                                     ) { index ->
                                                         val qso = filteredQsos[index]
-                                                        QsoItemCard(
+                                                        SwipeableQsoRow(
                                                             qso = qso,
-                                                            onClick = { onQsoClick(qso) },
+                                                            isSelected = qso.id in selectedQsoIds,
+                                                            selectionMode = isSelectionMode,
                                                             groupedIndex = index,
                                                             groupedCount = filteredQsos.size,
+                                                            onClick = {
+                                                                if (isSelectionMode) {
+                                                                    selectedQsoIds = if (qso.id in selectedQsoIds) selectedQsoIds - qso.id else selectedQsoIds + qso.id
+                                                                } else {
+                                                                    onQsoClick(qso)
+                                                                }
+                                                            },
+                                                            onLongClick = {
+                                                                selectedQsoIds = selectedQsoIds + qso.id
+                                                            },
+                                                            onDelete = {
+                                                                viewModel.deleteQso(qso)
+                                                                scope.launch {
+                                                                    val res = snackbarHostState.showSnackbar(
+                                                                        message = "Deleted ${qso.callsign}",
+                                                                        actionLabel = "Undo",
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                    if (res == SnackbarResult.ActionPerformed) {
+                                                                        viewModel.restoreQso(qso)
+                                                                    }
+                                                                }
+                                                            },
                                                             modifier = if (isAnimated) Modifier.animateItem() else Modifier
                                                         )
                                                     }
@@ -879,6 +1075,8 @@ fun QsoListScreen(
                                             viewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
                                             operatorCallsign = currentProfile?.callsign ?: "",
                                             animationsEnabled = isAnimated,
+                                            loggedQsos = qsos,
+                                            myGridSquare = currentProfile?.gridSquare.orEmpty(),
                                             onSpotClick = { spot ->
                                                 spotToLog = spot
                                             }
@@ -927,42 +1125,46 @@ fun QsoListScreen(
                 Box(
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
+                    val railAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
                     LiquidGlassNavigationRail(
                         selectedIndex = pagerState.currentPage,
                         itemsCount = 3,
-                        backdrop = contentBackdrop
+                        backdrop = contentBackdrop,
+                        onTabSelected = { targetPage ->
+                            scope.launch {
+                                if (railAnimated) pagerState.animateScrollToPage(targetPage)
+                                else pagerState.scrollToPage(targetPage)
+                            }
+                        },
+                        pagerPositionProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                        isPagerScrollingProvider = { pagerState.isScrollInProgress },
+                        animationsEnabled = railAnimated
                     ) {
-                        val railAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
                         val railItems = listOf(
                             Pair(Icons.AutoMirrored.Filled.FormatListBulleted, "Recent"),
                             Pair(Icons.Default.Add, "Add QSO"),
                             Pair(if (isPremium) Icons.Default.Language else Icons.Default.Lock, "Cluster")
                         )
+                        val colorOverride = com.example.ui.components.liquid.LocalLiquidDockTabColorOverride.current
+                        val lensActive = com.example.ui.components.liquid.LocalLiquidDockLensActiveProgress.current
                         railItems.forEachIndexed { idx, (icon, label) ->
                             val isSelected = pagerState.currentPage == idx
-                            val iconTint by if (railAnimated) {
+                            val targetColor = colorOverride ?: if (isSelected && lensActive < 0.5f) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            val iconTint by if (railAnimated && colorOverride == null) {
                                 animateColorAsState(
-                                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    targetValue = targetColor,
                                     label = "railIconTint"
                                 )
                             } else {
-                                androidx.compose.runtime.rememberUpdatedState(
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                                androidx.compose.runtime.rememberUpdatedState(targetColor)
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .clickable(
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        scope.launch {
-                                            if (railAnimated) pagerState.animateScrollToPage(idx)
-                                            else pagerState.scrollToPage(idx)
-                                        }
-                                    },
+                                    .size(54.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1095,6 +1297,120 @@ fun QsoListScreen(
             }
         }
 
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = if (!isSplitScreen && !useNavigationRail && !isImeVisible) 108.dp else 16.dp)
+                .zIndex(15f)
+        )
+
+        if (showBulkDeleteConfirm && selectedQsoIds.isNotEmpty()) {
+            val count = selectedQsoIds.size
+            val toDelete = qsos.filter { it.id in selectedQsoIds }
+            val performDelete: () -> Unit = {
+                showBulkDeleteConfirm = false
+                selectedQsoIds = emptySet()
+                viewModel.deleteQsosByIds(toDelete.map { it.id })
+                scope.launch {
+                    val res = snackbarHostState.showSnackbar(
+                        message = "Deleted $count QSO${if (count == 1) "" else "s"}",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Short
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreQsos(toDelete)
+                    }
+                }
+            }
+            if (isLiquidGlass) {
+                com.example.ui.components.ios.IosAlertDialog(
+                    onDismissRequest = { showBulkDeleteConfirm = false },
+                    title = "Delete $count QSO${if (count == 1) "" else "s"}?",
+                    message = "Selected QSOs will be removed from this log.",
+                    confirmText = "Delete",
+                    confirmDestructive = true,
+                    onConfirm = performDelete,
+                    dismissText = "Cancel",
+                    onDismiss = { showBulkDeleteConfirm = false }
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { showBulkDeleteConfirm = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = { Text("Delete $count QSO${if (count == 1) "" else "s"}?") },
+                    text = { Text("Selected QSOs will be removed from this log.") },
+                    confirmButton = {
+                        LiquidGlassTextButton(onClick = performDelete) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        LiquidGlassTextButton(onClick = { showBulkDeleteConfirm = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+        }
+
+        if (showBulkMoveDialog && selectedQsoIds.isNotEmpty()) {
+            val targets = allProfiles.filterIndexed { idx, p ->
+                p.id != currentProfile?.id && (idx < 2 || isPremium)
+            }
+            AlertDialog(
+                onDismissRequest = { showBulkMoveDialog = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                title = { Text("Move ${selectedQsoIds.size} QSO(s) to Log") },
+                text = {
+                    if (targets.isEmpty()) {
+                        Text("No other unlocked log profiles are available.")
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            targets.forEach { target ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val ids = selectedQsoIds.toList()
+                                            viewModel.moveQsosToProfile(ids, target.id)
+                                            selectedQsoIds = emptySet()
+                                            showBulkMoveDialog = false
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Moved ${ids.size} QSO(s) to ${target.logName}.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(target.logName, fontWeight = FontWeight.SemiBold)
+                                        if (target.callsign.isNotBlank()) {
+                                            Text(
+                                                target.callsign,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    LiquidGlassTextButton(onClick = { showBulkMoveDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
         // Overlays over the whole scaffold content but inside Scaffold
         if (showPremiumDialogForFeature != null) {
                 PremiumUpgradeDialog(
@@ -1139,22 +1455,195 @@ fun QsoListScreen(
     } // BoxWithConstraints end
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SwipeableQsoRow(
+    qso: Qso,
+    isSelected: Boolean,
+    selectionMode: Boolean,
+    groupedIndex: Int,
+    groupedCount: Int,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (selectionMode) {
+        QsoItemCard(
+            qso = qso,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            isSelected = isSelected,
+            selectionMode = true,
+            groupedIndex = groupedIndex,
+            groupedCount = groupedCount,
+            modifier = modifier
+        )
+        return
+    }
+    val currentOnDelete by androidx.compose.runtime.rememberUpdatedState(onDelete)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                currentOnDelete()
+                true
+            } else {
+                false
+            }
+        },
+        positionalThreshold = { it * 0.45f }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            val isTriggered = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(
+                        if (LocalLiquidGlassEnabled.current) {
+                            iosInsetGroupedListShape(groupedIndex, groupedCount, cornerRadius = 20.dp)
+                        } else {
+                            RoundedCornerShape(16.dp)
+                        }
+                    )
+                    .background(
+                        if (isTriggered) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.errorContainer
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete QSO",
+                    tint = if (isTriggered) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        },
+        content = {
+            QsoItemCard(
+                qso = qso,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                isSelected = false,
+                selectionMode = false,
+                groupedIndex = groupedIndex,
+                groupedCount = groupedCount
+            )
+        }
+    )
+}
+
+@Composable
+private fun BulkSelectionToolbar(
+    selectedCount: Int,
+    totalCount: Int,
+    isPremium: Boolean,
+    showExportMenu: Boolean,
+    onToggleExportMenu: (Boolean) -> Unit,
+    onClearSelection: () -> Unit,
+    onSelectAllToggle: () -> Unit,
+    onExport: (String) -> Unit,
+    onMoveClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassIconButton(onClick = onClearSelection) {
+                    Icon(Icons.Default.Close, contentDescription = "Exit selection")
+                }
+                Text(
+                    text = "$selectedCount selected",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassIconButton(onClick = onSelectAllToggle) {
+                    Icon(
+                        Icons.Default.SelectAll,
+                        contentDescription = if (selectedCount == totalCount) "Clear all" else "Select all"
+                    )
+                }
+                Box {
+                    LiquidGlassIconButton(onClick = { onToggleExportMenu(true) }) {
+                        Icon(Icons.Default.FileDownload, contentDescription = "Export selected")
+                    }
+                    DropdownMenu(
+                        expanded = showExportMenu,
+                        onDismissRequest = { onToggleExportMenu(false) },
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isPremium) "Export ADI" else "Export ADI (Premium)") },
+                            onClick = { onExport("adi") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isPremium) "Export CSV" else "Export CSV (Premium)") },
+                            onClick = { onExport("csv") }
+                        )
+                    }
+                }
+                LiquidGlassIconButton(onClick = onMoveClick) {
+                    Icon(Icons.Default.DriveFileMove, contentDescription = "Move selected")
+                }
+                LiquidGlassIconButton(onClick = onDeleteClick) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete selected",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QsoItemCard(
     qso: Qso,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+    selectionMode: Boolean = false,
     groupedIndex: Int = 0,
     groupedCount: Int = 1
 ) {
     if (LocalLiquidGlassEnabled.current) {
         val rowShape = iosInsetGroupedListShape(groupedIndex, groupedCount, cornerRadius = 20.dp)
+        val bg = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            IosTokens.listRowBackground
+        }
         Column(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(rowShape)
-                .background(IosTokens.listRowBackground, rowShape)
-                .clickable(onClick = onClick)
+                .background(bg, rowShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -1163,6 +1652,13 @@ fun QsoItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onClick() },
+                        modifier = Modifier.padding(end = 8.dp).size(22.dp)
+                    )
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1238,10 +1734,22 @@ fun QsoItemCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
@@ -1251,6 +1759,13 @@ fun QsoItemCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onClick() },
+                    modifier = Modifier.padding(end = 8.dp).size(22.dp)
+                )
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)

@@ -738,4 +738,73 @@ class SecurityAuditRegressionTest {
             db.close()
         }
     }
+
+    @Test
+    fun `backup and restore are strictly premium-only and external logbook secrets stay encrypted outside Room`() = runBlocking {
+        // 1. Club Log & eQSL credentials are stored encrypted outside Room SQLite
+        SecureCredentialsStore.setClubLogEmail("op@example.com", context)
+        SecureCredentialsStore.setClubLogPassword("SuperSecretClubPass", context)
+        SecureCredentialsStore.setClubLogCallsign("4X5DX", context)
+        SecureCredentialsStore.setClubLogApiKey("CLUB-API-12345", context)
+        SecureCredentialsStore.setEqslUsername("4X5DX", context)
+        SecureCredentialsStore.setEqslPassword("SuperSecretEqslPass", context)
+        assertEquals("SuperSecretClubPass", SecureCredentialsStore.getClubLogPassword(context))
+        assertEquals("CLUB-API-12345", SecureCredentialsStore.getClubLogApiKey(context))
+        assertEquals("SuperSecretEqslPass", SecureCredentialsStore.getEqslPassword(context))
+        val rawPrefs = context.getSharedPreferences("secure_qrz_credentials", Context.MODE_PRIVATE).all.values.joinToString("|")
+        assertFalse("Club Log password must be encrypted", rawPrefs.contains("SuperSecretClubPass"))
+        assertFalse("eQSL password must be encrypted", rawPrefs.contains("SuperSecretEqslPass"))
+
+        // 2. Non-premium users are blocked from both exportFullBackup and restoreFullBackup
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempZip = java.io.File.createTempFile("radiolog_backup_sec_", ".zip", context.cacheDir)
+        try {
+            val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+            val p1 = repo.insertLogProfile(LogProfile(logName = "Home", callsign = "4X5DX", gridSquare = "KM72jc")).toInt()
+            repo.insertSettings(
+                AppSettings(currentLogProfileId = p1, hasAcceptedPrivacyPolicy = true, isPremium = false)
+            )
+            val prefs = context.getSharedPreferences("backup_sec_test_prefs", Context.MODE_PRIVATE)
+            val vm = QsoViewModel(repo, prefs, wasSetupCompleted = true)
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(40) }
+
+            var exportRes: Result<String>? = null
+            vm.exportFullBackup(context, android.net.Uri.fromFile(tempZip)) { exportRes = it }
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Non-premium exportFullBackup must fail", exportRes?.isFailure == true)
+
+            var restoreRes: Result<com.example.util.BackupManager.RestoreSummary>? = null
+            vm.restoreFullBackup(context, android.net.Uri.fromFile(tempZip), replaceExisting = false) { restoreRes = it }
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Non-premium restoreFullBackup must fail", restoreRes?.isFailure == true)
+
+            // 3. Premium user can create and restore backup while preserving current isPremium & secrets
+            repo.setPremiumStatus(true)
+            repo.insertSettings(repo.getSettingsSync()!!.copy(qrzUsername = "4X5DX", qrzPassword = "KeepMyQrzPassword"))
+            repeat(3) { ShadowLooper.idleMainLooper(); delay(40) }
+
+            exportRes = null
+            vm.exportFullBackup(context, android.net.Uri.fromFile(tempZip)) { exportRes = it }
+            repeat(4) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Premium exportFullBackup should succeed: $exportRes", exportRes?.isSuccess == true)
+            val parsed = com.example.util.BackupManager.readBackupBytes(tempZip.readBytes())
+            val serialized = com.example.util.BackupManager.serializeToJson(parsed)
+            assertFalse("Backup must never leak QRZ password", serialized.contains("KeepMyQrzPassword"))
+            assertFalse("Backup must never leak Club Log password", serialized.contains("SuperSecretClubPass"))
+            assertFalse("Backup must never leak eQSL password", serialized.contains("SuperSecretEqslPass"))
+            assertFalse("Backup must never contain isPremium", serialized.contains("isPremium"))
+
+            restoreRes = null
+            vm.restoreFullBackup(context, android.net.Uri.fromFile(tempZip), replaceExisting = true) { restoreRes = it }
+            repeat(4) { ShadowLooper.idleMainLooper(); delay(40) }
+            assertTrue("Premium restoreFullBackup should succeed: $restoreRes", restoreRes?.isSuccess == true)
+            assertTrue("isPremium must remain preserved", repo.getSettingsSync()!!.isPremium)
+            assertEquals("KeepMyQrzPassword", repo.getSettingsSync()!!.qrzPassword)
+        } finally {
+            tempZip.delete()
+            db.close()
+        }
+    }
 }

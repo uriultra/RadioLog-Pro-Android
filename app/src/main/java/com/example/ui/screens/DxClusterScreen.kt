@@ -31,14 +31,19 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
+import com.example.network.SolarConditions
+import com.example.network.SpotSource
 import com.example.ui.components.liquid.LiquidGlassAssistChip as AssistChip
 import com.example.ui.components.liquid.LiquidGlassButton as Button
+import com.example.ui.components.liquid.LiquidGlassChip
 import com.example.ui.components.liquid.LiquidGlassFab
 import com.example.ui.components.liquid.LiquidGlassIconButton as IconButton
 import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
+import com.example.ui.components.liquid.LiquidGlassSegmentedControl
 import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -106,6 +111,8 @@ fun EmbeddedDxClusterScreen(
     viewModel: DxClusterViewModel = viewModel(),
     operatorCallsign: String = "",
     animationsEnabled: Boolean = true,
+    loggedQsos: List<Qso> = emptyList(),
+    myGridSquare: String = "",
     onSpotClick: (DxSpot) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -145,13 +152,33 @@ fun EmbeddedDxClusterScreen(
     }
 
     val spots by viewModel.spots.collectAsStateWithLifecycle()
+    val potaSpots by viewModel.potaSpots.collectAsStateWithLifecycle()
+    val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
+    val isLoadingPortable by viewModel.isLoadingPortable.collectAsStateWithLifecycle()
+    val portableError by viewModel.portableError.collectAsStateWithLifecycle()
+    val solarConditions by viewModel.solarConditions.collectAsStateWithLifecycle()
+    val isLoadingSolar by viewModel.isLoadingSolar.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val isPostingSpot by viewModel.isPostingSpot.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
 
+    val sotaClusterSpots = remember(spots) {
+        com.example.network.PortableSpotsService.extractSotaSpotsFromCluster(spots)
+    }
+    val activeSourceSpots = when (selectedSource) {
+        SpotSource.DX_CLUSTER -> spots
+        SpotSource.POTA -> potaSpots
+        SpotSource.SOTA -> sotaClusterSpots
+    }
+    val activeSourceError = when (selectedSource) {
+        SpotSource.DX_CLUSTER, SpotSource.SOTA -> error
+        SpotSource.POTA -> portableError
+    }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
+    var showSolarDialog by remember { mutableStateOf(false) }
 
     var filterCountry by rememberSaveable { mutableStateOf("All") }
     var filterItu by rememberSaveable { mutableStateOf("All") }
@@ -159,6 +186,24 @@ fun EmbeddedDxClusterScreen(
     var filterContinent by rememberSaveable { mutableStateOf("All") }
     var filterBand by rememberSaveable { mutableStateOf("All") }
     var filterMode by rememberSaveable { mutableStateOf("All") }
+    var filterNeedStatus by rememberSaveable { mutableStateOf("All") }
+
+    // Precompute worked DXCC entities and band pairs for instant "New DXCC / New Band / Worked" badges
+    val workedIndex = remember(loggedQsos) {
+        val dxccs = mutableSetOf<String>()
+        val dxccBands = mutableSetOf<String>()
+        for (q in loggedQsos) {
+            val code = q.dxcc.trim().ifBlank {
+                com.example.network.getPrefixData(CallsignHelper.extractBaseCallsign(q.callsign))["dxcc"].orEmpty()
+            }.trimStart('0')
+            if (code.isNotEmpty()) {
+                dxccs.add(code)
+                val b = q.band.trim().lowercase(Locale.US)
+                if (b.isNotEmpty()) dxccBands.add("$code|$b")
+            }
+        }
+        dxccs to dxccBands
+    }
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -167,15 +212,28 @@ fun EmbeddedDxClusterScreen(
     }
 
     // Apply filters
-    val filteredSpots = remember(spots, filterCountry, filterItu, filterCq, filterContinent, filterBand, filterMode) {
+    val filteredSpots = remember(activeSourceSpots, workedIndex, filterCountry, filterItu, filterCq, filterContinent, filterBand, filterMode, filterNeedStatus) {
         val filterDxccCode = if (filterCountry != "All") com.example.network.getDxccCodeForEntity(filterCountry) else null
-        spots.filter { spot ->
+        activeSourceSpots.filter { spot ->
             val baseCall = spot.dxCall?.let { CallsignHelper.extractBaseCallsign(it) } ?: ""
             val prefixInfo = if (baseCall.isNotEmpty()) com.example.network.getPrefixData(baseCall) else emptyMap()
 
             val spotItu = prefixInfo["itu"] ?: ""
             val spotCq = prefixInfo["cq"] ?: ""
             val spotCountry = spot.dxCountry?.takeIf { it.isNotBlank() } ?: prefixInfo["country"] ?: ""
+            val spotDxcc = (prefixInfo["dxcc"] ?: "").trimStart('0')
+            val spotBand = getBandFromFreq(spot.formattedFrequency).lowercase(Locale.US)
+
+            val matchNeed = if (filterNeedStatus == "All") true else {
+                val isNewDxcc = spotDxcc.isNotEmpty() && spotDxcc !in workedIndex.first
+                val isNewBand = spotDxcc.isNotEmpty() && spotBand.isNotEmpty() && "$spotDxcc|$spotBand" !in workedIndex.second
+                when (filterNeedStatus) {
+                    "New DXCC" -> isNewDxcc
+                    "New DXCC or Band" -> isNewDxcc || isNewBand
+                    "Hide Worked" -> isNewDxcc || isNewBand || spotDxcc.isEmpty()
+                    else -> true
+                }
+            }
 
             val matchCountry = if (filterCountry != "All") {
                 spotCountry.equals(filterCountry, ignoreCase = true) ||
@@ -244,7 +302,7 @@ fun EmbeddedDxClusterScreen(
                 }
             }
 
-            matchCountry && matchItu && matchCq && matchContinent && matchBand && matchMode
+            matchCountry && matchItu && matchCq && matchContinent && matchBand && matchMode && matchNeed
         }
     }
 
@@ -282,24 +340,108 @@ fun EmbeddedDxClusterScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Spot")
-                }
-                IconButton(onClick = { showFilterDialog = true }) {
-                    Icon(Icons.Default.FilterList, contentDescription = "Filter")
+            val isIosDesign = LocalLiquidGlassEnabled.current
+            val sourceList = remember { listOf(SpotSource.DX_CLUSTER, SpotSource.POTA, SpotSource.SOTA) }
+            val sourceIndex = sourceList.indexOf(selectedSource).coerceAtLeast(0)
+
+            // Source switcher (Cluster / POTA / SOTA)
+            if (isIosDesign) {
+                LiquidGlassSegmentedControl(
+                    options = sourceList.map { it.label },
+                    selectedIndex = sourceIndex,
+                    onSelected = { idx -> viewModel.selectSource(sourceList[idx]) },
+                    animationsEnabled = animationsEnabled,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            } else {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    sourceList.forEachIndexed { idx, src ->
+                        SegmentedButton(
+                            selected = selectedSource == src,
+                            onClick = { viewModel.selectSource(src) },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = sourceList.size)
+                        ) {
+                            Text(src.label, maxLines = 1)
+                        }
+                    }
                 }
             }
 
-            if (spots.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Live Solar / HF Propagation Conditions badge
+                val solarText = solarConditions?.summaryBadgeText() ?: "Solar"
+                LiquidGlassChip(
+                    onClick = {
+                        viewModel.refreshSolarConditions(force = solarConditions == null)
+                        showSolarDialog = true
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.WbSunny,
+                        contentDescription = "Solar conditions",
+                        tint = Color(0xFFF57C00),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = solarText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedSource == SpotSource.POTA) {
+                        IconButton(onClick = { viewModel.refreshPortableSpots(SpotSource.POTA) }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh spots")
+                        }
+                    }
+                    if (selectedSource == SpotSource.SOTA) {
+                        TextButton(
+                            onClick = {
+                                com.example.util.ExternalBrowserHelper.openUrl(
+                                    context,
+                                    com.example.network.PortableSpotsService.SOTAWATCH_URL
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("SOTAwatch", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open SOTAwatch in browser",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    if (selectedSource == SpotSource.DX_CLUSTER) {
+                        IconButton(onClick = { showAddDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Spot")
+                        }
+                    }
+                    IconButton(onClick = { showFilterDialog = true }) {
+                        Icon(Icons.Default.FilterList, contentDescription = "Filter")
+                    }
+                }
+            }
+
+            if (activeSourceSpots.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (!isOnline || error != null) {
+                    if (!isOnline || activeSourceError != null) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -312,7 +454,7 @@ fun EmbeddedDxClusterScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "There is a problem with the connection. Please try again later.",
+                                text = activeSourceError ?: "There is a problem with the connection. Please try again later.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,13 +465,47 @@ fun EmbeddedDxClusterScreen(
                                 Text("Retry")
                             }
                         }
-                    } else {
+                    } else if (isLoading || (selectedSource == SpotSource.POTA && isLoadingPortable) || (selectedSource == SpotSource.DX_CLUSTER && spots.isEmpty())) {
                         CircularProgressIndicator()
+                    } else if (selectedSource == SpotSource.SOTA) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Text(
+                                text = "Showing SOTA spots spotted on the public DX Cluster. Open SOTAwatch in your browser for the full SOTA feed.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = {
+                                    com.example.util.ExternalBrowserHelper.openUrl(
+                                        context,
+                                        com.example.network.PortableSpotsService.SOTAWATCH_URL
+                                    )
+                                }
+                            ) {
+                                Text("Open SOTAwatch")
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "No ${selectedSource.label} spots available right now.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             } else {
-                val isIosDesign = LocalLiquidGlassEnabled.current
-                if (!isOnline || error != null) {
+                if (!isOnline || activeSourceError != null) {
                     if (isIosDesign) {
                         IosFormCard(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -390,6 +566,12 @@ fun EmbeddedDxClusterScreen(
                     if (isIosDesign) {
                         itemsIndexed(filteredSpots) { index, spot ->
                             val rowShape = iosInsetGroupedListShape(index, filteredSpots.size)
+                            val badge = remember(spot, workedIndex) {
+                                computeSpotNeedBadge(spot, workedIndex.first, workedIndex.second)
+                            }
+                            val spotPath = remember(spot, myGridSquare) {
+                                computeSpotPathInfo(spot, myGridSquare)
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -397,7 +579,12 @@ fun EmbeddedDxClusterScreen(
                                     .clip(rowShape)
                                     .background(IosTokens.listRowBackground)
                             ) {
-                                DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
+                                DxSpotItem(
+                                    spot = spot,
+                                    needBadge = badge,
+                                    pathInfo = spotPath,
+                                    onClick = { onSpotClick(spot) }
+                                )
                                 if (index < filteredSpots.lastIndex) {
                                     IosCardHorizontalDivider(startIndent = 16.dp, endIndent = 16.dp)
                                 }
@@ -405,7 +592,18 @@ fun EmbeddedDxClusterScreen(
                         }
                     } else {
                         items(filteredSpots) { spot ->
-                            DxSpotItem(spot = spot, onClick = { onSpotClick(spot) })
+                            val badge = remember(spot, workedIndex) {
+                                computeSpotNeedBadge(spot, workedIndex.first, workedIndex.second)
+                            }
+                            val spotPath = remember(spot, myGridSquare) {
+                                computeSpotPathInfo(spot, myGridSquare)
+                            }
+                            DxSpotItem(
+                                spot = spot,
+                                needBadge = badge,
+                                pathInfo = spotPath,
+                                onClick = { onSpotClick(spot) }
+                            )
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         }
                     }
@@ -443,6 +641,15 @@ fun EmbeddedDxClusterScreen(
         )
     }
 
+    if (showSolarDialog) {
+        SolarConditionsDialog(
+            conditions = solarConditions,
+            isLoading = isLoadingSolar,
+            onRefresh = { viewModel.refreshSolarConditions(force = true) },
+            onDismiss = { showSolarDialog = false }
+        )
+    }
+
     if (showFilterDialog) {
         FilterDialog(
             currentCountry = filterCountry,
@@ -451,16 +658,236 @@ fun EmbeddedDxClusterScreen(
             currentContinent = filterContinent,
             currentBand = filterBand,
             currentMode = filterMode,
+            currentNeedStatus = filterNeedStatus,
             onDismiss = { showFilterDialog = false },
-            onApply = { p, i, c, cont, b, m ->
+            onApply = { p, i, c, cont, b, m, need ->
                 filterCountry = p
                 filterItu = i
                 filterCq = c
                 filterContinent = cont
                 filterBand = b
                 filterMode = m
+                filterNeedStatus = need
                 showFilterDialog = false
             }
+        )
+    }
+}
+
+enum class SpotNeedBadge(val label: String) {
+    NEW_DXCC("NEW DXCC"),
+    NEW_BAND("NEW BAND"),
+    WORKED("WORKED")
+}
+
+internal fun computeSpotNeedBadge(
+    spot: DxSpot,
+    workedDxccs: Set<String>,
+    workedDxccBands: Set<String>
+): SpotNeedBadge? {
+    val baseCall = spot.dxCall?.let { CallsignHelper.extractBaseCallsign(it) } ?: return null
+    val dxcc = com.example.network.getPrefixData(baseCall)["dxcc"]?.trimStart('0').orEmpty()
+    if (dxcc.isEmpty()) return null
+    if (dxcc !in workedDxccs) return SpotNeedBadge.NEW_DXCC
+    val band = getBandFromFreq(spot.formattedFrequency).lowercase(Locale.US)
+    if (band.isNotEmpty() && "$dxcc|$band" !in workedDxccBands) return SpotNeedBadge.NEW_BAND
+    return SpotNeedBadge.WORKED
+}
+
+internal fun computeSpotPathInfo(spot: DxSpot, myGridSquare: String): com.example.util.PathInfo? {
+    val from = com.example.util.GridDistanceHelper.gridToLatLon(myGridSquare) ?: return null
+    val exactGrid = spot.gridSquare?.takeIf { it.isNotBlank() }?.let { com.example.util.GridDistanceHelper.gridToLatLon(it) }
+    if (exactGrid != null) {
+        return com.example.util.GridDistanceHelper.computePath(from, exactGrid, isApproximate = false)
+    }
+    if (spot.dxLatitude != null && spot.dxLongitude != null) {
+        return com.example.util.GridDistanceHelper.computePath(
+            from,
+            com.example.util.LatLon(spot.dxLatitude, spot.dxLongitude),
+            isApproximate = false
+        )
+    }
+    val baseCall = spot.dxCall?.let { CallsignHelper.extractBaseCallsign(it) } ?: return null
+    val prefix = com.example.network.getPrefixData(baseCall)
+    val approx = com.example.network.DxccCoordinates.getApproximateLatLon(prefix["dxcc"], prefix["cq"]) ?: return null
+    return com.example.util.GridDistanceHelper.computePath(from, approx, isApproximate = true)
+}
+
+@Composable
+fun SolarConditionsDialog(
+    conditions: SolarConditions?,
+    isLoading: Boolean,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val bodyContent: @Composable ColumnScope.() -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isLoading && conditions == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else if (conditions == null) {
+                Text(
+                    text = "Solar propagation data is currently unavailable. Check your internet connection and tap Refresh.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SolarMetricBox("SFI", conditions.solarFlux?.toString() ?: "—", Modifier.weight(1f))
+                    SolarMetricBox("A-Index", conditions.aIndex?.toString() ?: "—", Modifier.weight(1f))
+                    SolarMetricBox("K-Index", conditions.kIndex?.toString() ?: "—", Modifier.weight(1f))
+                    SolarMetricBox("SSN", conditions.sunspots?.toString() ?: "—", Modifier.weight(1f))
+                }
+                val metaParts = buildList {
+                    conditions.xray?.let { add("X-Ray: $it") }
+                    conditions.geomagField?.let { add("Geomag: $it") }
+                    conditions.signalNoise?.let { add("Noise: $it") }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (conditions.bandConditions.isNotEmpty()) {
+                    Text(
+                        text = "HF Band Conditions",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    conditions.bandConditions.forEach { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.bandRange,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1.1f)
+                            )
+                            SolarConditionPill("Day: ${row.dayCondition}", row.dayCondition, Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            SolarConditionPill("Night: ${row.nightCondition}", row.nightCondition, Modifier.weight(1f))
+                        }
+                    }
+                }
+                Text(
+                    text = listOfNotNull(
+                        "Source: ${conditions.sourceName}",
+                        conditions.updatedUtc?.let { "Updated $it" }
+                    ).joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+
+    if (LocalLiquidGlassEnabled.current) {
+        IosModalSheet(
+            onDismissRequest = onDismiss,
+            title = "Solar & Propagation",
+            leadingActionLabel = "Close",
+            trailingActionLabel = "Refresh",
+            trailingEnabled = !isLoading,
+            onTrailingAction = onRefresh,
+            content = bodyContent
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            title = { Text("Solar & Propagation", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 460.dp)) {
+                    bodyContent()
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismiss) { Text("Close") }
+            },
+            dismissButton = {
+                TextButton(onClick = onRefresh, enabled = !isLoading) { Text("Refresh") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SolarMetricBox(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SolarConditionPill(text: String, condition: String, modifier: Modifier = Modifier) {
+    val bg = when (condition.trim().lowercase(Locale.US)) {
+        "good" -> Color(0xFF2E7D32).copy(alpha = 0.16f)
+        "fair" -> Color(0xFFF57C00).copy(alpha = 0.18f)
+        "poor" -> Color(0xFFC62828).copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fg = when (condition.trim().lowercase(Locale.US)) {
+        "good" -> Color(0xFF2E7D32)
+        "fair" -> Color(0xFFE65100)
+        "poor" -> Color(0xFFC62828)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = bg
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
         )
     }
 }
@@ -473,8 +900,9 @@ fun FilterDialog(
     currentContinent: String,
     currentBand: String,
     currentMode: String,
+    currentNeedStatus: String = "All",
     onDismiss: () -> Unit,
-    onApply: (String, String, String, String, String, String) -> Unit
+    onApply: (String, String, String, String, String, String, String) -> Unit
 ) {
     var country by remember { mutableStateOf(currentCountry) }
     var itu by remember { mutableStateOf(currentItu) }
@@ -482,16 +910,18 @@ fun FilterDialog(
     var continent by remember { mutableStateOf(currentContinent) }
     var band by remember { mutableStateOf(currentBand) }
     var mode by remember { mutableStateOf(currentMode) }
+    var needStatus by remember { mutableStateOf(currentNeedStatus) }
 
     val ituOptions = listOf("All") + (1..90).map { it.toString() }
     val cqOptions = listOf("All") + (1..40).map { it.toString() }
     val continentOptions = listOf("All", "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America")
     val bandOptions = listOf("All", "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "5cm", "3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm", "1mm", "submm")
     val modeOptions = listOf("All", "SSB", "CW", "DIGI")
+    val needOptions = listOf("All", "New DXCC", "New DXCC or Band", "Hide Worked")
     val countryOptions = remember {
         listOf("All") + com.example.network.getAllDxccEntityNames()
     }
-    val hasActiveFilters = country != "All" || itu != "All" || cq != "All" || continent != "All" || band != "All" || mode != "All"
+    val hasActiveFilters = country != "All" || itu != "All" || cq != "All" || continent != "All" || band != "All" || mode != "All" || needStatus != "All"
 
     if (LocalLiquidGlassEnabled.current) {
         IosModalSheet(
@@ -499,7 +929,7 @@ fun FilterDialog(
             title = "Filter DX Cluster",
             leadingActionLabel = "Cancel",
             trailingActionLabel = "Apply",
-            onTrailingAction = { onApply(country, itu, cq, continent, band, mode) },
+            onTrailingAction = { onApply(country, itu, cq, continent, band, mode, needStatus) },
             dismissOnTrailingAction = true
         ) {
             val dismissSheetWithAction = com.example.ui.components.ios.LocalIosSheetDismiss.current
@@ -512,6 +942,15 @@ fun FilterDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 IosFormCard {
+                    IosCardPopupPickerCell(
+                        title = "Worked Status",
+                        displayValue = needStatus,
+                        options = needOptions,
+                        selectedId = needStatus,
+                        onSelect = { needStatus = it },
+                        showUpDownChevron = true
+                    )
+                    IosCardHorizontalDivider()
                     IosCardPopupPickerCell(
                         title = "Country",
                         displayValue = country,
@@ -573,7 +1012,7 @@ fun FilterDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    val clearAction = { onApply("All", "All", "All", "All", "All", "All") }
+                                    val clearAction = { onApply("All", "All", "All", "All", "All", "All", "All") }
                                     if (dismissSheetWithAction != null) {
                                         dismissSheetWithAction(clearAction)
                                     } else {
@@ -606,6 +1045,7 @@ fun FilterDialog(
                 modifier = Modifier.heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item { DropdownSelector("Worked Status", needStatus, needOptions) { needStatus = it } }
                 item { DropdownSelector("Country", country, countryOptions) { country = it } }
                 item { DropdownSelector("ITU Zone", itu, ituOptions) { itu = it } }
                 item { DropdownSelector("CQ Zone", cq, cqOptions) { cq = it } }
@@ -616,12 +1056,12 @@ fun FilterDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (country != "All" || itu != "All" || cq != "All" || continent != "All" || band != "All" || mode != "All") {
-                    TextButton(onClick = { onApply("All", "All", "All", "All", "All", "All") }) {
+                if (hasActiveFilters) {
+                    TextButton(onClick = { onApply("All", "All", "All", "All", "All", "All", "All") }) {
                         Text("Clear Filters")
                     }
                 }
-                Button(onClick = { onApply(country, itu, cq, continent, band, mode) }) {
+                Button(onClick = { onApply(country, itu, cq, continent, band, mode, needStatus) }) {
                     Text("Apply")
                 }
             }
@@ -697,8 +1137,14 @@ fun formatSpotDisplayTime(time: String?): String {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DxSpotItem(spot: DxSpot, onClick: () -> Unit = {}) {
+fun DxSpotItem(
+    spot: DxSpot,
+    needBadge: SpotNeedBadge? = null,
+    pathInfo: com.example.util.PathInfo? = null,
+    onClick: () -> Unit = {}
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -718,7 +1164,10 @@ fun DxSpotItem(spot: DxSpot, onClick: () -> Unit = {}) {
                 Text(
                     text = "$cleanDxCall by $cleanDeCall",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Text(
                     text = spot.formattedFrequency,
@@ -726,19 +1175,67 @@ fun DxSpotItem(spot: DxSpot, onClick: () -> Unit = {}) {
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = spot.info ?: "",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            if (needBadge != null || !spot.sigInfo.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (needBadge != null) {
+                        val (badgeBg, badgeFg) = when (needBadge) {
+                            SpotNeedBadge.NEW_DXCC -> Color(0xFF2E7D32).copy(alpha = 0.16f) to Color(0xFF2E7D32)
+                            SpotNeedBadge.NEW_BAND -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) to MaterialTheme.colorScheme.primary
+                            SpotNeedBadge.WORKED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(shape = CircleShape, color = badgeBg) {
+                            Text(
+                                text = needBadge.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = badgeFg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (!spot.sigInfo.isNullOrBlank()) {
+                        val prog = spot.sig?.takeIf { it.isNotBlank() } ?: "POTA"
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                        ) {
+                            Text(
+                                text = "$prog ${spot.sigInfo}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (!spot.info.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = spot.info,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val locParts = buildList {
+                    val countryLabel = "${getFlagEmojiForCountry(spot.dxCountry ?: "")} ${spot.dxCountry ?: ""}".trim()
+                    if (countryLabel.isNotEmpty()) add(countryLabel)
+                    pathInfo?.let { add(com.example.util.GridDistanceHelper.formatCompact(it)) }
+                }
                 Text(
-                    text = "${getFlagEmojiForCountry(spot.dxCountry ?: "")} ${spot.dxCountry ?: ""}".trim(),
+                    text = locParts.joinToString(" • "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false),
@@ -941,8 +1438,13 @@ fun DxSpotLogPage(
     val freqStr = spot.formattedFrequency
     val band = remember(freqStr) { getBandFromFreq(freqStr) }
 
-    val initialMode = remember(spot.frequency, spot.info) {
-        com.example.util.ModeUtils.detectMode(spot.frequency, spot.info)
+    val initialMode = remember(spot.frequency, spot.info, spot.mode) {
+        val explicit = spot.mode?.trim()?.uppercase(Locale.US)
+        if (!explicit.isNullOrBlank() && com.example.util.ModeUtils.isValidMode(explicit)) {
+            explicit
+        } else {
+            com.example.util.ModeUtils.detectMode(spot.frequency, spot.info)
+        }
     }
     val defaultRst = remember(initialMode, spot.info) {
         com.example.util.ModeUtils.detectRst(initialMode, spot.info)
@@ -958,6 +1460,9 @@ fun DxSpotLogPage(
         val initialDxcc = initialPrefix["dxcc"] ?: ""
         val initialItu = initialPrefix["itu"] ?: ""
         val initialCq = initialPrefix["cq"] ?: ""
+        val detectedPortable = if (spot.sigInfo.isNullOrBlank()) {
+            com.example.network.PortableSpotsService.extractPortableRefFromComment(spot.info)
+        } else null
         mutableStateOf(
             Qso(
                 callsign = cleanDxCall,
@@ -970,6 +1475,9 @@ fun DxSpotLogPage(
                 dxcc = initialDxcc,
                 ituZone = initialItu,
                 cqZone = initialCq,
+                gridSquare = spot.gridSquare.orEmpty(),
+                sig = spot.sig?.takeIf { it.isNotBlank() } ?: detectedPortable?.first.orEmpty(),
+                sigInfo = spot.sigInfo?.takeIf { it.isNotBlank() } ?: detectedPortable?.second.orEmpty(),
                 comment = "",
                 startDate = now,
                 endDate = now
@@ -978,8 +1486,25 @@ fun DxSpotLogPage(
     }
 
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val currentProfile by viewModel.currentLogProfile.collectAsStateWithLifecycle()
     val isQrzConnected = settings?.isPremium == true && settings?.qrzUsername?.isNotBlank() == true && settings?.qrzPassword?.isNotBlank() == true
     val isOnline by com.example.util.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+
+    val spotPathInfo = remember(currentProfile?.gridSquare, qso.gridSquare, qso.dxcc, qso.cqZone, spot.dxLatitude, spot.dxLongitude) {
+        val from = com.example.util.GridDistanceHelper.gridToLatLon(currentProfile?.gridSquare.orEmpty())
+        if (from == null) null
+        else {
+            val exact = com.example.util.GridDistanceHelper.gridToLatLon(qso.gridSquare)
+            when {
+                exact != null -> com.example.util.GridDistanceHelper.computePath(from, exact, isApproximate = false)
+                spot.dxLatitude != null && spot.dxLongitude != null ->
+                    com.example.util.GridDistanceHelper.computePath(from, com.example.util.LatLon(spot.dxLatitude, spot.dxLongitude), isApproximate = false)
+                qso.dxcc.isNotBlank() -> com.example.network.DxccCoordinates.getApproximateLatLon(qso.dxcc, qso.cqZone)
+                    ?.let { com.example.util.GridDistanceHelper.computePath(from, it, isApproximate = true) }
+                else -> null
+            }
+        }
+    }
 
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") } }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") } }
@@ -1030,7 +1555,7 @@ fun DxSpotLogPage(
         }
     }
 
-    var showMore by remember { mutableStateOf(false) }
+    var showMore by remember(spot) { mutableStateOf(!spot.sigInfo.isNullOrBlank()) }
     var isCallsignFocused by remember { mutableStateOf(false) }
     var callsignTouched by remember { mutableStateOf(false) }
     var showPreviousQsosDialog by remember { mutableStateOf(false) }
@@ -1095,12 +1620,22 @@ fun DxSpotLogPage(
             verticalArrangement = Arrangement.spacedBy(if (isIosDesign) 12.dp else 8.dp)
         ) {
             val statusChips: @Composable () -> Unit = {
-                if (showQrz || showPrev) {
+                if (showQrz || showPrev || spotPathInfo != null || !qso.sigInfo.isBlank()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                     ) {
+                        if (qso.sigInfo.isNotBlank()) {
+                            AssistChip(
+                                onClick = { showMore = true },
+                                label = { Text("${qso.sig.ifBlank { "POTA" }} ${qso.sigInfo}", maxLines = 1) },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                                    labelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            )
+                        }
                         if (showQrz) {
                             AssistChip(
                                 onClick = { com.example.util.ExternalBrowserHelper.openQrzCallsign(context, qso.callsign) },
@@ -1129,35 +1664,26 @@ fun DxSpotLogPage(
                             )
                         }
                         if (showPrev) {
-                            val isSameBandModeDupe = qso.band.isNotBlank() &&
-                                qso.mode.isNotBlank() &&
-                                matchingPreviousQsos.any {
-                                    it.band.equals(qso.band, ignoreCase = true) &&
-                                    it.mode.equals(qso.mode, ignoreCase = true)
-                                }
-                            val dupeLabel = if (isSameBandModeDupe) {
-                                "DUPE • Worked on ${qso.band} ${qso.mode}"
-                            } else {
-                                "Worked before (${matchingPreviousQsos.size}) • New Band/Mode"
-                            }
+                            val dupeResult = com.example.util.DuplicateCheckHelper.evaluate(qso, matchingPreviousQsos)
+                            val isWarning = dupeResult.isWarning
                             AssistChip(
                                 onClick = { showPreviousQsosDialog = true },
-                                label = { Text(dupeLabel, maxLines = 1) },
+                                label = { Text(dupeResult.label, maxLines = 1) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Info,
                                         contentDescription = null,
-                                        tint = if (isSameBandModeDupe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        tint = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 },
                                 colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = if (isSameBandModeDupe) {
+                                    containerColor = if (isWarning) {
                                         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
                                     } else {
                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                                     },
-                                    labelColor = if (isSameBandModeDupe) {
+                                    labelColor = if (isWarning) {
                                         MaterialTheme.colorScheme.onErrorContainer
                                     } else {
                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1165,10 +1691,13 @@ fun DxSpotLogPage(
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    if (isSameBandModeDupe) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                    if (isWarning) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
                                     else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                 )
                             )
+                        }
+                        if (spotPathInfo != null) {
+                            com.example.ui.components.DistanceBearingChip(pathInfo = spotPathInfo)
                         }
                     }
                 }
@@ -1621,6 +2150,15 @@ fun DxSpotLogPage(
                             onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
                             onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
                         )
+
+                        com.example.ui.components.StationEquipmentSection(
+                            txPower = qso.txPower,
+                            myRig = qso.myRig,
+                            myAntenna = qso.myAntenna,
+                            onTxPowerChange = { qso = qso.copy(txPower = it) },
+                            onMyRigChange = { qso = qso.copy(myRig = it) },
+                            onMyAntennaChange = { qso = qso.copy(myAntenna = it) }
+                        )
                     }
                 }
             } else {
@@ -1955,6 +2493,15 @@ fun DxSpotLogPage(
                             mySigInfo = qso.mySigInfo,
                             onSigChange = { sig, sigInfo -> qso = qso.copy(sig = sig, sigInfo = sigInfo) },
                             onMySigChange = { mySig, mySigInfo -> qso = qso.copy(mySig = mySig, mySigInfo = mySigInfo) }
+                        )
+
+                        com.example.ui.components.StationEquipmentSection(
+                            txPower = qso.txPower,
+                            myRig = qso.myRig,
+                            myAntenna = qso.myAntenna,
+                            onTxPowerChange = { qso = qso.copy(txPower = it) },
+                            onMyRigChange = { qso = qso.copy(myRig = it) },
+                            onMyAntennaChange = { qso = qso.copy(myAntenna = it) }
                         )
                     }
                 }
