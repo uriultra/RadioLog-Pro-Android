@@ -4,7 +4,20 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,12 +36,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -37,19 +57,25 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -57,7 +83,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LogProfile
+import com.example.network.ExternalLogbookService
 import com.example.network.ExternalUploadResult
 import com.example.security.SecureCredentialsStore
 import com.example.ui.QsoViewModel
@@ -68,13 +97,19 @@ import com.example.ui.components.ios.IosCardInlineInputCell
 import com.example.ui.components.ios.IosCardTextRow
 import com.example.ui.components.ios.IosFormCard
 import com.example.ui.components.ios.IosModalSheet
+import com.example.ui.components.ios.IosSettingsIconBadge
 import com.example.ui.components.ios.IosTokens
 import com.example.ui.components.liquid.LiquidGlassButton as Button
 import com.example.ui.components.liquid.LiquidGlassOutlinedButton as OutlinedButton
 import com.example.ui.components.liquid.LiquidGlassTextButton as TextButton
 import com.example.ui.components.liquid.LocalLiquidGlassEnabled
+import com.example.ui.theme.IosBadgeBlue
+import com.example.ui.theme.IosBadgeIndigo
+import com.example.ui.theme.IosBadgeTeal
 import com.example.util.AdifHelper
-import com.example.util.CallsignHelper
+import com.example.util.ExternalBrowserHelper
+import com.example.util.NetworkMonitor
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -167,7 +202,7 @@ internal fun BackupRestoreSettingsPage(
                             modifier = Modifier.size(16.dp).padding(top = 1.dp)
                         )
                         Text(
-                            text = "For security, account passwords and API keys (QRZ, Club Log, eQSL) are excluded from backups.",
+                            text = "For security, account passwords and API keys (QRZ, eQSL, LoTW) are excluded from backups.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -344,341 +379,1119 @@ internal fun BackupRestoreSettingsPage(
 }
 
 @Composable
-internal fun ExternalLogbooksSettingsPage(
-    viewModel: QsoViewModel,
-    currentProfile: LogProfile?
+internal fun ExternalServicesListPage(
+    isQrzPremiumLocked: Boolean,
+    isQrzConnected: Boolean,
+    qrzUsername: String,
+    onOpenQrz: () -> Unit,
+    onOpenEqsl: () -> Unit,
+    onOpenLotw: () -> Unit
 ) {
     val context = LocalContext.current
     val isIosDesign = LocalLiquidGlassEnabled.current
+    val credVersion by SecureCredentialsStore.version.collectAsStateWithLifecycle()
 
-    // eQSL state (stored encrypted in SecureCredentialsStore)
-    var eqslUser by remember { mutableStateOf(SecureCredentialsStore.getEqslUsername(context)) }
-    var eqslPass by remember { mutableStateOf(SecureCredentialsStore.getEqslPassword(context)) }
-    var eqslNick by remember { mutableStateOf(SecureCredentialsStore.getEqslQthNickname(context)) }
-    var eqslPassVisible by remember { mutableStateOf(false) }
-    var eqslUploading by remember { mutableStateOf(false) }
-    var eqslResult by remember { mutableStateOf<ExternalUploadResult?>(null) }
+    val eqslUser = remember(credVersion) { SecureCredentialsStore.getEqslUsername(context) }
+    val eqslPass = remember(credVersion) { SecureCredentialsStore.getEqslPassword(context) }
+    val eqslNick = remember(credVersion) { SecureCredentialsStore.getEqslQthNickname(context) }
+    val isEqslConnected = eqslUser.isNotBlank() && eqslPass.isNotBlank()
 
-    // Club Log state (stored encrypted in SecureCredentialsStore)
-    var clubEmail by remember { mutableStateOf(SecureCredentialsStore.getClubLogEmail(context)) }
-    var clubPass by remember { mutableStateOf(SecureCredentialsStore.getClubLogPassword(context)) }
-    var clubCall by remember {
-        mutableStateOf(
-            SecureCredentialsStore.getClubLogCallsign(context).ifBlank { currentProfile?.callsign.orEmpty() }
-        )
+    val lotwUser = remember(credVersion) { SecureCredentialsStore.getLotwUsername(context) }
+    val lotwPass = remember(credVersion) { SecureCredentialsStore.getLotwPassword(context) }
+    val isLotwConnected = lotwUser.isNotBlank() && lotwPass.isNotBlank()
+
+    val qrzSubtitle = when {
+        isQrzPremiumLocked -> "Callsign lookups and logbook sync (Premium Feature)"
+        isQrzConnected -> "Connected as ${qrzUsername.uppercase(Locale.US)}"
+        else -> "Callsign lookups and logbook synchronization"
     }
-    var clubApiKey by remember { mutableStateOf(SecureCredentialsStore.getClubLogApiKey(context)) }
-    var clubPassVisible by remember { mutableStateOf(false) }
-    var clubUploading by remember { mutableStateOf(false) }
-    var clubResult by remember { mutableStateOf<ExternalUploadResult?>(null) }
+    val eqslSubtitle = if (isEqslConnected) {
+        if (eqslNick.isNotBlank()) "Connected as $eqslUser • $eqslNick" else "Connected as $eqslUser"
+    } else {
+        "Validate account and upload QSOs to eQSL.cc"
+    }
+    val lotwSubtitle = if (isLotwConnected) {
+        "Connected as $lotwUser"
+    } else {
+        "ARRL LoTW confirmations and .tq8 upload"
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "Credentials are encrypted on-device with Android KeyStore and never stored in the log database.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // eQSL.cc section
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "eQSL.cc",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
-            )
-            if (isIosDesign) {
-                IosFormCard {
-                    IosCardInlineInputCell(
-                        title = "Username",
-                        value = eqslUser,
-                        onValueChange = { eqslUser = it.uppercase() },
-                        placeholder = "",
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
-                    )
-                    IosCardHorizontalDivider()
-                    IosCardInlineInputCell(
-                        title = "Password",
-                        value = eqslPass,
-                        onValueChange = { eqslPass = it },
-                        placeholder = "",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        visualTransformation = if (eqslPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingContent = {
-                            androidx.compose.material3.IconButton(
-                                onClick = { eqslPassVisible = !eqslPassVisible },
-                                modifier = Modifier.size(32.dp)
-                            ) {
+        if (isIosDesign) {
+            @Composable
+            fun ServiceRow(
+                title: String,
+                subtitle: String,
+                icon: ImageVector,
+                badgeColor: Color,
+                showLock: Boolean = false,
+                onClick: () -> Unit
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    IosSettingsIconBadge(icon = icon, badgeColor = badgeColor)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (showLock) {
                                 Icon(
-                                    if (eqslPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = "Toggle password visibility",
-                                    tint = IosTokens.placeholder,
-                                    modifier = Modifier.size(18.dp)
+                                    Icons.Default.Lock,
+                                    contentDescription = "Locked",
+                                    tint = IosTokens.destructive,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
-                    )
-                    IosCardHorizontalDivider()
-                    IosCardInlineInputCell(
-                        title = "QTH Nickname",
-                        value = eqslNick,
-                        onValueChange = { eqslNick = it },
-                        placeholder = ""
-                    )
-                }
-            } else {
-                OutlinedTextField(
-                    value = eqslUser,
-                    onValueChange = { eqslUser = it.uppercase() },
-                    label = { Text("eQSL Username / Callsign") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = eqslPass,
-                    onValueChange = { eqslPass = it },
-                    label = { Text("eQSL Password") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    visualTransformation = if (eqslPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        androidx.compose.material3.IconButton(onClick = { eqslPassVisible = !eqslPassVisible }) {
-                            Icon(
-                                if (eqslPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = "Toggle password visibility"
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = eqslNick,
-                    onValueChange = { eqslNick = it },
-                    label = { Text("QTH Nickname (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        SecureCredentialsStore.setEqslUsername(eqslUser, context)
-                        SecureCredentialsStore.setEqslPassword(eqslPass, context)
-                        SecureCredentialsStore.setEqslQthNickname(eqslNick, context)
-                        Toast.makeText(context, "eQSL credentials saved securely.", Toast.LENGTH_SHORT).show()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Save")
-                }
-                OutlinedButton(
-                    onClick = {
-                        SecureCredentialsStore.clearEqslCredentials(context)
-                        eqslUser = ""
-                        eqslPass = ""
-                        eqslNick = ""
-                        eqslResult = null
-                        Toast.makeText(context, "eQSL credentials cleared.", Toast.LENGTH_SHORT).show()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Clear")
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    val profile = currentProfile ?: return@OutlinedButton
-                    SecureCredentialsStore.setEqslUsername(eqslUser, context)
-                    SecureCredentialsStore.setEqslPassword(eqslPass, context)
-                    SecureCredentialsStore.setEqslQthNickname(eqslNick, context)
-                    eqslUploading = true
-                    eqslResult = null
-                    viewModel.uploadProfileToEqsl(context, profile.id) { res ->
-                        eqslUploading = false
-                        eqslResult = res
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = IosTokens.placeholder
+                        )
                     }
-                },
-                enabled = !eqslUploading && currentProfile != null && eqslUser.isNotBlank() && eqslPass.isNotBlank(),
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (eqslUploading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Uploading to eQSL...")
-                } else {
-                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Upload Current Log to eQSL")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = IosTokens.tertiaryLabel,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-            eqslResult?.let { UploadResultBanner(it) }
+
+            IosFormCard {
+                ServiceRow(
+                    title = "QRZ.com",
+                    subtitle = qrzSubtitle,
+                    icon = Icons.Default.Language,
+                    badgeColor = IosBadgeTeal,
+                    showLock = isQrzPremiumLocked,
+                    onClick = onOpenQrz
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                ServiceRow(
+                    title = "eQSL.cc",
+                    subtitle = eqslSubtitle,
+                    icon = Icons.Default.CloudUpload,
+                    badgeColor = IosBadgeIndigo,
+                    onClick = onOpenEqsl
+                )
+                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
+                ServiceRow(
+                    title = "LoTW",
+                    subtitle = lotwSubtitle,
+                    icon = Icons.Default.CloudSync,
+                    badgeColor = IosBadgeBlue,
+                    onClick = onOpenLotw
+                )
+            }
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ListItem(
+                        headlineContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("QRZ.com")
+                                if (isQrzPremiumLocked) {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = "Locked",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        },
+                        supportingContent = { Text(qrzSubtitle) },
+                        leadingContent = {
+                            Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(onClick = onOpenQrz),
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ListItem(
+                        headlineContent = { Text("eQSL.cc") },
+                        supportingContent = { Text(eqslSubtitle) },
+                        leadingContent = {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(onClick = onOpenEqsl),
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ListItem(
+                        headlineContent = { Text("LoTW") },
+                        supportingContent = { Text(lotwSubtitle) },
+                        leadingContent = {
+                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(onClick = onOpenLotw),
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+                    )
+                }
+            }
         }
 
-        // Club Log section
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "Club Log",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
-            )
-            if (isIosDesign) {
-                IosFormCard {
-                    IosCardInlineInputCell(
-                        title = "Email",
-                        value = clubEmail,
-                        onValueChange = { clubEmail = it.trim() },
-                        placeholder = "",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-                    )
-                    IosCardHorizontalDivider()
-                    IosCardInlineInputCell(
-                        title = "Password",
-                        value = clubPass,
-                        onValueChange = { clubPass = it },
-                        placeholder = "",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        visualTransformation = if (clubPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingContent = {
-                            androidx.compose.material3.IconButton(
-                                onClick = { clubPassVisible = !clubPassVisible },
-                                modifier = Modifier.size(32.dp)
+        Text(
+            text = "External service credentials are encrypted on-device with Android KeyStore and never stored in the log database.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = if (isIosDesign) Modifier.padding(horizontal = 6.dp) else Modifier
+        )
+    }
+}
+
+@Composable
+internal fun EqslSettingsPage(
+    viewModel: QsoViewModel,
+    currentProfile: LogProfile?,
+    isAnimated: Boolean
+) {
+    val context = LocalContext.current
+    val isIosDesign = LocalLiquidGlassEnabled.current
+    val scope = rememberCoroutineScope()
+    val credVersion by SecureCredentialsStore.version.collectAsStateWithLifecycle()
+
+    val savedUser = remember(credVersion) { SecureCredentialsStore.getEqslUsername(context) }
+    val savedPass = remember(credVersion) { SecureCredentialsStore.getEqslPassword(context) }
+    val savedNick = remember(credVersion) { SecureCredentialsStore.getEqslQthNickname(context) }
+    val isConnected = savedUser.isNotBlank() && savedPass.isNotBlank()
+
+    var isEditing by remember { mutableStateOf(false) }
+    var userInput by remember { mutableStateOf(savedUser) }
+    var passInput by remember { mutableStateOf(savedPass) }
+    var nickInput by remember { mutableStateOf(savedNick) }
+    var passVisible by remember { mutableStateOf(false) }
+    var isChecking by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadResult by remember { mutableStateOf<ExternalUploadResult?>(null) }
+
+    LaunchedEffect(savedUser, savedPass, savedNick) {
+        if (!isEditing) {
+            userInput = savedUser
+            passInput = savedPass
+            nickInput = savedNick
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "eQSL.cc Account",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
+        )
+
+        AnimatedContent(
+            targetState = isConnected && !isEditing,
+            transitionSpec = {
+                if (!isAnimated) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState) {
+                    (fadeIn(tween(350)) + expandVertically(tween(350)) + slideInVertically(tween(350)) { -it / 6 })
+                        .togetherWith(fadeOut(tween(250)) + shrinkVertically(tween(250)))
+                } else {
+                    (fadeIn(tween(350)) + expandVertically(tween(350)) + slideInVertically(tween(350)) { it / 6 })
+                        .togetherWith(fadeOut(tween(250)) + shrinkVertically(tween(250)))
+                }
+            },
+            label = "EqslConnectionStateTransition"
+        ) { connectedState ->
+            if (connectedState) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val connectedContent: @Composable ColumnScope.() -> Unit = {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    if (clubPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = "Toggle password visibility",
-                                    tint = IosTokens.placeholder,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF2E7D32),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "eQSL.cc Connected",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Username / Callsign",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = savedUser,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    Text(
+                                        text = "QTH Nickname",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = savedNick.ifBlank { "Default" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        userInput = savedUser
+                                        passInput = savedPass
+                                        nickInput = savedNick
+                                        validationError = null
+                                        isEditing = true
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Change")
+                                }
+                                Button(
+                                    onClick = { showDisconnectDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Disconnect")
+                                }
+                            }
                         }
-                    )
-                    IosCardHorizontalDivider()
-                    IosCardInlineInputCell(
-                        title = "Callsign",
-                        value = clubCall,
-                        onValueChange = { clubCall = CallsignHelper.filterCallsign(it, maxLength = 20) },
-                        placeholder = ""
-                    )
-                    IosCardHorizontalDivider()
-                    IosCardInlineInputCell(
-                        title = "API Key",
-                        value = clubApiKey,
-                        onValueChange = { clubApiKey = it.trim() },
-                        placeholder = ""
-                    )
+                    }
+
+                    if (isIosDesign) {
+                        IosFormCard(content = connectedContent)
+                    } else {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            content = connectedContent
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val profile = currentProfile ?: return@Button
+                            isUploading = true
+                            uploadResult = null
+                            viewModel.uploadProfileToEqsl(context, profile.id) { res ->
+                                isUploading = false
+                                uploadResult = res
+                            }
+                        },
+                        enabled = !isUploading && currentProfile != null,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isUploading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Uploading to eQSL...")
+                        } else {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Upload '${currentProfile?.logName ?: "Current Log"}' to eQSL")
+                        }
+                    }
+                    uploadResult?.let { UploadResultBanner(it) }
                 }
             } else {
-                OutlinedTextField(
-                    value = clubEmail,
-                    onValueChange = { clubEmail = it.trim() },
-                    label = { Text("Club Log Email") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = clubPass,
-                    onValueChange = { clubPass = it },
-                    label = { Text("Club Log Password") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    visualTransformation = if (clubPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        androidx.compose.material3.IconButton(onClick = { clubPassVisible = !clubPassVisible }) {
-                            Icon(
-                                if (clubPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = "Toggle password visibility"
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isIosDesign) {
+                        IosFormCard {
+                            IosCardInlineInputCell(
+                                title = "Username",
+                                value = userInput,
+                                onValueChange = {
+                                    userInput = it.uppercase(Locale.US)
+                                    validationError = null
+                                },
+                                placeholder = "",
+                                isError = validationError != null,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Password",
+                                value = passInput,
+                                onValueChange = {
+                                    passInput = it
+                                    validationError = null
+                                },
+                                placeholder = "",
+                                isError = validationError != null,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false
+                                ),
+                                visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingContent = {
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { passVisible = !passVisible },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            if (passVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = "Toggle password visibility",
+                                            tint = IosTokens.placeholder,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "QTH Nickname",
+                                value = nickInput,
+                                onValueChange = {
+                                    nickInput = it
+                                    validationError = null
+                                },
+                                placeholder = ""
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = clubCall,
-                    onValueChange = { clubCall = CallsignHelper.filterCallsign(it, maxLength = 20) },
-                    label = { Text("Club Log Callsign") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = clubApiKey,
-                    onValueChange = { clubApiKey = it.trim() },
-                    label = { Text("Club Log API Key") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        SecureCredentialsStore.setClubLogEmail(clubEmail, context)
-                        SecureCredentialsStore.setClubLogPassword(clubPass, context)
-                        SecureCredentialsStore.setClubLogCallsign(clubCall, context)
-                        SecureCredentialsStore.setClubLogApiKey(clubApiKey, context)
-                        Toast.makeText(context, "Club Log credentials saved securely.", Toast.LENGTH_SHORT).show()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Save")
-                }
-                OutlinedButton(
-                    onClick = {
-                        SecureCredentialsStore.clearClubLogCredentials(context)
-                        clubEmail = ""
-                        clubPass = ""
-                        clubCall = ""
-                        clubApiKey = ""
-                        clubResult = null
-                        Toast.makeText(context, "Club Log credentials cleared.", Toast.LENGTH_SHORT).show()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Clear")
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    val profile = currentProfile ?: return@OutlinedButton
-                    SecureCredentialsStore.setClubLogEmail(clubEmail, context)
-                    SecureCredentialsStore.setClubLogPassword(clubPass, context)
-                    SecureCredentialsStore.setClubLogCallsign(clubCall, context)
-                    SecureCredentialsStore.setClubLogApiKey(clubApiKey, context)
-                    clubUploading = true
-                    clubResult = null
-                    viewModel.uploadProfileToClubLog(context, profile.id) { res ->
-                        clubUploading = false
-                        clubResult = res
+                    } else {
+                        OutlinedTextField(
+                            value = userInput,
+                            onValueChange = {
+                                userInput = it.uppercase(Locale.US)
+                                validationError = null
+                            },
+                            label = { Text("eQSL Username / Callsign") },
+                            singleLine = true,
+                            isError = validationError != null,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = passInput,
+                            onValueChange = {
+                                passInput = it
+                                validationError = null
+                            },
+                            label = { Text("eQSL Password") },
+                            singleLine = true,
+                            isError = validationError != null,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
+                            visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                androidx.compose.material3.IconButton(onClick = { passVisible = !passVisible }) {
+                                    Icon(
+                                        if (passVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = "Toggle password visibility"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = nickInput,
+                            onValueChange = {
+                                nickInput = it
+                                validationError = null
+                            },
+                            label = { Text("QTH Nickname (Optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                },
-                enabled = !clubUploading && currentProfile != null && clubEmail.isNotBlank() && clubPass.isNotBlank() && clubCall.isNotBlank() && clubApiKey.isNotBlank(),
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (clubUploading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Uploading to Club Log...")
-                } else {
-                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Upload Current Log to Club Log")
+
+                    AnimatedVisibility(
+                        visible = validationError != null,
+                        enter = if (isAnimated) fadeIn(tween(200)) + expandVertically(tween(200)) else EnterTransition.None,
+                        exit = if (isAnimated) fadeOut(tween(200)) + shrinkVertically(tween(200)) else ExitTransition.None
+                    ) {
+                        validationError?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isEditing) {
+                            OutlinedButton(
+                                onClick = {
+                                    isEditing = false
+                                    validationError = null
+                                    userInput = savedUser
+                                    passInput = savedPass
+                                    nickInput = savedNick
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val u = userInput.trim().uppercase(Locale.US)
+                                val p = passInput
+                                val n = nickInput.trim()
+                                if (u.isBlank() || p.isBlank()) {
+                                    validationError = "Please enter both username/callsign and password."
+                                    return@Button
+                                }
+                                if (!NetworkMonitor.isCurrentlyOnline(context)) {
+                                    validationError = "You don't have an internet connection."
+                                    return@Button
+                                }
+                                scope.launch {
+                                    isChecking = true
+                                    validationError = null
+                                    val res = viewModel.validateEqslCredentials(u, p, n)
+                                    isChecking = false
+                                    if (res.success) {
+                                        SecureCredentialsStore.setEqslUsername(u, context)
+                                        SecureCredentialsStore.setEqslPassword(p, context)
+                                        SecureCredentialsStore.setEqslQthNickname(n, context)
+                                        isEditing = false
+                                        uploadResult = null
+                                        Toast.makeText(context, "eQSL.cc connected.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        validationError = if (!NetworkMonitor.isCurrentlyOnline(context)) {
+                                            "You don't have an internet connection."
+                                        } else {
+                                            res.message.ifBlank { "Invalid eQSL.cc credentials." }
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isChecking && userInput.isNotBlank() && passInput.isNotBlank(),
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verifying...")
+                            } else {
+                                Text(if (isEditing) "Save" else "Connect")
+                            }
+                        }
+                    }
                 }
             }
-            clubResult?.let { UploadResultBanner(it) }
+        }
+
+        if (showDisconnectDialog) {
+            val doDisconnect = {
+                SecureCredentialsStore.clearEqslCredentials(context)
+                userInput = ""
+                passInput = ""
+                nickInput = ""
+                isEditing = false
+                validationError = null
+                uploadResult = null
+                showDisconnectDialog = false
+            }
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = { showDisconnectDialog = false },
+                    title = "Disconnect eQSL.cc",
+                    message = "Are you sure you want to disconnect your eQSL.cc account?",
+                    confirmText = "Disconnect",
+                    confirmDestructive = true,
+                    onConfirm = doDisconnect,
+                    dismissText = "Cancel",
+                    onDismiss = { showDisconnectDialog = false }
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { showDisconnectDialog = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = { Text("Disconnect eQSL.cc") },
+                    text = { Text("Are you sure you want to disconnect your eQSL.cc account?") },
+                    confirmButton = {
+                        TextButton(onClick = doDisconnect) {
+                            Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDisconnectDialog = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+internal fun LotwSettingsPage(
+    viewModel: QsoViewModel,
+    currentProfile: LogProfile?,
+    isAnimated: Boolean
+) {
+    val context = LocalContext.current
+    val isIosDesign = LocalLiquidGlassEnabled.current
+    val scope = rememberCoroutineScope()
+    val credVersion by SecureCredentialsStore.version.collectAsStateWithLifecycle()
+
+    val savedUser = remember(credVersion) { SecureCredentialsStore.getLotwUsername(context) }
+    val savedPass = remember(credVersion) { SecureCredentialsStore.getLotwPassword(context) }
+    val savedLastQsl = remember(credVersion) { SecureCredentialsStore.getLotwLastQsl(context) }
+    val isConnected = savedUser.isNotBlank() && savedPass.isNotBlank()
+
+    var isEditing by remember { mutableStateOf(false) }
+    var userInput by remember { mutableStateOf(savedUser) }
+    var passInput by remember { mutableStateOf(savedPass) }
+    var passVisible by remember { mutableStateOf(false) }
+    var isChecking by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+    var isSyncing by remember { mutableStateOf(false) }
+    var syncResult by remember { mutableStateOf<ExternalUploadResult?>(null) }
+    var isUploadingTq8 by remember { mutableStateOf(false) }
+    var uploadTq8Result by remember { mutableStateOf<ExternalUploadResult?>(null) }
+
+    val tq8PickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isUploadingTq8 = true
+            uploadTq8Result = null
+            viewModel.uploadLotwTq8Uri(context, uri) { res ->
+                isUploadingTq8 = false
+                uploadTq8Result = res
+            }
+        }
+    }
+
+    LaunchedEffect(savedUser, savedPass) {
+        if (!isEditing) {
+            userInput = savedUser
+            passInput = savedPass
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (isAnimated) Modifier.animateContentSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "ARRL LoTW Account",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
+        )
+
+        AnimatedContent(
+            targetState = isConnected && !isEditing,
+            transitionSpec = {
+                if (!isAnimated) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState) {
+                    (fadeIn(tween(350)) + expandVertically(tween(350)) + slideInVertically(tween(350)) { -it / 6 })
+                        .togetherWith(fadeOut(tween(250)) + shrinkVertically(tween(250)))
+                } else {
+                    (fadeIn(tween(350)) + expandVertically(tween(350)) + slideInVertically(tween(350)) { it / 6 })
+                        .togetherWith(fadeOut(tween(250)) + shrinkVertically(tween(250)))
+                }
+            },
+            label = "LotwConnectionStateTransition"
+        ) { connectedState ->
+            if (connectedState) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val connectedContent: @Composable ColumnScope.() -> Unit = {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF2E7D32),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "LoTW Connected",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Username",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = savedUser,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (savedLastQsl.isNotBlank()) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        Text(
+                                            text = "Last QSL",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = savedLastQsl,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        userInput = savedUser
+                                        passInput = savedPass
+                                        validationError = null
+                                        isEditing = true
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Change")
+                                }
+                                Button(
+                                    onClick = { showDisconnectDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Disconnect")
+                                }
+                            }
+                        }
+                    }
+
+                    if (isIosDesign) {
+                        IosFormCard(content = connectedContent)
+                    } else {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            content = connectedContent
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val profile = currentProfile ?: return@Button
+                            isSyncing = true
+                            syncResult = null
+                            viewModel.syncProfileLotwConfirmations(context, profile.id) { res ->
+                                isSyncing = false
+                                syncResult = ExternalUploadResult(res.success, res.message)
+                            }
+                        },
+                        enabled = !isSyncing && currentProfile != null,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Syncing with LoTW...")
+                        } else {
+                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sync LoTW Confirmations")
+                        }
+                    }
+                    syncResult?.let { UploadResultBanner(it) }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isIosDesign) {
+                        IosFormCard {
+                            IosCardInlineInputCell(
+                                title = "Username",
+                                value = userInput,
+                                onValueChange = {
+                                    userInput = it
+                                    validationError = null
+                                },
+                                placeholder = ""
+                            )
+                            IosCardHorizontalDivider()
+                            IosCardInlineInputCell(
+                                title = "Password",
+                                value = passInput,
+                                onValueChange = {
+                                    passInput = it
+                                    validationError = null
+                                },
+                                placeholder = "",
+                                isError = validationError != null,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false
+                                ),
+                                visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingContent = {
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { passVisible = !passVisible },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            if (passVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = "Toggle password visibility",
+                                            tint = IosTokens.placeholder,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = userInput,
+                            onValueChange = {
+                                userInput = it
+                                validationError = null
+                            },
+                            label = { Text("LoTW Username") },
+                            singleLine = true,
+                            isError = validationError != null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = passInput,
+                            onValueChange = {
+                                passInput = it
+                                validationError = null
+                            },
+                            label = { Text("LoTW Password") },
+                            singleLine = true,
+                            isError = validationError != null,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
+                            visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                androidx.compose.material3.IconButton(onClick = { passVisible = !passVisible }) {
+                                    Icon(
+                                        if (passVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = "Toggle password visibility"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = validationError != null,
+                        enter = if (isAnimated) fadeIn(tween(200)) + expandVertically(tween(200)) else EnterTransition.None,
+                        exit = if (isAnimated) fadeOut(tween(200)) + shrinkVertically(tween(200)) else ExitTransition.None
+                    ) {
+                        validationError?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isEditing) {
+                            OutlinedButton(
+                                onClick = {
+                                    isEditing = false
+                                    validationError = null
+                                    userInput = savedUser
+                                    passInput = savedPass
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val u = userInput.trim()
+                                val p = passInput
+                                if (u.isBlank() || p.isBlank()) {
+                                    validationError = "Please enter both LoTW username and password."
+                                    return@Button
+                                }
+                                if (!NetworkMonitor.isCurrentlyOnline(context)) {
+                                    validationError = "You don't have an internet connection."
+                                    return@Button
+                                }
+                                scope.launch {
+                                    isChecking = true
+                                    validationError = null
+                                    val res = viewModel.validateLotwCredentials(u, p)
+                                    isChecking = false
+                                    if (res.success) {
+                                        SecureCredentialsStore.setLotwUsername(u, context)
+                                        SecureCredentialsStore.setLotwPassword(p, context)
+                                        isEditing = false
+                                        syncResult = null
+                                        Toast.makeText(context, "LoTW connected.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        validationError = if (!NetworkMonitor.isCurrentlyOnline(context)) {
+                                            "You don't have an internet connection."
+                                        } else {
+                                            res.message.ifBlank { "Invalid LoTW username or password." }
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isChecking && userInput.isNotBlank() && passInput.isNotBlank(),
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verifying...")
+                            } else {
+                                Text(if (isEditing) "Save" else "Connect")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+
+        Text(
+            text = "Signed Log Upload (.tq8)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isIosDesign) IosTokens.placeholder else MaterialTheme.colorScheme.primary
+        )
+
+        val infoContent: @Composable ColumnScope.() -> Unit = {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                )
+                Text(
+                    text = "ARRL LoTW requires QSOs to be cryptographically signed into a .tq8 file using ARRL TrustedQSL (TQSL) before uploading. Export your log as ADIF, sign it in TQSL, then upload the .tq8 file here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (isIosDesign) {
+            IosFormCard(content = infoContent)
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                content = infoContent
+            )
+        }
+
+        OutlinedButton(
+            onClick = { tq8PickerLauncher.launch(arrayOf("*/*")) },
+            enabled = !isUploadingTq8,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (isUploadingTq8) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Uploading .tq8...")
+            } else {
+                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Upload Signed .tq8 File")
+            }
+        }
+        uploadTq8Result?.let { UploadResultBanner(it) }
+
+        OutlinedButton(
+            onClick = { ExternalBrowserHelper.openUrl(context, ExternalLogbookService.LOTW_PORTAL_URL) },
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Open LoTW Website")
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
+
+        if (showDisconnectDialog) {
+            val doDisconnect = {
+                SecureCredentialsStore.clearLotwCredentials(context)
+                userInput = ""
+                passInput = ""
+                isEditing = false
+                validationError = null
+                syncResult = null
+                showDisconnectDialog = false
+            }
+            if (isIosDesign) {
+                IosAlertDialog(
+                    onDismissRequest = { showDisconnectDialog = false },
+                    title = "Disconnect LoTW",
+                    message = "Are you sure you want to disconnect your ARRL LoTW account?",
+                    confirmText = "Disconnect",
+                    confirmDestructive = true,
+                    onConfirm = doDisconnect,
+                    dismissText = "Cancel",
+                    onDismiss = { showDisconnectDialog = false }
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { showDisconnectDialog = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = { Text("Disconnect LoTW") },
+                    text = { Text("Are you sure you want to disconnect your ARRL LoTW account?") },
+                    confirmButton = {
+                        TextButton(onClick = doDisconnect) {
+                            Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDisconnectDialog = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
     }

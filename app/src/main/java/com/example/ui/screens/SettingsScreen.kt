@@ -146,7 +146,7 @@ import com.example.ui.components.PremiumLockedContainer
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage {
-    MAIN, PERSONAL, LOGS, QRZ, DISPLAY, BACKUP, EXTERNAL_LOGBOOKS, ABOUT, PREMIUM
+    MAIN, PERSONAL, LOGS, EXTERNAL_SERVICES, QRZ, EQSL, LOTW, DISPLAY, BACKUP, ABOUT, PREMIUM
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -187,7 +187,7 @@ fun SettingsScreen(
                 currentPage = SettingsPage.MAIN
                 showPremiumDialogForFeature = "Display and Style Settings"
             } else if (currentPage == SettingsPage.QRZ) {
-                currentPage = SettingsPage.MAIN
+                currentPage = SettingsPage.EXTERNAL_SERVICES
                 showPremiumDialogForFeature = "QRZ.com Integration"
             } else if (currentPage == SettingsPage.BACKUP) {
                 currentPage = SettingsPage.MAIN
@@ -378,8 +378,10 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = !isSplitView && currentPage != SettingsPage.MAIN) {
-        currentPage = SettingsPage.MAIN
+    val isExternalSubPage = currentPage in setOf(SettingsPage.QRZ, SettingsPage.EQSL, SettingsPage.LOTW)
+
+    BackHandler(enabled = isExternalSubPage || (!isSplitView && currentPage != SettingsPage.MAIN)) {
+        currentPage = if (isExternalSubPage) SettingsPage.EXTERNAL_SERVICES else SettingsPage.MAIN
     }
 
     val isIosDesign = LocalLiquidGlassEnabled.current
@@ -545,28 +547,12 @@ fun SettingsScreen(
                 )
                 IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
                 IosSettingsRow(
-                    title = "QRZ.com Integration",
-                    subtitle = if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)",
-                    icon = Icons.Default.Language,
-                    badgeColor = IosBadgeTeal,
-                    selected = currentPage == SettingsPage.QRZ,
-                    showLock = settings?.isPremium != true,
-                    onClick = {
-                        if (settings?.isPremium != true) {
-                            showPremiumDialogForFeature = "QRZ.com Integration"
-                        } else {
-                            currentPage = SettingsPage.QRZ
-                        }
-                    }
-                )
-                IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
-                IosSettingsRow(
-                    title = "Club Log & eQSL",
-                    subtitle = "Upload logs to eQSL.cc and Club Log",
+                    title = "External Services",
+                    subtitle = "QRZ.com, eQSL.cc, and LoTW",
                     icon = Icons.Default.CloudSync,
-                    badgeColor = IosBadgeIndigo,
-                    selected = currentPage == SettingsPage.EXTERNAL_LOGBOOKS,
-                    onClick = { currentPage = SettingsPage.EXTERNAL_LOGBOOKS }
+                    badgeColor = IosBadgeTeal,
+                    selected = currentPage == SettingsPage.EXTERNAL_SERVICES || isExternalSubPage,
+                    onClick = { currentPage = SettingsPage.EXTERNAL_SERVICES }
                 )
                 IosCardHorizontalDivider(startIndent = 58.dp, endIndent = 0.dp)
                 IosSettingsRow(
@@ -697,43 +683,13 @@ fun SettingsScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             
             ListItem(
-                headlineContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("QRZ.com Integration")
-                        if (settings?.isPremium != true) {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = "Locked",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                },
-                supportingContent = { Text(if (settings?.isPremium == true) "Configure your XML Subscription" else "Configure your XML Subscription (Premium Feature)") },
-                leadingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    if (settings?.isPremium != true) {
-                        showPremiumDialogForFeature = "QRZ.com Integration"
-                    } else {
-                        currentPage = SettingsPage.QRZ
-                    }
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.QRZ) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                )
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            ListItem(
-                headlineContent = { Text("Club Log & eQSL") },
-                supportingContent = { Text("Upload logs to eQSL.cc and Club Log") },
+                headlineContent = { Text("External Services") },
+                supportingContent = { Text("QRZ.com, eQSL.cc, and LoTW") },
                 leadingContent = { Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                modifier = Modifier.clickable { currentPage = SettingsPage.EXTERNAL_LOGBOOKS },
+                modifier = Modifier.clickable { currentPage = SettingsPage.EXTERNAL_SERVICES },
                 colors = ListItemDefaults.colors(
-                    containerColor = if (isSplitViewMode && currentPage == SettingsPage.EXTERNAL_LOGBOOKS) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                    containerColor = if (isSplitViewMode && (currentPage == SettingsPage.EXTERNAL_SERVICES || isExternalSubPage)) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                 )
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -815,6 +771,29 @@ fun SettingsScreen(
 
     @Composable
     fun RenderSettingsPageContent(page: SettingsPage) {
+        if (isSplitView && page in setOf(SettingsPage.QRZ, SettingsPage.EQSL, SettingsPage.LOTW)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { currentPage = SettingsPage.EXTERNAL_SERVICES }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to External Services",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "External Services",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
         when (page) {
             SettingsPage.MAIN -> {
                 SettingsLeftMenuList(isSplitViewMode = false)
@@ -1215,6 +1194,22 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+                SettingsPage.EXTERNAL_SERVICES -> {
+                    com.example.ui.components.ExternalServicesListPage(
+                        isQrzPremiumLocked = settings?.isPremium != true,
+                        isQrzConnected = isQrzConnected,
+                        qrzUsername = settings?.qrzUsername.orEmpty(),
+                        onOpenQrz = {
+                            if (settings?.isPremium != true) {
+                                showPremiumDialogForFeature = "QRZ.com Integration"
+                            } else {
+                                currentPage = SettingsPage.QRZ
+                            }
+                        },
+                        onOpenEqsl = { currentPage = SettingsPage.EQSL },
+                        onOpenLotw = { currentPage = SettingsPage.LOTW }
+                    )
                 }
                 SettingsPage.QRZ -> {
                     val isAnimated = settings?.animationsEnabled != false
@@ -2346,10 +2341,20 @@ fun SettingsScreen(
                         onUpgradeClick = { showPremiumDialogForFeature = "Backup & Restore" }
                     )
                 }
-                SettingsPage.EXTERNAL_LOGBOOKS -> {
-                    com.example.ui.components.ExternalLogbooksSettingsPage(
+                SettingsPage.EQSL -> {
+                    val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
+                    com.example.ui.components.EqslSettingsPage(
                         viewModel = viewModel,
-                        currentProfile = currentProfile
+                        currentProfile = currentProfile,
+                        isAnimated = isAnimated
+                    )
+                }
+                SettingsPage.LOTW -> {
+                    val isAnimated = if (settings?.isPremium == true) settings?.animationsEnabled != false else true
+                    com.example.ui.components.LotwSettingsPage(
+                        viewModel = viewModel,
+                        currentProfile = currentProfile,
+                        isAnimated = isAnimated
                     )
                 }
                 SettingsPage.ABOUT -> {
@@ -2769,10 +2774,12 @@ fun SettingsScreen(
                             SettingsPage.MAIN -> "Settings"
                             SettingsPage.PERSONAL -> "Personal Information"
                             SettingsPage.LOGS -> "Log Profiles"
-                            SettingsPage.QRZ -> "QRZ.com Integration"
+                            SettingsPage.EXTERNAL_SERVICES -> "External Services"
+                            SettingsPage.QRZ -> "QRZ.com"
+                            SettingsPage.EQSL -> "eQSL.cc"
+                            SettingsPage.LOTW -> "LoTW"
                             SettingsPage.DISPLAY -> "Display and Style"
                             SettingsPage.BACKUP -> "Backup & Restore"
-                            SettingsPage.EXTERNAL_LOGBOOKS -> "Club Log & eQSL"
                             SettingsPage.ABOUT -> "About"
                             SettingsPage.PREMIUM -> "Premium Subscription"
                         },
@@ -2781,7 +2788,9 @@ fun SettingsScreen(
                 },
                 navigationIcon = {
                     IosBackButton(onClick = {
-                        if (isSplitView || currentPage == SettingsPage.MAIN) {
+                        if (isExternalSubPage) {
+                            currentPage = SettingsPage.EXTERNAL_SERVICES
+                        } else if (isSplitView || currentPage == SettingsPage.MAIN) {
                             onNavigateBack()
                         } else {
                             currentPage = SettingsPage.MAIN
@@ -2898,9 +2907,12 @@ fun SettingsScreen(
                     AnimatedContent(
                         targetState = currentPage,
                         transitionSpec = {
+                            val externalSubs = setOf(SettingsPage.QRZ, SettingsPage.EQSL, SettingsPage.LOTW)
+                            val isForward = (initialState == SettingsPage.MAIN && targetState != SettingsPage.MAIN) ||
+                                (initialState == SettingsPage.EXTERNAL_SERVICES && targetState in externalSubs)
                             if (settings?.isPremium == true && settings?.animationsEnabled == false) {
                                 androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                            } else if (targetState != SettingsPage.MAIN && initialState == SettingsPage.MAIN) {
+                            } else if (isForward) {
                                 (slideInHorizontally(animationSpec = tween(300)) { width -> width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> -width } + fadeOut(animationSpec = tween(300)))
                             } else {
                                 (slideInHorizontally(animationSpec = tween(300)) { width -> -width } + fadeIn(animationSpec = tween(300))).togetherWith(slideOutHorizontally(animationSpec = tween(300)) { width -> width } + fadeOut(animationSpec = tween(300)))

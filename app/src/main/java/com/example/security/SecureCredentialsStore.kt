@@ -19,7 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Stores sensitive QRZ.com credentials (password and per-profile logbook API keys)
+ * Stores sensitive external-service credentials (QRZ.com, eQSL.cc, LoTW)
  * encrypted with an Android KeyStore AES-256-GCM key in a dedicated SharedPreferences file
  * excluded from Android Auto Backup and device-to-device transfers.
  */
@@ -35,13 +35,12 @@ object SecureCredentialsStore {
 
     private const val KEY_QRZ_PASSWORD = "qrz_password_enc"
     private const val KEY_PROFILE_API_PREFIX = "profile_qrz_api_key_enc_"
-    private const val KEY_CLUBLOG_EMAIL = "clublog_email_enc"
-    private const val KEY_CLUBLOG_PASSWORD = "clublog_password_enc"
-    private const val KEY_CLUBLOG_CALLSIGN = "clublog_callsign_enc"
-    private const val KEY_CLUBLOG_API_KEY = "clublog_api_key_enc"
     private const val KEY_EQSL_USERNAME = "eqsl_username_enc"
     private const val KEY_EQSL_PASSWORD = "eqsl_password_enc"
     private const val KEY_EQSL_QTH_NICKNAME = "eqsl_qth_nickname_enc"
+    private const val KEY_LOTW_USERNAME = "lotw_username_enc"
+    private const val KEY_LOTW_PASSWORD = "lotw_password_enc"
+    private const val KEY_LOTW_LAST_QSL = "lotw_last_qsl_enc"
 
     @Volatile
     private var appContext: Context? = null
@@ -64,13 +63,12 @@ object SecureCredentialsStore {
         val prefs = getPrefs(context) ?: return
         val knownKeys = setOf(
             KEY_QRZ_PASSWORD,
-            KEY_CLUBLOG_EMAIL,
-            KEY_CLUBLOG_PASSWORD,
-            KEY_CLUBLOG_CALLSIGN,
-            KEY_CLUBLOG_API_KEY,
             KEY_EQSL_USERNAME,
             KEY_EQSL_PASSWORD,
-            KEY_EQSL_QTH_NICKNAME
+            KEY_EQSL_QTH_NICKNAME,
+            KEY_LOTW_USERNAME,
+            KEY_LOTW_PASSWORD,
+            KEY_LOTW_LAST_QSL
         )
         for ((key, value) in prefs.all) {
             if ((key in knownKeys || key.startsWith(KEY_PROFILE_API_PREFIX)) && value is String && value.isNotBlank()) {
@@ -237,34 +235,24 @@ object SecureCredentialsStore {
         _version.value = _version.value + 1
     }
 
-    fun getClubLogEmail(context: Context? = null): String = getEncryptedValue(KEY_CLUBLOG_EMAIL, context)
-    fun setClubLogEmail(email: String, context: Context? = null) = setEncryptedValue(KEY_CLUBLOG_EMAIL, email, context)
-
-    fun getClubLogPassword(context: Context? = null): String = getEncryptedValue(KEY_CLUBLOG_PASSWORD, context)
-    fun setClubLogPassword(password: String, context: Context? = null) = setEncryptedValue(KEY_CLUBLOG_PASSWORD, password, context)
-
-    fun getClubLogCallsign(context: Context? = null): String = getEncryptedValue(KEY_CLUBLOG_CALLSIGN, context)
-    fun setClubLogCallsign(callsign: String, context: Context? = null) = setEncryptedValue(KEY_CLUBLOG_CALLSIGN, callsign.uppercase(), context)
-
-    fun getClubLogApiKey(context: Context? = null): String = getEncryptedValue(KEY_CLUBLOG_API_KEY, context)
-    fun setClubLogApiKey(apiKey: String, context: Context? = null) = setEncryptedValue(KEY_CLUBLOG_API_KEY, apiKey, context)
-
-    fun clearClubLogCredentials(context: Context? = null) {
+    private fun setEncryptedSecret(key: String, value: String, context: Context? = null) {
         val prefs = getPrefs(context) ?: return
-        prefs.edit()
-            .remove(KEY_CLUBLOG_EMAIL)
-            .remove(KEY_CLUBLOG_PASSWORD)
-            .remove(KEY_CLUBLOG_CALLSIGN)
-            .remove(KEY_CLUBLOG_API_KEY)
-            .apply()
+        val editor = prefs.edit()
+        if (value.isBlank()) {
+            editor.remove(key)
+        } else {
+            val encrypted = encrypt(value) ?: return
+            editor.putString(key, encrypted)
+        }
+        editor.apply()
         _version.value = _version.value + 1
     }
 
     fun getEqslUsername(context: Context? = null): String = getEncryptedValue(KEY_EQSL_USERNAME, context)
-    fun setEqslUsername(username: String, context: Context? = null) = setEncryptedValue(KEY_EQSL_USERNAME, username, context)
+    fun setEqslUsername(username: String, context: Context? = null) = setEncryptedValue(KEY_EQSL_USERNAME, username.uppercase(), context)
 
     fun getEqslPassword(context: Context? = null): String = getEncryptedValue(KEY_EQSL_PASSWORD, context)
-    fun setEqslPassword(password: String, context: Context? = null) = setEncryptedValue(KEY_EQSL_PASSWORD, password, context)
+    fun setEqslPassword(password: String, context: Context? = null) = setEncryptedSecret(KEY_EQSL_PASSWORD, password, context)
 
     fun getEqslQthNickname(context: Context? = null): String = getEncryptedValue(KEY_EQSL_QTH_NICKNAME, context)
     fun setEqslQthNickname(nickname: String, context: Context? = null) = setEncryptedValue(KEY_EQSL_QTH_NICKNAME, nickname, context)
@@ -275,6 +263,25 @@ object SecureCredentialsStore {
             .remove(KEY_EQSL_USERNAME)
             .remove(KEY_EQSL_PASSWORD)
             .remove(KEY_EQSL_QTH_NICKNAME)
+            .apply()
+        _version.value = _version.value + 1
+    }
+
+    fun getLotwUsername(context: Context? = null): String = getEncryptedValue(KEY_LOTW_USERNAME, context)
+    fun setLotwUsername(username: String, context: Context? = null) = setEncryptedValue(KEY_LOTW_USERNAME, username, context)
+
+    fun getLotwPassword(context: Context? = null): String = getEncryptedValue(KEY_LOTW_PASSWORD, context)
+    fun setLotwPassword(password: String, context: Context? = null) = setEncryptedSecret(KEY_LOTW_PASSWORD, password, context)
+
+    fun getLotwLastQsl(context: Context? = null): String = getEncryptedValue(KEY_LOTW_LAST_QSL, context)
+    fun setLotwLastQsl(timestamp: String, context: Context? = null) = setEncryptedValue(KEY_LOTW_LAST_QSL, timestamp, context)
+
+    fun clearLotwCredentials(context: Context? = null) {
+        val prefs = getPrefs(context) ?: return
+        prefs.edit()
+            .remove(KEY_LOTW_USERNAME)
+            .remove(KEY_LOTW_PASSWORD)
+            .remove(KEY_LOTW_LAST_QSL)
             .apply()
         _version.value = _version.value + 1
     }

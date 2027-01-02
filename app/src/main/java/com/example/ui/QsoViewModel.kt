@@ -858,6 +858,18 @@ class QsoViewModel(
         )
     }
 
+    suspend fun validateEqslCredentials(
+        username: String,
+        password: String,
+        qthNickname: String
+    ): com.example.network.ExternalUploadResult {
+        return com.example.network.ExternalLogbookService.validateEqslCredentials(
+            username = username,
+            password = password,
+            qthNickname = qthNickname
+        )
+    }
+
     fun uploadProfileToEqsl(
         context: Context,
         profileId: Int,
@@ -880,27 +892,69 @@ class QsoViewModel(
         }
     }
 
-    fun uploadProfileToClubLog(
+    suspend fun validateLotwCredentials(
+        username: String,
+        password: String
+    ): com.example.network.ExternalUploadResult {
+        return com.example.network.ExternalLogbookService.validateLotwCredentials(
+            username = username,
+            password = password
+        )
+    }
+
+    fun syncProfileLotwConfirmations(
         context: Context,
         profileId: Int,
-        onResult: (com.example.network.ExternalUploadResult) -> Unit
+        onResult: (com.example.network.LotwSyncResult) -> Unit
     ) {
         viewModelScope.launch {
             val profile = repository.getLogProfileSync(profileId)
             val qsos = repository.getQsosForProfileSync(profileId)
-            val email = com.example.security.SecureCredentialsStore.getClubLogEmail(context)
-            val pass = com.example.security.SecureCredentialsStore.getClubLogPassword(context)
-            val call = com.example.security.SecureCredentialsStore.getClubLogCallsign(context)
-                .ifBlank { profile?.callsign.orEmpty() }
-            val apiKey = com.example.security.SecureCredentialsStore.getClubLogApiKey(context)
-            val res = com.example.network.ExternalLogbookService.uploadToClubLog(
-                qsos = qsos,
-                stationCallsign = profile?.callsign.orEmpty(),
-                email = email,
+            val user = com.example.security.SecureCredentialsStore.getLotwUsername(context)
+            val pass = com.example.security.SecureCredentialsStore.getLotwPassword(context)
+            val res = com.example.network.ExternalLogbookService.syncLotwConfirmations(
+                username = user,
                 password = pass,
-                clubLogCallsign = call,
-                apiKey = apiKey
+                localQsos = qsos,
+                logName = profile?.logName.orEmpty()
             )
+            if (res.success && res.lastQslTimestamp.isNotBlank()) {
+                com.example.security.SecureCredentialsStore.setLotwLastQsl(res.lastQslTimestamp, context)
+            }
+            onResult(res)
+        }
+    }
+
+    fun uploadLotwTq8Uri(
+        context: Context,
+        uri: Uri,
+        onResult: (com.example.network.ExternalUploadResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val maxBytes = 20L * 1024L * 1024L
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0L
+                        while (true) {
+                            val read = stream.read(chunk)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                throw IllegalArgumentException("Selected .tq8 file exceeds the 20 MB limit.")
+                            }
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    } ?: return@withContext com.example.network.ExternalUploadResult(false, "Unable to read the selected file.")
+                    val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "log.tq8"
+                    com.example.network.ExternalLogbookService.uploadLotwTq8(bytes, fileName)
+                } catch (e: Exception) {
+                    com.example.network.ExternalUploadResult(false, e.localizedMessage ?: "Failed to read .tq8 file.")
+                }
+            }
             onResult(res)
         }
     }
