@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -137,5 +138,68 @@ class SettingsScreenTest {
         composeTestRule.onNode(
             androidx.compose.ui.test.hasText("Automatic Date & Time Required")
         ).assertDoesNotExist()
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun testExternalServicesMenuAndEqslConnectedCard() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.security.SecureCredentialsStore.clearAll(context)
+        com.example.security.SecureCredentialsStore.setEqslUsername("4X5DX", context)
+        com.example.security.SecureCredentialsStore.setEqslPassword("SecretPass123", context)
+        com.example.security.SecureCredentialsStore.setEqslQthNickname("Home QTH", context)
+
+        val db = AppDatabase.getDatabase(context)
+        val repo = QsoRepository(db.qsoDao(), db.logProfileDao(), db.appSettingsDao(), context = context)
+        kotlinx.coroutines.runBlocking {
+            db.logProfileDao().insertLogProfile(
+                com.example.data.LogProfile(id = 1, logName = "Default Log", callsign = "4X5DX")
+            )
+            db.appSettingsDao().updateSettings(
+                com.example.data.AppSettings(currentLogProfileId = 1)
+            )
+        }
+        val prefs = context.getSharedPreferences("test_prefs_external_services", Context.MODE_PRIVATE)
+        val viewModel = QsoViewModel(repo, prefs)
+
+        try {
+            composeTestRule.setContent {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = {}
+                )
+            }
+            composeTestRule.waitForIdle()
+
+            // Main Settings shows External Services and never Club Log
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("External Services"))
+                .assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("Club Log", substring = true))
+                .assertDoesNotExist()
+
+            // Open External Services list and confirm all 3 services are present
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("External Services"))
+                .performScrollTo()
+                .performClick()
+            composeTestRule.mainClock.advanceTimeBy(600)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("QRZ.com")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("eQSL.cc")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("LoTW")).assertExists()
+
+            // Open eQSL.cc page: connected state hides input textboxes and shows username/callsign + QTH
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("eQSL.cc"))
+                .performClick()
+            composeTestRule.mainClock.advanceTimeBy(600)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("eQSL.cc Connected")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("4X5DX")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("Home QTH")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("eQSL Password")).assertDoesNotExist()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("Change")).assertExists()
+            composeTestRule.onNode(androidx.compose.ui.test.hasText("Disconnect")).assertExists()
+        } finally {
+            com.example.security.SecureCredentialsStore.clearAll(context)
+        }
     }
 }

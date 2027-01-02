@@ -221,18 +221,16 @@ class SecurityAuditRegressionTest {
 
     @Test
     fun `backup excludes secrets and external logbook secrets stay encrypted outside Room`() = runBlocking {
-        // 1. Club Log & eQSL credentials are stored encrypted outside Room SQLite
-        SecureCredentialsStore.setClubLogEmail("op@example.com", context)
-        SecureCredentialsStore.setClubLogPassword("SuperSecretClubPass", context)
-        SecureCredentialsStore.setClubLogCallsign("4X5DX", context)
-        SecureCredentialsStore.setClubLogApiKey("CLUB-API-12345", context)
+        // 1. eQSL & LoTW credentials are stored encrypted outside Room SQLite
+        SecureCredentialsStore.setLotwUsername("4X5DX", context)
+        SecureCredentialsStore.setLotwPassword("SuperSecretLotwPass", context)
         SecureCredentialsStore.setEqslUsername("4X5DX", context)
         SecureCredentialsStore.setEqslPassword("SuperSecretEqslPass", context)
-        assertEquals("SuperSecretClubPass", SecureCredentialsStore.getClubLogPassword(context))
-        assertEquals("CLUB-API-12345", SecureCredentialsStore.getClubLogApiKey(context))
+        assertEquals("4X5DX", SecureCredentialsStore.getLotwUsername(context))
+        assertEquals("SuperSecretLotwPass", SecureCredentialsStore.getLotwPassword(context))
         assertEquals("SuperSecretEqslPass", SecureCredentialsStore.getEqslPassword(context))
         val rawPrefs = context.getSharedPreferences("secure_qrz_credentials", Context.MODE_PRIVATE).all.values.joinToString("|")
-        assertFalse("Club Log password must be encrypted", rawPrefs.contains("SuperSecretClubPass"))
+        assertFalse("LoTW password must be encrypted", rawPrefs.contains("SuperSecretLotwPass"))
         assertFalse("eQSL password must be encrypted", rawPrefs.contains("SuperSecretEqslPass"))
 
         // 2. Backup and restore are unconditionally unlocked in Free Version and never leak secrets
@@ -262,7 +260,7 @@ class SecurityAuditRegressionTest {
             val parsed = com.example.util.BackupManager.readBackupBytes(tempZip.readBytes())
             val serialized = com.example.util.BackupManager.serializeToJson(parsed)
             assertFalse("Backup must never leak QRZ password", serialized.contains("KeepMyQrzPassword"))
-            assertFalse("Backup must never leak Club Log password", serialized.contains("SuperSecretClubPass"))
+            assertFalse("Backup must never leak LoTW password", serialized.contains("SuperSecretLotwPass"))
             assertFalse("Backup must never leak eQSL password", serialized.contains("SuperSecretEqslPass"))
 
             var restoreRes: Result<com.example.util.BackupManager.RestoreSummary>? = null

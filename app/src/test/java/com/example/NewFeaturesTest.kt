@@ -289,9 +289,88 @@ class NewFeaturesTest {
     }
 
     @Test
-    fun externalLogbookService_parsesEqslResponses() {
+    fun externalLogbookService_parsesEqslAndLotwResponses() {
         assertTrue(ExternalLogbookService.parseEqslResponse("Result: 3 records added").success)
         assertFalse(ExternalLogbookService.parseEqslResponse("Error: No match on e-mail/password").success)
+
+        // eQSL credential validation parsing
+        assertTrue(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>Your ADIF log file has been built</body></html>"
+            ).success
+        )
+        assertTrue(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>No records found</body></html>"
+            ).success
+        )
+        assertFalse(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>Error: No such Callsign found</body></html>"
+            ).success
+        )
+        assertFalse(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>Error: No such Username/Password found</body></html>"
+            ).success
+        )
+        assertFalse(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>Error: QTHNickname not found</body></html>"
+            ).success
+        )
+        assertFalse(
+            ExternalLogbookService.parseEqslValidationResponse(
+                "<html><body>Login page</body></html>"
+            ).success
+        )
+
+        // LoTW credential validation parsing
+        assertTrue(
+            ExternalLogbookService.parseLotwValidationResponse(
+                "ARRL Logbook of the World Status Report\n<PROGRAMID:4>LoTW\n<APP_LoTW_NUMREC:1>0\n<eoh>\n"
+            ).success
+        )
+        assertFalse(
+            ExternalLogbookService.parseLotwValidationResponse(
+                "<!DOCTYPE HTML><html><body>Username/password incorrect</body></html>"
+            ).success
+        )
+
+        // LoTW confirmation report parsing and local log matching
+        val reportAdif = """
+            ARRL Logbook of the World Status Report
+            <PROGRAMID:4>LoTW
+            <APP_LoTW_LASTQSL:19>2026-12-20 14:30:00
+            <APP_LoTW_NUMREC:1>1
+            <eoh>
+            <CALL:4>W1AW<BAND:3>20M<MODE:2>CW<QSO_DATE:8>20261220<TIME_ON:6>140000<QSL_RCVD:1>Y<eor>
+        """.trimIndent()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            set(2026, java.util.Calendar.DECEMBER, 20, 14, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val localQso = Qso(
+            logProfileId = 1,
+            callsign = "W1AW/P",
+            band = "20m",
+            mode = "CW",
+            startDate = cal.timeInMillis,
+            endDate = cal.timeInMillis
+        )
+        val syncResult = ExternalLogbookService.parseLotwReportResponse(reportAdif, listOf(localQso), "Home")
+        assertTrue(syncResult.success)
+        assertEquals(1, syncResult.totalConfirmations)
+        assertEquals(1, syncResult.matchedInCurrentLog)
+        assertEquals("2026-12-20 14:30:00", syncResult.lastQslTimestamp)
+
+        // LoTW .tq8 upload response parsing
+        assertTrue(
+            ExternalLogbookService.parseLotwUploadResponse("<html><body>Your file has been queued for processing.</body></html>").success
+        )
+        assertFalse(
+            ExternalLogbookService.parseLotwUploadResponse("<html><body>Error: invalid signature</body></html>").success
+        )
     }
 
     @Test
